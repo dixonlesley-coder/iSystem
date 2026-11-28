@@ -107,19 +107,29 @@ void main() {
     expect(u, isNull);
   });
 
-  test('fadeBgraToRgb blends BGRA toward white (hand-computed 60 % fade)',
+  test('fadeBgraToRgb screens BGRA to a faded grey (hand-computed luminance)',
       () {
-    // One pure-red pixel in BGRA: B=0, G=0, R=255, A=255. At the default 60 %
-    // fade: c' = c·0.4 + 255·0.6 → R' = 255, G' = B' = 153.
-    final rgb = fadeBgraToRgb(
-        Uint8List.fromList([0, 0, 255, 255]), 1, 1);
-    expect(rgb, equals([255, 153, 153]));
+    // Consultant-draft round D — luminance Y = 0.299 R + 0.587 G + 0.114 B,
+    // then the default 60 % fade v = Y·0.4 + 255·0.6 = Y·0.4 + 153, written
+    // to all three channels.
+    // Pure red (BGRA 0,0,255,255): Y = 76.245 → v = 30.498 + 153 = 183.498
+    // → 183.
+    expect(fadeBgraToRgb(Uint8List.fromList([0, 0, 255, 255]), 1, 1),
+        equals([183, 183, 183]));
+    // Pure green: Y = 149.685 → v = 59.874 + 153 = 212.874 → 213.
+    expect(fadeBgraToRgb(Uint8List.fromList([0, 255, 0, 255]), 1, 1),
+        equals([213, 213, 213]));
+    // Pure blue: Y = 29.07 → v = 11.628 + 153 = 164.628 → 165.
+    expect(fadeBgraToRgb(Uint8List.fromList([255, 0, 0, 255]), 1, 1),
+        equals([165, 165, 165]));
     // Black stays 60 % white (153,153,153); white stays white.
-    expect(
-        fadeBgraToRgb(Uint8List.fromList([0, 0, 0, 255]), 1, 1),
+    expect(fadeBgraToRgb(Uint8List.fromList([0, 0, 0, 255]), 1, 1),
         equals([153, 153, 153]));
-    expect(
-        fadeBgraToRgb(Uint8List.fromList([255, 255, 255, 255]), 1, 1),
+    expect(fadeBgraToRgb(Uint8List.fromList([255, 255, 255, 255]), 1, 1),
         equals([255, 255, 255]));
+    // Two pixels keep their order; every output pixel is neutral grey.
+    final two = fadeBgraToRgb(
+        Uint8List.fromList([0, 0, 255, 255, 0, 0, 0, 255]), 2, 1);
+    expect(two, equals([183, 183, 183, 153, 153, 153]));
   });
 }

@@ -2,6 +2,8 @@ import 'dart:convert';
 
 import 'package:mechx_engine/geometry/building.dart';
 import 'package:mechx_engine/network/network.dart';
+import 'package:mechx_engine/report/drawing_chrome.dart' show dxfLayerNameFor;
+import 'package:mechx_engine/report/line_weights.dart';
 import 'package:mechx_engine/report/mechanical_sld_drawing.dart';
 import 'package:mechx_engine/report/sld_export.dart';
 import 'package:mechx_engine/report/sld_sheet.dart';
@@ -363,6 +365,25 @@ void main() {
       expect(dxf, contains('LEGEND'));
     });
 
+    test('round B2: a thick riser line rides <layer>-MAIN in the DXF', () {
+      final sheet = buildMechanicalRiserSld(
+        network: _riserNet(),
+        sizing: {'riser': _sz('riser', ServiceType.coldWater, 50)},
+        building: _levels,
+        downfeed: true,
+      );
+      final dxf =
+          sldSheetToDxf(sheet: sheet, diagramTitle: 'DIAGRAM SISTEM AIR BERSIH');
+      final base = dxfLayerNameFor(ServiceType.coldWater);
+      final main = dxfClassLayerName(base, PlanLineClass.main);
+      // Declared once in TABLES, used by the riser's LINEs; the medium
+      // fixture branches keep the base layer.
+      expect(dxf, contains('LAYER\n2\n$main\n'));
+      expect(dxf, contains('LAYER\n2\n$base\n'));
+      expect('LINE\n8\n$main\n'.allMatches(dxf), isNotEmpty);
+      expect('LINE\n8\n$base\n'.allMatches(dxf), isNotEmpty);
+    });
+
     test('N15: a plumbing riser DXF uses M-* layers, NEVER the electrical E-*',
         () {
       // The mechanical wrapper defaults to the M-* namespace, so the riser's
@@ -450,7 +471,8 @@ void main() {
     });
 
     // ── B4: line discipline in the exported riser ────────────────────────────
-    test('B4: pipe runs/risers are medium+layered, datum lines stay thin', () {
+    test('B4 / B2: runs medium, risers thick, layered; datum lines stay thin',
+        () {
       final s = buildMechanicalRiserSld(
         network: _riserNet(),
         sizing: {'riser': _sz('riser', ServiceType.coldWater, 50)},
@@ -470,13 +492,19 @@ void main() {
               (l.x2 - l.x1).abs() > 800)
           .toList();
       expect(datums.length, greaterThanOrEqualTo(3)); // Ground / L1 / Roof
-      // Every cold-water pipe run/riser is MEDIUM and carries the CW layer —
-      // re-derived per CAD-OUTPUT-UX-REVIEW B4 (runs were formerly thin).
+      // Every cold-water pipe carries the CW layer — re-derived per
+      // CAD-OUTPUT-UX-REVIEW B4 (runs were formerly thin) and consultant-draft
+      // round B2: the riser edge strokes THICK (the riser's main pen), the
+      // two fixture branches MEDIUM — two pipe tiers, never thin.
       final cwPipes = lines.where((l) => l.layer == 'CW').toList();
       expect(cwPipes, isNotEmpty);
-      for (final p in cwPipes) {
-        expect(p.weight, SldWeight.medium);
-      }
+      expect(cwPipes.map((l) => l.weight).toSet(),
+          {SldWeight.medium, SldWeight.thick});
+      // The riser's vertical (roof tank on floor 2 down to the ground main)
+      // is the tallest CW stroke, and it is thick.
+      final tallest = cwPipes.reduce((p, q) =>
+          (p.y2 - p.y1).abs() >= (q.y2 - q.y1).abs() ? p : q);
+      expect(tallest.weight, SldWeight.thick);
     });
 
     test('B4: the vent service draws DASHED, cold water solid', () {

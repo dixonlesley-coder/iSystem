@@ -12,6 +12,7 @@ import 'dart:math' as math;
 import 'package:mechx_engine/network/network.dart';
 import 'package:mechx_engine/report/drawing_chrome.dart';
 import 'package:mechx_engine/report/dxf_export.dart';
+import 'package:mechx_engine/report/line_weights.dart';
 import 'package:mechx_engine/report/plan_annotation_layout.dart';
 import 'package:mechx_engine/report/plan_pdf_export.dart';
 import 'package:mechx_engine/report/plan_symbols.dart';
@@ -168,7 +169,10 @@ void main() {
       });
 
       test('$sid: identical leaders', () {
-        final pdfLeaders = '0.30 0.30 0.30 RG 0.5 w'.allMatches(pdf).length;
+        // Round B — a leader strokes on the annotation pen.
+        final pdfLeaders = '0.30 0.30 0.30 RG ${pdfLineWidthOp(kLwAnnotationMm)}'
+            .allMatches(pdf)
+            .length;
         final dxfLeaders = ents
             .where((e) =>
                 e['0']!.first == 'LINE' && e['8']?.first == kDxfLayerAnno)

@@ -22,6 +22,7 @@ import '../network/network.dart';
 import '../sizing/drainage_advisory.dart' show laidGravitySlope;
 import '../sizing/network_sizing.dart';
 import 'drawing_chrome.dart';
+import 'line_weights.dart';
 import 'plan_symbols.dart';
 import 'sld_sheet.dart';
 
@@ -39,17 +40,6 @@ String _sizeLabel(NetEdge e, EdgeSizing s) {
   // `_pdfText`), `%%c` in the DXF (via `dxfText`). The live canvas keeps its
   // own ASCII `O` (Roboto lacks the glyph).
   return e.service.isAir ? '\u00D8$mm' : 'DN$mm';
-}
-
-/// The A6 line-weight band for a sized edge — rectangular ducts band on their
-/// larger side, round ducts on Ø, pipes on DN (see `strokeBandFor`).
-int _strokeBand(EdgeSizing s) {
-  if (s.isRectangular) {
-    final side = math.max(s.width!.inMillimeters, s.height!.inMillimeters);
-    return strokeBandFor(sizeMm: side, isDuct: true);
-  }
-  return strokeBandFor(
-      sizeMm: s.diameter.inMillimeters, isDuct: s.service.isAir);
 }
 
 /// One WinAnsi text rule for every vector PDF (Round 13): see
@@ -211,7 +201,7 @@ Uint8List networkToPdf({
     final w2x = backx - perpx * (arm * 0.75), w2y = backy - perpy * (arm * 0.75);
     final (r, g, b) = _serviceColor(service);
     cs.writeln('${_n(r)} ${_n(g)} ${_n(b)} RG');
-    cs.writeln('1.60 w');
+    cs.writeln(pdfLineWidthOp(kLwAnnotationMm)); // round B: chevron
     cs.writeln('${_n(w1x)} ${_n(w1y)} m ${_n(tipx)} ${_n(tipy)} l S');
     cs.writeln('${_n(w2x)} ${_n(w2y)} m ${_n(tipx)} ${_n(tipy)} l S');
   }
@@ -224,7 +214,7 @@ Uint8List networkToPdf({
       List<SldPrim> prims, double pageCy, (double, double, double) col) {
     final (r, g, b) = col;
     cs.writeln('${_n(r)} ${_n(g)} ${_n(b)} RG');
-    cs.writeln('1.00 w');
+    cs.writeln(pdfLineWidthOp(kLwBranchMm)); // round B: node glyphs
     for (final pr in prims) {
       switch (pr) {
         case final SldLine l:
@@ -278,9 +268,10 @@ Uint8List networkToPdf({
       if (!onFloor(a) || !onFloor(c)) continue;
       final s = sizing[e.id];
       strokeColor(e.service);
-      // A6 line-weight hierarchy: three bands from the sized dimension;
-      // unsized edges keep the legacy 1.4 w.
-      cs.writeln('${_n(s == null ? 1.4 : kPdfStrokeWidths[_strokeBand(s)])} w');
+      // Consultant-draft round B — the run's presentation class
+      // (`planLineClassFor`), one hierarchy with the annotated plan.
+      cs.writeln(
+          pdfLineWidthOp(planLineClassMm(planLineClassFor(e, net, sizing))));
       final dash = serviceDashPatternPdf(e.service);
       if (dash != null) cs.writeln('[${dash.map(_n).join(' ')}] 0 d');
       cs.writeln('${_n(tx(a.x))} ${_n(ty(a.y))} m '
@@ -311,7 +302,8 @@ Uint8List networkToPdf({
       }
     } else {
       strokeColor(e.service);
-      cs.writeln('1.4 w'); // markers keep the symbol weight, solid
+      // Round B — the riser marker circle is the main pen, solid.
+      cs.writeln(pdfLineWidthOp(kLwMainMm));
       for (final n in [a, c]) {
         if (!onFloor(n)) continue;
         circle(tx(n.x), ty(n.y), 5);

@@ -150,7 +150,7 @@ void main() {
     final s = latin1.decode(
         electricalSldToPdf(project: project, result: result, title: 'SLD'));
     expect(s, isNot(contains('(CLIENT)')));
-    expect(s, isNot(contains('(NTS)')));
+    expect(s, isNot(contains('(NTS @ A3)')));
     expect(s, isNot(contains('(DRAWN)')));
     expect(s, isNot(contains('[4 3] 0 d')));
   });
@@ -190,9 +190,10 @@ void main() {
     expect(s, contains('(DL)'));
     expect(s, contains('(CHECKED)'));
     expect(s, contains('(APPROVED)'));
-    // A single-line is schematic: SCALE defaults NTS when no scale is given.
+    // A single-line is schematic: SCALE defaults NTS when no scale is given,
+    // naming the A3 paper it is issued on (consultant-draft round A).
     expect(s, contains('(SCALE)'));
-    expect(s, contains('(NTS)'));
+    expect(s, contains('(NTS @ A3)'));
     expect(s, contains('(SHEET)'));
     expect(s, contains('(1 of 1)'));
   });

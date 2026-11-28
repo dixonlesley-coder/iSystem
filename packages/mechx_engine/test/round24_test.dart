@@ -38,6 +38,7 @@ import 'package:mechx_engine/report/dxf_export.dart';
 import 'package:mechx_engine/report/electrical_calc_report.dart';
 import 'package:mechx_engine/report/electrical_plan_export.dart';
 import 'package:mechx_engine/report/equipment_schedule.dart';
+import 'package:mechx_engine/report/line_weights.dart';
 import 'package:mechx_engine/report/plan_annotation_layout.dart';
 import 'package:mechx_engine/report/plan_symbols.dart';
 import 'package:mechx_engine/sizing/network_sizing.dart';
@@ -401,7 +402,17 @@ void main() {
             if (l[j] == '8') layer = l[j + 1];
             j += 2;
           }
-          if (layer == dxfLayerNameFor(ServiceType.duct)) lines++;
+          // Consultant-draft round B — the 5000 mm duct (> 250 mm) is the
+          // MAIN line class, so its single line rides `M-HVAC-SUPP-MAIN`;
+          // count every layer of the service (base + class suffixes).
+          if (layer != null &&
+              layer.startsWith(dxfLayerNameFor(ServiceType.duct))) {
+            lines++;
+            expect(
+                layer,
+                dxfClassLayerName(
+                    dxfLayerNameFor(ServiceType.duct), PlanLineClass.main));
+          }
         }
       }
       expect(lines, 1);

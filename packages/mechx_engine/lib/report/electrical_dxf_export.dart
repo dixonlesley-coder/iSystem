@@ -28,7 +28,14 @@ import '../network/network.dart' show ServiceType;
 import 'drawing_chrome.dart'
     show
         DrawingChrome,
+        dxfFrameRevisionLines,
+        dxfFrameTitleRows,
         kMinPlotLabelPt,
+        kPdfTitleBlockWidth,
+        kSchematicPaperLabel,
+        kTitleBlockRevColW,
+        kTitleBlockRevDateColW,
+        titleBlockScaleText,
         dxfLayerNameFor,
         dxfLinetypeFor,
         dxfTablesSection,
@@ -40,6 +47,16 @@ import 'drawing_chrome.dart'
         serviceAciColorFor,
         wrapTitleLines;
 import 'electrical_sld_drawing.dart';
+import 'line_weights.dart'
+    show
+        PlanLineClass,
+        dxfClassLayerName,
+        dxfLayerLineweightMm,
+        dxfLineweightCommentsOf,
+        kLwAnnotationMm,
+        kLwBranchMm,
+        kLwConnectionMm,
+        kLwMainMm;
 import 'plan_annotation_layout.dart' show planOverlapWarning;
 import 'riser_tags.dart' show riserServiceCode;
 import 'sld_plot_fit.dart';
@@ -209,6 +226,20 @@ class SldDxfLayers {
   /// (bus, feeder, device, text, frame, essential) — the first ACI seen for a
   /// name wins, so the collapsed mechanical set lists `M-DETAIL` once. For the
   /// electrical namespace this reproduces the original six-row order verbatim.
+  /// Consultant-draft round F — the pen (paper mm) class layer [name] plots
+  /// at: device / detail graphics connection, annotation text + leaders
+  /// annotation, the frame branch, feeders branch, busbars main (first match
+  /// in that order, so a collapsed mechanical `M-DETAIL` reads as detail).
+  double penMm(String name) {
+    if (name == device) return kLwConnectionMm;
+    if (name == text) return kLwAnnotationMm;
+    if (name == frame) return kLwBranchMm;
+    if (name == essential) return kLwBranchMm;
+    if (name == feeder) return kLwBranchMm;
+    if (name == bus) return kLwMainMm;
+    return kLwBranchMm;
+  }
+
   List<(String, int)> classLayers() {
     final byName = <String, int>{};
     for (final (name, aci) in [
@@ -406,6 +437,11 @@ String sldSheetsToDxfSet(
       approvedBy: base.approvedBy,
       dateString: base.dateString,
       scaleText: base.scaleText,
+      ownerName: base.ownerName,
+      consultantName: base.consultantName,
+      projectAddress: base.projectAddress,
+      issueStatus: base.issueStatus,
+      revisions: base.revisions,
     );
     d.dx = x - sheets[i].minX;
     final r = _emitSldPage(d, sheets[i],
@@ -459,8 +495,12 @@ SldSheet _emitSldPage(
   // routes by weight — thick busbars → bus, medium feeder runs → feeder, thin
   // device/way graphics → device. Under the mechanical namespace bus/feeder/
   // device all collapse to M-DETAIL, so a plumbing riser never emits E-*.
+  // Consultant-draft round B2 — a THICK line on a service layer (a riser)
+  // rides `<layer>-MAIN`, the plan DXF's main class layer.
   String lineLayer(SldLine l) =>
-      _serviceLayerFor(l.layer)?.$1 ??
+      // Consultant-draft round F — a leader rides the annotation layer.
+      (l.annotation ? layers.text : null) ??
+      _serviceLayerForLine(l)?.$1 ??
       l.layer ??
       (l.role == SldRole.essential
           ? layers.essential
@@ -477,7 +517,8 @@ SldSheet _emitSldPage(
     switch (p) {
       case SldLine():
         d.connector(lineLayer(p), p.x1, p.y1, p.x2, p.y2,
-            color: colorFor(p.role), linetype: p.dashed ? 'DASHED' : null);
+            color: colorFor(p.role),
+            linetype: p.dashDot ? 'DASHDOT' : p.dashed ? 'DASHED' : null);
       case SldRect():
         d.box(shapeLayer(p.role), p.x, p.y, p.w, p.h, color: colorFor(p.role));
       case SldLabel():
@@ -489,7 +530,9 @@ SldSheet _emitSldPage(
         d.text(layers.text, p.x, p.y, p.text,
             size: p.size * kHelveticaCapHeightEm, color: colorFor(p.role));
       case SldCircle():
-        d.circle(shapeLayer(p.role), p.cx, p.cy, p.r, color: colorFor(p.role));
+        d.circle(p.annotation ? layers.text : shapeLayer(p.role), p.cx, p.cy,
+            p.r,
+            color: colorFor(p.role));
     }
   }
 
@@ -558,11 +601,50 @@ SldSheet _emitSldPage(
     for (var i = 0; i < rows.length; i++) {
       final (label, value) = rows[i];
       final rowTop = bandTop + i * rowH;
-      if (i > 0) d.connector(layers.frame, x0, rowTop, x0 + tbW, rowTop);
-      d.text(layers.frame, x0 + 8, rowTop + 13, label, size: 7);
+      // A wrapped value's continuation line (label '') shares its row's cell.
+      if (i > 0 && label.isNotEmpty) {
+        d.connector(layers.frame, x0, rowTop, x0 + tbW, rowTop);
+      }
+      if (label.isNotEmpty) {
+        d.text(layers.frame, x0 + 8, rowTop + 13, label, size: 7);
+      }
       d.text(layers.frame, x0 + labelW + 8, rowTop + 13, value, size: 10);
     }
     d.connector(layers.frame, x0, bandBot, x0 + tbW, bandBot);
+  }
+
+  // Consultant-draft round A — the revision table (the PDF's
+  // [titleBlockRevisionRows] strings) under the title box, at its width.
+  final revLines = dxfFrameRevisionLines(chrome);
+  if (revLines.isNotEmpty) {
+    final x0 = sheetResolved.minX;
+    final top = frameTop + tbH + 12;
+    final bot = top + revLines.length * rowH;
+    const xDate = tbW * kTitleBlockRevColW / kPdfTitleBlockWidth;
+    const xDesc = tbW *
+        (kTitleBlockRevColW + kTitleBlockRevDateColW) /
+        kPdfTitleBlockWidth;
+    d.box(layers.frame, x0, top, tbW, bot - top);
+    d.connector(layers.frame, x0 + xDate, top, x0 + xDate, bot);
+    d.connector(layers.frame, x0 + xDesc, top, x0 + xDesc, bot);
+    for (var i = 0; i < revLines.length; i++) {
+      final (rev, date, desc) = revLines[i];
+      final rowTop = top + i * rowH;
+      final continued = i > 0 && rev.isEmpty && date.isEmpty;
+      if (i > 0 && !continued) {
+        d.connector(layers.frame, x0, rowTop, x0 + tbW, rowTop);
+      }
+      final size = i == 0 ? 7.0 : 8.0;
+      if (rev.isNotEmpty) {
+        d.text(layers.frame, x0 + 6, rowTop + 13, rev, size: size);
+      }
+      if (date.isNotEmpty) {
+        d.text(layers.frame, x0 + xDate + 6, rowTop + 13, date, size: size);
+      }
+      if (desc.trim().isNotEmpty) {
+        d.text(layers.frame, x0 + xDesc + 6, rowTop + 13, desc, size: size);
+      }
+    }
   }
 
   if (sheetResolved.legend.isNotEmpty) {
@@ -621,8 +703,8 @@ String _sldDxfDocument(_Dxf d, List<SldSheet> pages, SldDxfLayers layers) {
   // (`P-DOM-CWS` ACI 5 …), so riser and plan DXFs share one layer vocabulary.
   final serviceLayers = <(String, int, String)>{
     for (final p in allPrims)
-      if (p is SldLine && _serviceLayerFor(p.layer) != null)
-        _serviceLayerFor(p.layer)!,
+      if (p is SldLine && _serviceLayerForLine(p) != null)
+        _serviceLayerForLine(p)!,
   }.toList()
     ..sort((a, b) => a.$1.compareTo(b.$1));
   final tables = dxfTablesSection(layers: [
@@ -630,8 +712,19 @@ String _sldDxfDocument(_Dxf d, List<SldSheet> pages, SldDxfLayers layers) {
     ...serviceLayers,
     for (final name in explicit) (name, 7, 'CONTINUOUS'),
   ]);
+  // Consultant-draft round F — the pen each declared layer plots at, stated
+  // as the plan DXF states its own (R12 carries no group 370): a riser's
+  // `-MAIN` service layer main, a run's base layer branch, the detail /
+  // device graphics connection, leaders and text annotation.
+  final weights = dxfLineweightCommentsOf([
+    for (final (name, _) in classLayers) (name, layers.penMm(name)),
+    for (final (name, _, _) in serviceLayers)
+      (name, dxfLayerLineweightMm(name)),
+    for (final name in explicit) (name, kLwBranchMm),
+  ]);
   // drafting-5: a minimal HEADER declaring the R12 format.
   return '0\nSECTION\n2\nHEADER\n9\n\$ACADVER\n1\nAC1009\n0\nENDSEC\n' +
+      weights +
       tables +
       d.toString();
 }
@@ -649,24 +742,31 @@ String _sldDxfDocument(_Dxf d, List<SldSheet> pages, SldDxfLayers layers) {
   return null;
 }
 
-/// The chrome's title-block rows for the DXF frame — CLIENT / DWG NO / REV /
-/// SCALE / DATE / DRAWN / CHECKED / APPROVED / SHEET, filtered present. SCALE
-/// defaults `NTS` whenever the chrome is non-empty (a single-line is
-/// schematic); null / empty chrome ⇒ no rows.
+/// [_serviceLayerFor] for line [l], with a THICK line's layer on the main
+/// class (`<layer>-MAIN`, same colour + linetype) — consultant-draft round B2.
+(String, int, String)? _serviceLayerForLine(SldLine l) {
+  final base = _serviceLayerFor(l.layer);
+  if (base == null || l.weight != SldWeight.thick) return base;
+  return (
+    dxfClassLayerName(base.$1, PlanLineClass.main),
+    base.$2,
+    base.$3,
+  );
+}
+
+/// The chrome's title-block rows for the DXF frame — the shared
+/// [dxfFrameTitleRows] (ADDRESS / OWNER / CLIENT / CONSULTANT / DWG NO / REV
+/// / STATUS / SCALE / DATE / DRAWN / CHECKED / APPROVED / SHEET, filtered
+/// present; PROJECT and TITLE print in the frame's own cells). SCALE defaults
+/// `NTS @ A3` whenever the chrome is non-empty (a single-line is schematic);
+/// null / empty chrome ⇒ no rows.
 List<(String, String)> _chromeFrameRows(DrawingChrome? chrome) {
   if (chrome == null || chrome.isEmpty) return const [];
-  bool has(String? s) => s != null && s.isNotEmpty;
-  return [
-    if (has(chrome.clientName)) ('CLIENT', chrome.clientName!),
-    if (has(chrome.drawingNumber)) ('DWG NO', chrome.drawingNumber!),
-    if (has(chrome.revisionNumber)) ('REV', chrome.revisionNumber!),
-    ('SCALE', has(chrome.scaleText) ? chrome.scaleText! : 'NTS'),
-    if (has(chrome.dateString)) ('DATE', chrome.dateString!),
-    if (has(chrome.drawnBy)) ('DRAWN', chrome.drawnBy!),
-    if (has(chrome.checkedBy)) ('CHECKED', chrome.checkedBy!),
-    if (has(chrome.approvedBy)) ('APPROVED', chrome.approvedBy!),
-    if (chrome.sheetCounter != null) ('SHEET', chrome.sheetCounter!),
-  ];
+  final st = chrome.scaleText;
+  return dxfFrameTitleRows(chrome,
+      scaleText: st != null && st.isNotEmpty
+          ? st
+          : titleBlockScaleText(null, kSchematicPaperLabel));
 }
 
 /// Render a [PowerOneLine] as a DXF document — each node a labelled box, each

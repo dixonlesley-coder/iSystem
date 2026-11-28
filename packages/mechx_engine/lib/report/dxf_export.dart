@@ -7,8 +7,11 @@
 /// screen Y is negated. With no calibration the coordinates are the drawn
 /// sheet pixels (the legacy document); with [networkToDxf]'s `metersPerPixel`
 /// set the export is a PROFESSIONAL real-world drawing — millimetre
-/// coordinates, a HEADER declaring mm units, a TABLES section with named
-/// layers + linetypes, group 370 lineweights, and rotated annotation text
+/// coordinates, a HEADER (AC1009 + `$LTSCALE`), a `999 LINEWEIGHT` comment
+/// block stating each layer's pen weight (an R12 file has no group-370
+/// lineweight, Round 27; consultant-draft round B puts each run's line class
+/// on its layer — `<layer>-MAIN` / `<layer>-CONN`), a TABLES section with
+/// named layers + linetypes, and rotated annotation text
 /// (CAD-OUTPUT-UX-REVIEW A2/A6/A7).
 library;
 
@@ -19,6 +22,7 @@ import '../sizing/drainage_advisory.dart' show laidGravitySlope;
 import '../sizing/network_sizing.dart';
 import '../units.dart';
 import 'drawing_chrome.dart';
+import 'line_weights.dart';
 import 'plan_annotation_layout.dart';
 import 'plan_detail.dart';
 import 'plan_symbols.dart';
@@ -115,10 +119,18 @@ String networkToDxf({
   PlanMarks extraMarks = PlanMarks.empty,
   String? scaleRowOverride,
   Set<String> unlabelledIds = const {},
+  Set<String> optionalLabelIds = const {},
+  List<LabelBox> keyTableAvoidPx = const [],
+  bool inlineServiceCodes = false,
+  bool inlineCodesOnePerChain = false,
 }) {
   if (metersPerPixel != null && metersPerPixel > 0) {
     return _professionalDxf(
+      inlineServiceCodes: inlineServiceCodes,
+      inlineCodesOnePerChain: inlineCodesOnePerChain,
       unlabelledIds: unlabelledIds,
+      optionalLabelIds: optionalLabelIds,
+      keyTableAvoidPx: keyTableAvoidPx,
       details: details,
       extraMarks: extraMarks,
       scaleRowOverride: scaleRowOverride,
@@ -387,6 +399,10 @@ String _professionalDxf({
   PlanMarks extraMarks = PlanMarks.empty,
   String? scaleRowOverride,
   Set<String> unlabelledIds = const {},
+  Set<String> optionalLabelIds = const {},
+  List<LabelBox> keyTableAvoidPx = const [],
+  bool inlineServiceCodes = false,
+  bool inlineCodesOnePerChain = false,
 }) {
   final b = StringBuffer();
   void g(int code, Object value) {
@@ -487,6 +503,48 @@ String _professionalDxf({
   final u = plotN != null ? plotN.toDouble() : span / 80 / kMinPlotTextMm;
   final textH = kMinPlotTextMm * u;
 
+  // Round 24 — a sized duct is drawn TRUE-WIDTH (its real W / Ø in model
+  // mm, double line) when that width reaches kPlanDuctDoubleLineMinMm on
+  // paper at the plotted scale — the same rule as the plan PDF. Round 24
+  // (r2): only on a REAL plotted scale ([plotN]), like the PDF's
+  // `pointsPerMeter != null` gate — an NTS sheet (no ladder scale) keeps the
+  // single band stroke in BOTH formats, never double-lined on the u = span/80
+  // heuristic alone.
+  final ductHalfMm = <String, double>{};
+  if (plotN != null && scaleRowOverride == null) {
+    for (final e in net.edges) {
+      if (e.kind != EdgeKind.run) continue;
+      final w = planDuctWidthM(sizing[e.id]);
+      if (w == null) continue;
+      final mm = w * 1000;
+      if (mm / u >= kPlanDuctDoubleLineMinMm) ductHalfMm[e.id] = mm / 2;
+    }
+  }
+
+  // Consultant-draft round B — each single-line run's presentation class
+  // (`planLineClassFor`) goes on its layer: the base service layer is the
+  // branch class, `<layer>-MAIN` / `<layer>-CONN` the main / connection
+  // class (a riser marker circle is main; a double-line duct outline keeps
+  // the base, branch, layer). A suffixed layer is declared only when an
+  // entity uses it, so a branch-only network declares none.
+  String runLayer(NetEdge e) => dxfClassLayerName(
+      dxfLayerNameFor(e.service),
+      ductHalfMm[e.id] != null
+          ? PlanLineClass.branch
+          : planLineClassFor(e, net, sizing));
+  final usedClassLayers = <String>{};
+  for (final e in net.edges) {
+    final a = net.nodeById(e.fromId);
+    final c = net.nodeById(e.toId);
+    if (a == null || c == null) continue;
+    if (e.kind == EdgeKind.run) {
+      if (onFloor(a) && onFloor(c)) usedClassLayers.add(runLayer(e));
+    } else if (onFloor(a) || onFloor(c)) {
+      usedClassLayers.add(
+          dxfClassLayerName(dxfLayerNameFor(e.service), PlanLineClass.main));
+    }
+  }
+
   // ── HEADER: millimetre drawing units, metric measurement ────────────────────
   g(0, 'SECTION');
   g(2, 'HEADER');
@@ -504,9 +562,19 @@ String _professionalDxf({
 
   // ── TABLES: LTYPE + one LAYER per present service + ANNO/FRAME (+ chrome) ──
   final hasChrome = chrome != null && !chrome.isEmpty;
-  b.write(dxfTablesSection(layers: [
-    for (final s in services)
+  final tableLayers = <(String, int, String)>[
+    for (final s in services) ...[
       (dxfLayerNameFor(s), serviceAciColorFor(s), dxfLinetypeFor(s)),
+      // Round B — the service's -MAIN / -CONN class layers, when used.
+      for (final cls in const [PlanLineClass.main, PlanLineClass.connection])
+        if (usedClassLayers
+            .contains(dxfClassLayerName(dxfLayerNameFor(s), cls)))
+          (
+            dxfClassLayerName(dxfLayerNameFor(s), cls),
+            serviceAciColorFor(s),
+            dxfLinetypeFor(s),
+          ),
+    ],
     (kDxfLayerAnno, 7, 'CONTINUOUS'),
     (kDxfLayerFrame, 7, 'CONTINUOUS'),
     // Round 10: the neutral layer for unconnected equipment, only when used.
@@ -524,16 +592,21 @@ String _professionalDxf({
       (kDxfLayerScale, 7, 'CONTINUOUS'),
       (kDxfLayerNorth, 7, 'CONTINUOUS'),
     ],
-  ]));
+  ];
+  // Round B — the pen weight of every declared layer as `999` comments
+  // (R12 has no group 370), from the ONE `dxfLayerLineweightMm` map.
+  b.write(dxfLineweightComments([for (final l in tableLayers) l.$1]));
+  b.write(dxfTablesSection(layers: tableLayers));
 
   g(0, 'SECTION');
   g(2, 'ENTITIES');
 
   // A1: the floor-plan underlay is re-emitted FIRST (millimetre frame) so the
-  // network entities land above it.
-  if (underlay != null) {
-    b.write(dxfUnderlayEntities(underlay, unitsPerSheetPx: mmPerPx));
-  }
+  // network entities land above it. Consultant-draft round F — it is
+  // spliced into this slot once the annotations are placed, cut away under
+  // them ([planKnockoutQuads]), exactly as the plan PDF.
+  const underlaySlot = '999\nMECHX-UNDERLAY\n';
+  if (underlay != null) b.write(underlaySlot);
 
   // R6: ONE annotation layout with the plan PDF — `layoutPlanAnnotations`
   // places the grid marks, UP/DN marks, tie dimensions and every tag in model
@@ -569,23 +642,6 @@ String _professionalDxf({
     edgeElevationLabels: edgeElevationLabels,
     gravitySlope: gravitySlope,
   );
-  // Round 24 — a sized duct is drawn TRUE-WIDTH (its real W / Ø in model
-  // mm, double line) when that width reaches kPlanDuctDoubleLineMinMm on
-  // paper at the plotted scale — the same rule as the plan PDF. Round 24
-  // (r2): only on a REAL plotted scale ([plotN]), like the PDF's
-  // `pointsPerMeter != null` gate — an NTS sheet (no ladder scale) keeps the
-  // single band stroke in BOTH formats, never double-lined on the u = span/80
-  // heuristic alone.
-  final ductHalfMm = <String, double>{};
-  if (plotN != null && scaleRowOverride == null) {
-    for (final e in net.edges) {
-      if (e.kind != EdgeKind.run) continue;
-      final w = planDuctWidthM(sizing[e.id]);
-      if (w == null) continue;
-      final mm = w * 1000;
-      if (mm / u >= kPlanDuctDoubleLineMinMm) ductHalfMm[e.id] = mm / 2;
-    }
-  }
   // Drawing backlog L-1 (2026-11-13) — ONE placement result with the plan
   // PDF: when the PDF's page frame is known (a plotted sheet), lay the
   // annotations out in the PDF's own page-point frame — its map, occupied
@@ -630,6 +686,10 @@ String _professionalDxf({
       details: details,
       extraMarks: extraMarks,
       unlabelledIds: unlabelledIds,
+      optionalLabelIds: optionalLabelIds,
+      keyTableAvoidPx: keyTableAvoidPx,
+      inlineServiceCodes: inlineServiceCodes,
+      inlineCodesOnePerChain: inlineCodesOnePerChain,
     );
     // Page point → sheet px → model mm (y-up): X = (x − offX) / scale ·
     // mmPerPx + minX · mmPerPx; Y = (y − (pageH − offY)) / scale · mmPerPx −
@@ -677,6 +737,10 @@ String _professionalDxf({
       details: details,
       extraMarks: extraMarks,
       unlabelledIds: unlabelledIds,
+      optionalLabelIds: optionalLabelIds,
+      keyTableAvoidPx: keyTableAvoidPx,
+      inlineServiceCodes: inlineServiceCodes,
+      inlineCodesOnePerChain: inlineCodesOnePerChain,
     );
   }
 
@@ -778,6 +842,12 @@ String _professionalDxf({
                 half: ductHalfMm[e.id]!,
               ),
   ]);
+  // Consultant-draft round C — each run's inline service codes, from the
+  // ONE layout result the PDF draws.
+  final inlineCodesOf = <String, List<PlanInlineCode>>{};
+  for (final code in ann.inlineCodes) {
+    (inlineCodesOf[code.edgeId] ??= <PlanInlineCode>[]).add(code);
+  }
   // Edges: run LINEs (+ flow chevrons) and riser marker CIRCLEs, each at the
   // plotted marker size (R6: paper-sized like the plan PDF's).
   for (final e in net.edges) {
@@ -804,15 +874,32 @@ String _professionalDxf({
           g(21, o.y2);
         }
       } else {
-        g(0, 'LINE');
-        g(8, dxfLayerNameFor(e.service));
-        g(6, dxfLinetypeFor(e.service));
-        // Round 27 — no group-370 lineweight under AC1009 (R12 has none);
-        // the A6 stroke bands print in the plan PDF.
-        g(10, ax);
-        g(20, ay);
-        g(11, cx);
-        g(21, cy);
+        // Consultant-draft round C — the run in the pieces the PDF strokes
+        // (`planRunSegmentsWithGaps`), each inline service code a TEXT in
+        // its gap (the PDF's string, rotation and size).
+        final codes = inlineCodesOf[e.id] ?? const <PlanInlineCode>[];
+        for (final p in planRunSegmentsWithGaps(ax, ay, cx, cy, codes)) {
+          g(0, 'LINE');
+          g(8, runLayer(e));
+          g(6, dxfLinetypeFor(e.service));
+          // Round 27 — no group-370 lineweight under AC1009 (R12 has none);
+          // round B — the class rides the layer (`runLayer`), its pen weight
+          // stated in the `999 LINEWEIGHT` block.
+          g(10, p.x1);
+          g(20, p.y1);
+          g(11, p.x2);
+          g(21, p.y2);
+        }
+        for (final code in codes) {
+          g(0, 'TEXT');
+          g(8, kDxfLayerAnno);
+          g(62, serviceAciColorFor(e.service));
+          g(10, code.x);
+          g(20, code.y);
+          g(40, code.textSize);
+          g(1, code.text);
+          g(50, code.angleDeg.toStringAsFixed(1));
+        }
       }
       // A5 flow arrow on a sized, oriented, long-enough run.
       if (s != null && s.flowFromId != null) {
@@ -832,7 +919,9 @@ String _professionalDxf({
       for (final n in [a, c]) {
         if (!onFloor(n)) continue;
         g(0, 'CIRCLE');
-        g(8, dxfLayerNameFor(e.service));
+        // Round B — the riser marker circle is the main class.
+        g(8,
+            dxfClassLayerName(dxfLayerNameFor(e.service), PlanLineClass.main));
         g(6, dxfLinetypeFor(e.service));
         g(10, n.x * mmPerPx);
         g(20, -n.y * mmPerPx);
@@ -979,7 +1068,10 @@ String _professionalDxf({
       g(8, kDxfLayerFrame);
       g(10, t.x);
       g(20, t.y);
-      g(40, kt.textSize);
+      // Consultant-draft round F — group 40 is the CAP height: the PDF's em
+      // [PlanKeyTable.textSize] at Helvetica's cap ratio, so the CAD text
+      // is the PDF's size and stays inside the same ruled cells.
+      g(40, kt.textSize * kHelveticaCapHeightEm);
       g(1, t.text);
     }
   }
@@ -1003,18 +1095,38 @@ String _professionalDxf({
   if (hasChrome) {
     final bubblePad =
         hasGrid ? (2 * kPlanGridBubbleMm + kPlanGridBubbleGapMm) * u : 0.0;
+    // Consultant-draft round F — the chrome (legend, title block) hangs
+    // below the pipe-key table too when the layout parked one below the
+    // drawn extent, so the two never overprint in CAD.
+    var chromeMinY = minY;
+    final ktab = ann.keyTable;
+    if (ktab != null) {
+      for (final r in ktab.rules) {
+        chromeMinY = math.min(chromeMinY, math.min(r.y1, r.y2));
+      }
+      for (final t in ktab.texts) {
+        chromeMinY = math.min(chromeMinY, t.y - 0.3 * ktab.textSize);
+      }
+    }
     b.write(dxfPlanChrome(chrome,
         minX: minX - bubblePad,
-        minY: minY,
+        minY: chromeMinY,
         maxX: maxX,
         maxY: maxY + bubblePad,
         unitsPerPaperMm: u,
         plotDenominator: scaleRowOverride != null ? null : plotN,
         scaleRowOverride: scaleRowOverride,
-        projectName: projectName));
+        projectName: projectName,
+        inlineCodes: inlineServiceCodes));
   }
 
   g(0, 'ENDSEC');
   g(0, 'EOF');
-  return b.toString();
+  final out = b.toString();
+  return underlay == null
+      ? out
+      : out.replaceFirst(
+          underlaySlot,
+          dxfUnderlayEntities(underlay,
+              unitsPerSheetPx: mmPerPx, knockouts: planKnockoutQuads(ann)));
 }

@@ -22,8 +22,14 @@ library;
 
 import '../electrical/cable_family.dart' show cableFamilyDescription;
 import '../network/network.dart';
+import '../sizing/fire_zones.dart' show kFireBreakTankLabel;
 import 'drawing_chrome.dart'
-    show DrawingChrome, serviceChromeLabel, serviceDashPatternPdf;
+    show
+        DrawingChrome,
+        helveticaTextWidth,
+        serviceChromeLabel,
+        serviceDashPatternPdf;
+import 'number_format.dart' show kAutoMark, kAutoMarkMeaning;
 import 'plan_symbols.dart' show planComponentPrims, planFixturePrims;
 import 'riser_tags.dart' show riserServiceCode;
 import 'sld_sheet.dart';
@@ -158,10 +164,19 @@ const List<String> kFrontMatterDiagramTitles = [
 /// terminal — the symbols the plan draws but never keys), and — when
 /// [cableFamilies] is non-empty — a CABLES section (each family's distinct
 /// construction). Sections with no rows are omitted.
+///
+/// Backlog K-4 (2026-11-20) — [fireBreakTankComponents] are the drawn
+/// symbol types of the fire zone BREAK tanks (`fireBreakTankIds`, the zone
+/// chain's derived naming): they add ONE row 'BT Fire break tank' drawn with
+/// that tank's glyph, right after the tank rows. [components] carries only
+/// the genuine components ([masterLegendComponentsOf]), so 'RT Roof tank' is
+/// keyed only when a genuine roof tank is drawn. Empty ⇒ byte-identical.
 List<MasterLegendSection> buildMasterLegendSections({
   Iterable<ServiceType> services = const [],
   Iterable<NodeComponent> components = const [],
   Iterable<String> cableFamilies = const [],
+  Iterable<NodeComponent> fireBreakTankComponents = const [],
+  bool autoMark = false,
 }) {
   final out = <MasterLegendSection>[];
 
@@ -185,8 +200,15 @@ List<MasterLegendSection> buildMasterLegendSections({
 
   // EQUIPMENT & FITTINGS — one row per component present, ordered by the enum.
   final comp = components.toSet();
-  final compRows = <MasterLegendEntry>[
+  final breakTanks = fireBreakTankComponents.toSet();
+  // Backlog K-4 — the break-tank row follows the LAST tank type drawn for a
+  // break tank (roof before ground in the enum), keyed once.
+  final breakAfter = [
     for (final c in NodeComponent.values)
+      if (breakTanks.contains(c)) c,
+  ];
+  final compRows = <MasterLegendEntry>[
+    for (final c in NodeComponent.values) ...[
       if (comp.contains(c))
         MasterLegendEntry(
           kind: LegendGlyphKind.component,
@@ -194,6 +216,14 @@ List<MasterLegendSection> buildMasterLegendSections({
           code: componentLegendCode(c),
           meaning: componentLegendName(c),
         ),
+      if (breakAfter.isNotEmpty && c == breakAfter.last)
+        MasterLegendEntry(
+          kind: LegendGlyphKind.component,
+          component: breakAfter.first,
+          code: kFireBreakTankLegendCode,
+          meaning: kFireBreakTankLabel,
+        ),
+    ],
   ];
   if (compRows.isNotEmpty) {
     out.add(MasterLegendSection('PERALATAN & FITTING / EQUIPMENT', compRows));
@@ -216,6 +246,14 @@ List<MasterLegendSection> buildMasterLegendSections({
         code: 'FIX',
         meaning: 'Fixture terminal (titik alat)'),
   ]));
+  // Fix round 6 (C5) — the set prints the app-sized capacity mark: define it.
+  if (autoMark) {
+    out.last = MasterLegendSection(out.last.title, [
+      ...out.last.entries,
+      const MasterLegendEntry(
+          kind: LegendGlyphKind.none, code: kAutoMark, meaning: kAutoMarkMeaning),
+    ]);
+  }
 
   // CABLES — one row per family, each its own construction (N24).
   final fams = cableFamilies.toSet().toList()..sort();
@@ -239,12 +277,38 @@ List<MasterLegendSection> buildMasterLegendSections({
 List<MasterLegendEntry> planLegendSubset({
   Iterable<ServiceType> services = const [],
   Iterable<NodeComponent> components = const [],
+  Iterable<NodeComponent> fireBreakTankComponents = const [],
 }) =>
     [
       for (final s in buildMasterLegendSections(
-          services: services, components: components))
+          services: services,
+          components: components,
+          fireBreakTankComponents: fireBreakTankComponents))
         if (s.title != 'KABEL / CABLES') ...s.entries,
     ];
+
+/// Backlog K-4 — the master legend's drafting code for a fire zone break
+/// tank (not an engineering value).
+const String kFireBreakTankLegendCode = 'BT';
+
+/// Backlog K-4 (2026-11-20) — the master legend's component inputs for
+/// [net]: [components] every drawn component EXCEPT the fire zone break
+/// tanks ([fireBreakTankIds], the zone chain's derived naming), and
+/// [fireBreakTankComponents] the drawn symbol types of those break tanks.
+/// The one split every caller of [buildSubmittalFrontMatter] reads.
+({Set<NodeComponent> components, Set<NodeComponent> fireBreakTankComponents})
+    masterLegendComponentsOf(Network net, Set<String> fireBreakTankIds) => (
+          components: {
+            for (final n in net.nodes)
+              if (n.component != null && !fireBreakTankIds.contains(n.id))
+                n.component!,
+          },
+          fireBreakTankComponents: {
+            for (final n in net.nodes)
+              if (n.component != null && fireBreakTankIds.contains(n.id))
+                n.component!,
+          },
+        );
 
 // ── Sheet builders ───────────────────────────────────────────────────────────
 
@@ -266,6 +330,10 @@ double _centeredX(String text, double size, double cx) =>
 SldSheet buildCoverSheet({
   required String projectName,
   String? clientName,
+  String? ownerName,
+  String? consultantName,
+  String? projectAddress,
+  String? issueStatus,
   String? drawingNumber,
   String? revision,
   String? date,
@@ -295,13 +363,21 @@ SldSheet buildCoverSheet({
   centre(310, 'PROYEK / PROJECT', 11);
 
   // Identity register — label/value rows, ruled.
+  bool has(String? v) => v != null && v.trim().isNotEmpty;
   final rows = <(String, String)>[
+    // Consultant-draft round A — the project identity rows, each only when
+    // set (a cover without them is unchanged).
+    if (has(projectAddress)) ('ALAMAT / ADDRESS', projectAddress!.trim()),
+    if (has(ownerName)) ('PEMILIK / OWNER', ownerName!.trim()),
     if (clientName != null && clientName.trim().isNotEmpty)
       ('PEMBERI TUGAS / CLIENT', clientName.trim()),
+    if (has(consultantName))
+      ('KONSULTAN / CONSULTANT', consultantName!.trim()),
     if (drawingNumber != null && drawingNumber.trim().isNotEmpty)
       ('NO. GAMBAR / DRAWING NO.', drawingNumber.trim()),
     if (revision != null && revision.trim().isNotEmpty)
       ('REVISI / REVISION', revision.trim()),
+    if (has(issueStatus)) ('STATUS / ISSUE STATUS', issueStatus!.trim()),
     if (date != null && date.trim().isNotEmpty) ('TANGGAL / DATE', date.trim()),
     // Round 17 (drafting-visual-3-8) — the figure is the number of DRAWINGS
     // in the Daftar Gambar (a paginated board-schedule set is one drawing of
@@ -313,24 +389,63 @@ SldSheet buildCoverSheet({
     if (preparedBy != null && preparedBy.trim().isNotEmpty)
       ('DIGAMBAR / PREPARED BY', preparedBy.trim()),
   ];
-  const regL = 260.0, regR = _sheetW - 260, regTop = 400.0, rowH = 40.0;
+  const regL = 260.0, regR = _sheetW - 260, regTop = 400.0;
   const labelColW = 300.0;
+  // A round-A identity value (an address can be long) shrinks to its cell,
+  // and below kCoverValueMinSize it WRAPS (consultant-draft round F: the
+  // address ran through the register's right rule at the 8-unit floor), its
+  // row growing one line pitch per extra line; the legacy rows print at 13
+  // on one line as before.
+  const valueW = regR - (regL + labelColW) - 10;
+  double bw(String t, double size) => helveticaTextWidth(t, size) * 1.08;
+  final valueLines = <({double size, List<String> lines})>[];
+  for (final (k, v) in rows) {
+    if (!_kCoverIdentityLabels.contains(k) || bw(v, 13) <= valueW) {
+      valueLines.add((size: 13.0, lines: [v]));
+      continue;
+    }
+    final shrunk = 13 * valueW / bw(v, 13);
+    if (shrunk >= kCoverValueMinSize) {
+      valueLines.add((size: shrunk, lines: [v]));
+      continue;
+    }
+    valueLines.add((
+      size: kCoverValueMinSize,
+      lines: _wrapWords(v, (t) => bw(t, kCoverValueMinSize) <= valueW),
+    ));
+  }
+  // The register keeps its 40-unit pitch while it fits above the footer
+  // (every pre-round-A cover); a longer register (the identity rows) tightens
+  // the pitch so its last row still ends above the footer tagline.
+  const regBottomLimit = _sheetH - 70;
+  final extraUnits = valueLines.fold<double>(
+      0, (a, l) => a + (l.lines.length - 1) * l.size * 1.2);
+  final rowH = rows.length * 40.0 + extraUnits <= regBottomLimit - regTop
+      ? 40.0
+      : (regBottomLimit - regTop - extraUnits) / rows.length;
+  var yTop = regTop;
   for (var i = 0; i < rows.length; i++) {
-    final (k, v) = rows[i];
-    final yTop = regTop + i * rowH;
+    final (k, _) = rows[i];
+    final vl = valueLines[i];
+    final h = rowH + (vl.lines.length - 1) * vl.size * 1.2;
     final yMid = yTop + rowH * 0.62;
     // Row separators.
     prims.add(SldLine(regL, yTop, regR, yTop));
     label(regL + 10, yMid, k, 11);
-    label(regL + labelColW, yMid, v, 13, bold: true);
+    for (var j = 0; j < vl.lines.length; j++) {
+      label(regL + labelColW, yMid + j * vl.size * 1.2, vl.lines[j], vl.size,
+          bold: true);
+    }
+    yTop += h;
   }
   if (rows.isNotEmpty) {
-    final yBot = regTop + rows.length * rowH;
+    final yBot = yTop;
     prims
       ..add(SldLine(regL, yBot, regR, yBot))
       ..add(SldLine(regL, regTop, regL, yBot))
       ..add(SldLine(regR, regTop, regR, yBot))
-      ..add(SldLine(regL + labelColW - 12, regTop, regL + labelColW - 12, yBot));
+      ..add(
+          SldLine(regL + labelColW - 12, regTop, regL + labelColW - 12, yBot));
   }
 
   // Footer tagline.
@@ -346,6 +461,38 @@ SldSheet buildCoverSheet({
     supplyNote: '',
   );
 }
+
+/// The smallest size (sheet units) a cover identity value shrinks to before
+/// it wraps onto further lines (consultant-draft round F).
+const double kCoverValueMinSize = 11;
+
+/// Greedy word wrap: each line the longest run of words [fits] accepts (a
+/// single word too long for the cell stands alone on its line).
+List<String> _wrapWords(String text, bool Function(String) fits) {
+  final words =
+      text.trim().split(RegExp(r'\s+')).where((w) => w.isNotEmpty).toList();
+  final lines = <String>[];
+  var cur = '';
+  for (final w in words) {
+    final cand = cur.isEmpty ? w : '$cur $w';
+    if (cur.isNotEmpty && !fits(cand)) {
+      lines.add(cur);
+      cur = w;
+    } else {
+      cur = cand;
+    }
+  }
+  if (cur.isNotEmpty) lines.add(cur);
+  return lines.isEmpty ? [''] : lines;
+}
+
+/// The cover register rows added by consultant-draft round A.
+const _kCoverIdentityLabels = {
+  'ALAMAT / ADDRESS',
+  'PEMILIK / OWNER',
+  'KONSULTAN / CONSULTANT',
+  'STATUS / ISSUE STATUS',
+};
 
 /// The DAFTAR GAMBAR (drawing list / index): a ruled table — No. / DWG NO /
 /// TITLE / REV / DATE — one row per [drawings] entry. Empty list ⇒ a titled
@@ -456,6 +603,8 @@ SldSheet buildGeneralNotesSheet({
   Iterable<ServiceType> services = const [],
   Iterable<NodeComponent> components = const [],
   Iterable<String> cableFamilies = const [],
+  Iterable<NodeComponent> fireBreakTankComponents = const [],
+  bool autoMark = false,
   List<String> notes = kDefaultGeneralNotes,
 }) {
   final prims = <SldPrim>[];
@@ -487,6 +636,8 @@ SldSheet buildGeneralNotesSheet({
     services: services,
     components: components,
     cableFamilies: cableFamilies,
+    fireBreakTankComponents: fireBreakTankComponents,
+    autoMark: autoMark,
   );
   for (final section in sections) {
     label(legendL, ry, section.title, 11, bold: true);
@@ -520,6 +671,10 @@ List<SldSheet> buildSubmittalFrontMatter({
   required String projectName,
   required List<DrawingListEntry> drawings,
   String? clientName,
+  String? ownerName,
+  String? consultantName,
+  String? projectAddress,
+  String? issueStatus,
   String? coverDrawingNumber,
   String? revision,
   String? date,
@@ -527,12 +682,18 @@ List<SldSheet> buildSubmittalFrontMatter({
   Iterable<ServiceType> services = const [],
   Iterable<NodeComponent> components = const [],
   Iterable<String> cableFamilies = const [],
+  Iterable<NodeComponent> fireBreakTankComponents = const [],
+  bool autoMark = false,
   List<String> notes = kDefaultGeneralNotes,
 }) =>
     [
       buildCoverSheet(
         projectName: projectName,
         clientName: clientName,
+        ownerName: ownerName,
+        consultantName: consultantName,
+        projectAddress: projectAddress,
+        issueStatus: issueStatus,
         drawingNumber: coverDrawingNumber,
         revision: revision,
         date: date,
@@ -544,6 +705,8 @@ List<SldSheet> buildSubmittalFrontMatter({
         services: services,
         components: components,
         cableFamilies: cableFamilies,
+        fireBreakTankComponents: fireBreakTankComponents,
+        autoMark: autoMark,
         notes: notes,
       ),
     ];
@@ -566,8 +729,17 @@ void _addLegendGlyph(
       prims.add(SldLine(cx - 16, cy, cx + 16, cy,
           weight: SldWeight.thick, layer: swatchLayer));
     case LegendGlyphKind.lineDashed:
+      // Fix round 6 (C9) — the plans' own pattern: dash-dot for the fire
+      // services (`serviceDashPatternPdf` [10 3 2 3]), dashed otherwise.
+      final dot = (serviceDashPatternPdf(e.service ?? ServiceType.vent)
+                  ?.length ??
+              0) >
+          2;
       prims.add(SldLine(cx - 16, cy, cx + 16, cy,
-          weight: SldWeight.thick, layer: swatchLayer, dashed: true));
+          weight: SldWeight.thick,
+          layer: swatchLayer,
+          dashed: !dot,
+          dashDot: dot));
     case LegendGlyphKind.component:
       if (e.component != null) {
         prims.addAll(planComponentPrims(e.component!, cx: cx, cy: cy, size: 15));

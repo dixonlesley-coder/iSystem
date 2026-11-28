@@ -443,10 +443,11 @@ void main() {
         final legs = hw.where((l) => (l.x1 - l.x2).abs() < 1e-9).toList();
         turns += hw.where((l) => (l.y1 - l.y2).abs() < 1e-9).length;
         expect(legs, hasLength(1), reason: '$r');
-        // The leg spans the same height as the drawn supply riser(s).
+        // The leg spans the same height as the drawn supply riser(s) (round
+        // B2: a riser strokes THICK).
         final supply = s.prims.whereType<SldLine>().where((l) =>
             l.layer == 'HW' &&
-            l.weight == SldWeight.medium &&
+            l.weight == SldWeight.thick &&
             (l.x1 - l.x2).abs() < 1e-9 &&
             (l.y1 - l.y2).abs() > 1);
         final supTop = supply.map((l) => math.min(l.y1, l.y2)).reduce(math.min);

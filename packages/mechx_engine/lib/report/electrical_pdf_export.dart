@@ -30,6 +30,7 @@ import '../electrical/panel_results.dart';
 import '../network/network.dart' show ServiceType;
 import 'drawing_chrome.dart';
 import 'electrical_sld_drawing.dart';
+import 'line_weights.dart' show kLwAnnotationMm, pdfLineWidthOp;
 import 'plan_annotation_layout.dart' show planOverlapWarning;
 import 'riser_tags.dart' show riserServiceCode;
 import 'sld_plot_fit.dart';
@@ -150,7 +151,8 @@ double sldSinglePageMinLabelPt(SldSheet sheet,
               pageH: _pageH,
               margin: _margin,
               projectName: projectName,
-              scaleTextOverride: chrome.scaleText ?? 'NTS',
+              scaleTextOverride: chrome.scaleText ??
+                  titleBlockScaleText(null, kSchematicPaperLabel),
               titleTextOverride: diagramTitle)
           .height
       : null;
@@ -356,7 +358,8 @@ String _sldPageContent({
           pageH: _pageH,
           margin: _margin,
           projectName: projectName,
-          scaleTextOverride: effChrome.scaleText ?? 'NTS',
+          scaleTextOverride: effChrome.scaleText ??
+              titleBlockScaleText(null, kSchematicPaperLabel),
           titleTextOverride: diagramTitle)
       : null;
   final titleBlockH = _sldTitleStripH(sheet, tb?.height);
@@ -391,14 +394,23 @@ String _sldPageContent({
   for (final p in plot.prims) {
     switch (p) {
       case SldLine():
-        cs.writeln('${_strokeRgForLine(p)} RG '
-            '${_n(_weightPt(p.weight) * scale + 0.3)} w');
+        // Consultant-draft round F — a leader on the annotation pen (grey
+        // when normal, as the plans draw theirs).
+        cs.writeln(p.annotation
+            ? '${p.role == SldRole.normal ? '0.30 0.30 0.30' : _strokeRgForLine(p)} '
+                'RG ${pdfLineWidthOp(kLwAnnotationMm)}'
+            : '${_strokeRgForLine(p)} RG '
+                '${_n(_weightPt(p.weight) * scale + 0.3)} w');
         // A dashed prim strokes inside a dash pattern, reset straight after so
         // the following prims stay solid. Default solid ⇒ byte-identical.
-        if (p.dashed) cs.writeln('[4 3] 0 d');
+        if (p.dashDot) {
+          cs.writeln('[10 3 2 3] 0 d');
+        } else if (p.dashed) {
+          cs.writeln('[4 3] 0 d');
+        }
         cs.writeln('${_n(tx(p.x1))} ${_n(ty(p.y1))} m '
             '${_n(tx(p.x2))} ${_n(ty(p.y2))} l S');
-        if (p.dashed) cs.writeln('[] 0 d');
+        if (p.dashed || p.dashDot) cs.writeln('[] 0 d');
       case SldRect():
         cs.writeln('${_rectStrokeForRole(p.role)} RG '
             '${_n(_weightPt(p.weight) * scale + 0.3)} w');
@@ -415,8 +427,10 @@ String _sldPageContent({
             '${_n(tx(p.x))} ${_n(ty(p.y))} Td (${_pdfText(p.text)}) Tj ET');
       case SldCircle():
         // A stroked circle approximated by 4 cubic beziers (kappa ~= 0.5523).
-        cs.writeln('${_strokeRgForRole(p.role)} RG '
-            '${_n(_weightPt(p.weight) * scale + 0.3)} w');
+        cs.writeln(p.annotation
+            ? '${_strokeRgForRole(p.role)} RG ${pdfLineWidthOp(kLwAnnotationMm)}'
+            : '${_strokeRgForRole(p.role)} RG '
+                '${_n(_weightPt(p.weight) * scale + 0.3)} w');
         final cx = tx(p.cx), cy = ty(p.cy), r = p.r * scale;
         const k = 0.5523;
         cs.writeln('${_n(cx + r)} ${_n(cy)} m');

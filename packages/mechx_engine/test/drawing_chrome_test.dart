@@ -7,6 +7,7 @@ import 'package:mechx_engine/network/network.dart';
 import 'package:mechx_engine/report/drawing_chrome.dart';
 import 'package:mechx_engine/report/dxf_export.dart';
 import 'package:mechx_engine/report/electrical_pdf_export.dart';
+import 'package:mechx_engine/report/line_weights.dart';
 import 'package:mechx_engine/report/pdf_export.dart';
 import 'package:mechx_engine/report/plan_pdf_export.dart';
 import 'package:mechx_engine/sizing/network_sizing.dart';
@@ -105,9 +106,11 @@ void main() {
   });
 
   group('pdfSheetFrame', () {
-    test('draws one thin (0.8 w) border rectangle at the margin', () {
+    test('draws one border rectangle on the main pen at the margin', () {
       final f = pdfSheetFrame(pageW: 842, pageH: 595, margin: 24);
-      expect(f, contains('0.8 w'));
+      // Round B — the sheet frame is the main pen: 0.50 mm = 1.42 pt.
+      expect(f, contains('0 0 0 RG 1.42 w'));
+      expect(pdfLineWidthOp(kLwMainMm), '1.42 w');
       // A3 landscape 842x595, margin 24 -> inner 794 x 547 at (24, 24).
       expect(f, contains('24.00 24.00 794.00 547.00 re S'));
     });
@@ -416,7 +419,8 @@ void main() {
       expect(s, contains('(M-101) Tj'));
       expect(s, contains('(Rev. B) Tj'));
       expect(s, contains('(2 of 5) Tj'));
-      expect(s, contains('(NTS) Tj'));
+      // Consultant-draft round A — NTS names the paper too.
+      expect(s, contains('(NTS @ A3) Tj'));
       // Legend.
       expect(s, contains('(LEGEND) Tj'));
       expect(s, contains('(Cold water) Tj'));

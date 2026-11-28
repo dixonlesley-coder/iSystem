@@ -30,8 +30,7 @@ class ElectricalConnectivityDefect {
   });
 
   /// True for the "no upstream feeder" defect.
-  bool get isUnfedPanel =>
-      kind == ElectricalConnectivityDefectKind.unfedPanel;
+  bool get isUnfedPanel => kind == ElectricalConnectivityDefectKind.unfedPanel;
 }
 
 /// Detect every unconnected sub-panel in [project].
@@ -143,9 +142,8 @@ Set<String> serviceEntrancePanelIds(ElectricalProject project) {
   // Rule 2 before rule 3: a section main is a TRANSFORMER main — counted
   // against the metered roots, never against a genset-fed essential main.
   final units = project.transformerUnits;
-  final sections = units != null && units >= 1
-      ? units
-      : (project.dualTransformer ? 2 : 1);
+  final sections =
+      units != null && units >= 1 ? units : (project.dualTransformer ? 2 : 1);
   for (final p in unfed) {
     if (legit.length >= sections) break;
     if (legit.contains(p.id) || p.serviceEntrance == false) continue;
@@ -179,5 +177,71 @@ Set<String> studyServiceRootIds(ElectricalProject project) {
       if (p.serviceEntrance != false) p.id,
   };
   if (out.isEmpty) out.add(unfed.first.id);
+  return out;
+}
+
+/// Consultant-draft round E (2026-11-28) — one board's PLACEMENT gaps on the
+/// electrical layouts: the board itself has no [ElectricalPanel.layoutPos]
+/// ([panelUnplaced]) and / or [unplacedLoadCount] of its load circuits (not
+/// feeders) have no [ElectricalCircuit.loadPos].
+class ElectricalPlacementDefect {
+  final String panelId;
+  final bool panelUnplaced;
+  final int unplacedLoadCount;
+
+  const ElectricalPlacementDefect({
+    required this.panelId,
+    required this.panelUnplaced,
+    required this.unplacedLoadCount,
+  });
+
+  @override
+  bool operator ==(Object other) =>
+      other is ElectricalPlacementDefect &&
+      other.panelId == panelId &&
+      other.panelUnplaced == panelUnplaced &&
+      other.unplacedLoadCount == unplacedLoadCount;
+
+  @override
+  int get hashCode => Object.hash(panelId, panelUnplaced, unplacedLoadCount);
+
+  @override
+  String toString() => 'ElectricalPlacementDefect($panelId, '
+      'panelUnplaced: $panelUnplaced, loads: $unplacedLoadCount)';
+}
+
+/// Consultant-draft round E (2026-11-28) — every board with something not yet
+/// placed on an electrical layout, now that the issued layout prints no
+/// 'BELUM DITEMPATKAN' list (the design-issue surface reports it instead).
+///
+/// Counted exactly as `buildElectricalPlanData` lists them: a panel is
+/// unplaced when its [ElectricalPanel.layoutPos] is null; a load is a circuit
+/// with no [ElectricalCircuit.feedsPanelId] whose
+/// [ElectricalCircuit.loadPos] is null (a feeder is never a load). Returns
+/// NOTHING while no panel and no load in the project is placed — layout work
+/// has not started, so there is nothing to finish.
+///
+/// Pure + read-only — never sizes. Deterministic: sorted by panel id, so the
+/// result is independent of panel / circuit order.
+List<ElectricalPlacementDefect> electricalPlacementDefects(
+  ElectricalProject project,
+) {
+  final anyPlaced = project.panels.any((p) =>
+      p.layoutPos != null ||
+      p.circuits.any((c) => c.feedsPanelId == null && c.loadPos != null));
+  if (!anyPlaced) return const [];
+  final out = <ElectricalPlacementDefect>[];
+  for (final p in project.panels) {
+    var loads = 0;
+    for (final c in p.circuits) {
+      if (c.feedsPanelId == null && c.loadPos == null) loads++;
+    }
+    final unplaced = p.layoutPos == null;
+    if (unplaced || loads > 0) {
+      out.add(ElectricalPlacementDefect(
+          panelId: p.id, panelUnplaced: unplaced, unplacedLoadCount: loads));
+    }
+  }
+  out.sort((a, b) => a.panelId.compareTo(b.panelId));
   return out;
 }

@@ -102,24 +102,25 @@ Future<PlanUnderlay?> _renderPdfUnderlay(String path, Sheet sheet) async {
 }
 
 /// Convert pdfrx's BGRA8888 [bgra] pixels to the raw RGB8 rows the engine
-/// embeds, blending every channel toward white by [fade]:
-/// `c' = c·(1 − fade) + 255·fade`. Alpha is dropped (the page renders on a
-/// white background). Pure and synchronous, so it is unit-testable.
+/// embeds as a SCREENED GREY background (consultant-draft round D): each pixel
+/// is first reduced to its Rec. 601 luminance `Y = 0.299·R + 0.587·G +
+/// 0.114·B`, then blended toward white by [fade] — `v = Y·(1 − fade) +
+/// 255·fade` — and `v` is written to all three channels, so a coloured
+/// architectural PDF prints as neutral grey that never competes with the
+/// coloured service ink. Alpha is dropped (the page renders on a white
+/// background). Pure and synchronous, so it is unit-testable.
 Uint8List fadeBgraToRgb(Uint8List bgra, int width, int height,
     {double fade = kUnderlayFade}) {
   final keep = 1.0 - fade;
-  // Per-channel lookup table — 256 entries beat 3 float ops per subpixel on a
-  // ~1.8-Mpx render.
-  final lut = Uint8List(256);
-  for (var c = 0; c < 256; c++) {
-    lut[c] = (c * keep + 255 * fade).round().clamp(0, 255);
-  }
+  final white = 255 * fade;
   final out = Uint8List(width * height * 3);
   var o = 0;
   for (var i = 0; i + 3 < bgra.length && o + 2 < out.length; i += 4) {
-    out[o++] = lut[bgra[i + 2]]; // R
-    out[o++] = lut[bgra[i + 1]]; // G
-    out[o++] = lut[bgra[i]]; // B
+    final y = 0.299 * bgra[i + 2] + 0.587 * bgra[i + 1] + 0.114 * bgra[i];
+    final v = (y * keep + white).round().clamp(0, 255);
+    out[o++] = v; // R
+    out[o++] = v; // G
+    out[o++] = v; // B
   }
   return out;
 }

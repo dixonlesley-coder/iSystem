@@ -1,7 +1,9 @@
 /// Round 27 — issued DXF legibility:
 ///
 /// * export-files-2-1 — the electrical layout DXF's title block sits ABOVE
-///   the 'BELUM DITEMPATKAN' unplaced list, never drawn over it.
+///   the corner notes, never drawn over them. Consultant-draft round E
+///   (2026-11-28): the 'BELUM DITEMPATKAN' list is no longer printed, so the
+///   corner note is the overlap warning (a pile of 40 tags forces it).
 /// * export-files-2-3 — the SLD / riser DXF supply note wraps inside its
 ///   360-unit title box instead of running into the LEGEND.
 library;
@@ -41,10 +43,17 @@ List<({String type, String layer, Map<int, String> g})> _entities(String dxf) {
 
 void main() {
   group('export-files-2-1 — layout DXF title block clear of the notes', () {
-    const data = ElectricalPlanData(nodes: [
-      ElectricalPlanNode(
+    final data = ElectricalPlanData(nodes: [
+      const ElectricalPlanNode(
           x: 100, y: 100, tag: 'LP-1', kind: ElectricalPlanNodeKind.panel),
-    ], unplaced: [
+      for (var i = 0; i < 40; i++)
+        ElectricalPlanNode(
+            x: 200,
+            y: 150,
+            tag: 'Load L-$i',
+            sub: 'MCB 16A',
+            kind: ElectricalPlanNodeKind.load),
+    ], unplaced: const [
       'LP-2 (Level 1)',
       '17 beban belum ditempatkan',
     ]);
@@ -69,13 +78,15 @@ void main() {
             chrome: chrome,
             metersPerPixel: mpp);
         final es = _entities(dxf);
+        // Round E — no unplaced list; the overlap warning is the note.
+        expect(es.where((e) => (e.g[1] ?? '').contains('BELUM DITEMPATKAN')),
+            isEmpty);
+        expect(es.where((e) => (e.g[1] ?? '').startsWith('- ')), isEmpty);
         final notes = es
             .where((e) =>
-                e.type == 'TEXT' &&
-                (e.g[1] == 'BELUM DITEMPATKAN:' ||
-                    (e.g[1] ?? '').startsWith('- ')))
+                e.type == 'TEXT' && (e.g[1] ?? '').startsWith('PERHATIAN:'))
             .toList();
-        expect(notes.length, 3);
+        expect(notes.length, 1);
         // A note's glyphs span [y, y + height] (DXF Y up, baseline at y).
         final noteTop = notes
             .map((e) => double.parse(e.g[20]!) + double.parse(e.g[40]!))
