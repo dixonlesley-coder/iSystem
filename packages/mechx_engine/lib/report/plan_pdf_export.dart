@@ -456,9 +456,11 @@ Uint8List planToPdf({
   Set<String> optionalLabelIds = const {},
   List<LabelBox> keyTableAvoidPx = const [],
   bool inlineServiceCodes = false,
+  bool inlineCodesOnePerChain = false,
 }) =>
     _planPdfBuild(
       inlineServiceCodes: inlineServiceCodes,
+      inlineCodesOnePerChain: inlineCodesOnePerChain,
       net: net,
       sizing: sizing,
       edgeLengths: edgeLengths,
@@ -899,6 +901,7 @@ const double kPlanDetailMarginMm = 4;
   Set<String> optionalLabelIds = const {},
   List<LabelBox> keyTableAvoidPx = const [],
   bool inlineServiceCodes = false,
+  bool inlineCodesOnePerChain = false,
 }) {
   bool onFloor(NetNode n) => n.sheetId == sheetId && n.floorIndex == floorIndex;
 
@@ -935,9 +938,12 @@ const double kPlanDetailMarginMm = 4;
 
   // A1: the floor-plan underlay paints FIRST — every network stroke, label and
   // chrome overprints the pale plan.
+  // Consultant-draft round F — the vector background is written once the
+  // annotations are placed (its knockouts, [planKnockoutQuads]), in this
+  // slot: a marker the content is spliced at, so it still paints FIRST.
   switch (underlay) {
-    case final VectorPlanUnderlay v:
-      cs.write(pdfVectorUnderlayOps(v, tx: tx, ty: ty, pageScale: scale));
+    case VectorPlanUnderlay():
+      cs.writeln(_kUnderlaySlot);
     case final RasterPlanUnderlay r:
       cs.write(pdfRasterUnderlayOps(
           x: tx(0),
@@ -1115,7 +1121,12 @@ const double kPlanDetailMarginMm = 4;
     unlabelledIds: unlabelledIds,
     optionalLabelIds: optionalLabelIds,
     keyTableAvoidPx: keyTableAvoidPx,
-    inlineServiceCodes: inlineServiceCodes,
+    // Consultant-draft round F — a layout-only probe (the detail search)
+    // reads overlap counts, anchors and the scale, none of which an inline
+    // code touches (placed last, never counted): skip the pass there. The
+    // legend reserve still follows [inlineServiceCodes] (`_planSheetFit`).
+    inlineServiceCodes: inlineServiceCodes && !layoutOnly,
+    inlineCodesOnePerChain: inlineCodesOnePerChain,
   );
   final scaleDenominator = (pointsPerMeter == null || metersPerPixel == null)
       ? null
@@ -1386,7 +1397,15 @@ const double kPlanDetailMarginMm = 4;
   // assembler keeps the plain object sequence + xref byte-accurate.
   return (
     bytes: assemblePlanPdfDocument(
-      content: cs.toString(),
+      content: underlay is VectorPlanUnderlay
+          ? cs.toString().replaceFirst(
+              '$_kUnderlaySlot\n',
+              pdfVectorUnderlayOps(underlay,
+                  tx: tx,
+                  ty: ty,
+                  pageScale: scale,
+                  knockouts: planKnockoutQuads(ann)))
+          : cs.toString(),
       pageW: pageW,
       pageH: pageH,
       raster: underlay is RasterPlanUnderlay ? underlay : null,
@@ -1395,6 +1414,9 @@ const double kPlanDetailMarginMm = 4;
     scaleDenominator: scaleDenominator,
   );
 }
+
+/// The content-stream slot the vector background is spliced into.
+const _kUnderlaySlot = '%%MECHX-UNDERLAY%%';
 
 /// Drawing review R1 — the drawing area of a detail sheet in paper
 /// millimetres from the page's top-left (y-down): inside the frame, clear of

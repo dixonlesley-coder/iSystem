@@ -1757,6 +1757,11 @@ ReportSheetTitleBlock equipmentScheduleTitleBlock(
       drawnBy: doc.preparedBy,
       checkedBy: doc.checkedBy,
       approvedBy: doc.approvedBy,
+      // Consultant-draft round F — the paper named like every NTS drawing
+      // (`NTS @ A4`), and the set-wide identity rows + revision table.
+      scale: titleBlockScaleText(null, 'A4'),
+      identity: applyDocumentIdentity(
+          DrawingChrome(clientName: doc.clientName), doc),
     );
 
 /// D1 — the TYPESET PDF equipment schedule: the SAME live solved equipment as

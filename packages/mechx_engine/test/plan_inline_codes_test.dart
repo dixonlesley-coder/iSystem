@@ -372,10 +372,19 @@ void main() {
           drawingNumber: 'M-101',
           legendServices: [ServiceType.coldWater, ServiceType.drainage]);
       const mpp = 0.005;
+      // Consultant-draft round F — both formats get the SAME §10 lengths (the
+      // DXF otherwise falls back to the calibrated length and tags runs the
+      // PDF leaves untagged; a code keeps a margin from tags, so the two
+      // inputs must match as they do in every real export).
+      const lengths = {
+        'm': Length(15.0),
+        'n': Length(7.5),
+        'w': Length(0.5),
+      };
       final pdf = latin1.decode(planToPdf(
           net: net,
           sizing: const {},
-          edgeLengths: const {},
+          edgeLengths: lengths,
           sheetId: 's',
           floorIndex: 0,
           projectName: 'P',
@@ -403,6 +412,7 @@ void main() {
           metersPerPixel: mpp,
           projectName: 'P',
           sheetPlot: plot,
+          edgeLengths: lengths,
           inlineServiceCodes: true);
       // Strings: the service codes each format prints (runs + legend).
       final codeSet = {for (final s in ServiceType.values) riserServiceCode(s)};

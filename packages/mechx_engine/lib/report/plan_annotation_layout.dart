@@ -25,7 +25,8 @@ import '../network/network.dart';
 import '../sizing/drainage_advisory.dart' show laidGravitySlope;
 import '../sizing/network_sizing.dart' show EdgeSizing;
 import '../units.dart' show Length;
-import 'drawing_chrome.dart' show LabelBox, helveticaTextWidth, kMinPlotTextMm;
+import 'drawing_chrome.dart'
+    show LabelBox, PlanKnockout, helveticaTextWidth, kMinPlotTextMm;
 import 'plan_detail.dart';
 import 'plan_symbols.dart';
 import 'riser_tags.dart' show riserServiceCode;
@@ -80,6 +81,22 @@ const double kPlanTieTickMm = 2 * kPlanPaperMmPerPt;
 const double kPlanInlineCodeMinRunMm = 25;
 const double kPlanInlineCodeSpacingMm = 60;
 const double kPlanInlineCodeGapPadFactor = 0.3;
+
+/// Consultant-draft round F — the clear margin (text heights) an inline code
+/// keeps ALONG its run from every placed tag and text box, beyond the gap
+/// pad its box already carries (glyph to tag at least 0.5 text heights).
+const double kPlanInlineCodeTextMarginFactor = 0.2;
+
+/// Consultant-draft round F — the margin ACROSS the run (beyond the code's
+/// own 0.55 text-height half box, which clears its cap by only 0.19 — a
+/// tag's descender, about 0.21, used to touch the code): with it the
+/// descender stays about 0.3 text heights off the code's glyphs.
+const double kPlanInlineCodeTextMarginAcrossFactor = 0.3;
+
+/// Consultant-draft round F — the across margin of the fallback pass (a
+/// service with no code yet on the sheet): the code's glyphs still keep
+/// about 0.13 text heights off a tag's descender.
+const double kPlanInlineCodeFallbackMarginAcrossFactor = 0.15;
 
 /// Consultant-draft round C — the last-resort stations (fractions of the
 /// run) tried once by a run none of whose regular stations was clear.
@@ -423,6 +440,76 @@ class PlanAnnotations {
       this.inlineCodes = const []});
 }
 
+/// Consultant-draft round F — the KNOCKOUT quads of [ann] in its own output
+/// frame (y-up): the pipe-key table (title, rules and text, one box), every
+/// placed tag line and key circle, the UP/DN marks, the tie figures, the
+/// detail captions / bubble letters and the inline service codes, each
+/// grown by [padFactor] text heights. Both plan writers cut the screened
+/// background away under these ([pdfVectorUnderlayOps] /
+/// [dxfUnderlayEntities]), so no annotation reads struck through. Pure.
+List<PlanKnockout> planKnockoutQuads(PlanAnnotations ann,
+    {double padFactor = 0.15}) {
+  final out = <PlanKnockout>[];
+  void textQuad(String text, double x, double y, double ts, double angleDeg) {
+    if (text.trim().isEmpty) return;
+    final a = angleDeg * math.pi / 180;
+    final ca = math.cos(a), sa = math.sin(a);
+    final p = padFactor * ts;
+    final w = helveticaTextWidth(text, ts);
+    final u0 = -p, u1 = w + p, v0 = -0.25 * ts - p, v1 = 0.8 * ts + p;
+    (double, double) at(double u, double v) =>
+        (x + ca * u - sa * v, y + sa * u + ca * v);
+    out.add([at(u0, v0), at(u1, v0), at(u1, v1), at(u0, v1)]);
+  }
+
+  void box(double x0, double y0, double x1, double y1) =>
+      out.add([(x0, y0), (x1, y0), (x1, y1), (x0, y1)]);
+
+  final kt = ann.keyTable;
+  if (kt != null && (kt.rules.isNotEmpty || kt.texts.isNotEmpty)) {
+    var x0 = double.infinity, y0 = double.infinity;
+    var x1 = -double.infinity, y1 = -double.infinity;
+    void inc(double x, double y) {
+      x0 = math.min(x0, x);
+      y0 = math.min(y0, y);
+      x1 = math.max(x1, x);
+      y1 = math.max(y1, y);
+    }
+
+    for (final r in kt.rules) {
+      inc(r.x1, r.y1);
+      inc(r.x2, r.y2);
+    }
+    for (final t in kt.texts) {
+      inc(t.x, t.y - 0.25 * kt.textSize);
+      inc(t.x + helveticaTextWidth(t.text, kt.textSize),
+          t.y + 0.8 * kt.textSize);
+    }
+    final p = padFactor * kt.textSize;
+    box(x0 - p, y0 - p, x1 + p, y1 + p);
+  }
+  for (final l in ann.labels) {
+    for (final line in l.placement.lines) {
+      textQuad(line.text, line.x, line.y, l.textSize, l.placement.angleDeg);
+    }
+    final kc = l.placement.keyCircle;
+    if (kc != null) box(kc.x - kc.r, kc.y - kc.r, kc.x + kc.r, kc.y + kc.r);
+  }
+  for (final m in ann.upDown) {
+    textQuad(m.text, m.x, m.y, m.textSize, 0);
+  }
+  for (final t in ann.ties) {
+    textQuad(t.text, t.textX, t.textY, t.textSize, 0);
+  }
+  for (final t in ann.marks.texts) {
+    textQuad(t.text, t.x, t.y, t.size, 0);
+  }
+  for (final c in ann.inlineCodes) {
+    textQuad(c.text, c.x, c.y, c.textSize, c.angleDeg);
+  }
+  return out;
+}
+
 /// Round 24 — the minimum PAPER width (mm) at which a sized duct is drawn
 /// true-width double-line; narrower it keeps the single band-stroke centre
 /// line (two lines closer than ~1 mm on paper fuse into one heavy stroke).
@@ -586,6 +673,7 @@ PlanAnnotations layoutPlanAnnotations({
   List<LabelBox> keyTableAvoidPx = const [],
   Map<String, String> flowFromIds = const {},
   bool inlineServiceCodes = false,
+  bool inlineCodesOnePerChain = false,
 }) {
   // Drawing review R1 — an element anchored inside a detail boundary is
   // labelled on the detail sheet only (its symbol and pipes stay here).
@@ -1330,96 +1418,149 @@ PlanAnnotations layoutPlanAnnotations({
     final spacing = kPlanInlineCodeSpacingMm * u;
     final pad = kPlanInlineCodeGapPadFactor * ts;
     final chevronMin = 30 * pt, chevronArm = 5 * pt;
+    // Connected same-service chains of the floor's runs (union-find over
+    // `service|node` keys), for the one-code-per-chain rule.
+    final parent = <String, String>{};
+    String find(String k) {
+      var r = k;
+      while (parent[r] != null && parent[r] != r) {
+        r = parent[r]!;
+      }
+      parent[k] = r;
+      return r;
+    }
+
     for (final e in net.edges) {
       if (e.kind != EdgeKind.run) continue;
-      if ((runHalfWidths[e.id] ?? 0) > 0) continue;
-      final a = net.nodeById(e.fromId);
-      final c = net.nodeById(e.toId);
-      if (a == null || c == null || !onFloor(a) || !onFloor(c)) continue;
-      final pa = map(a.x, a.y), pc = map(c.x, c.y);
-      final dx = pc.x - pa.x, dy = pc.y - pa.y;
-      final len = math.sqrt(dx * dx + dy * dy);
-      if (!(len >= minRun)) continue;
-      final text = riserServiceCode(e.service);
-      final w = helveticaTextWidth(text, ts);
-      final hg = w / 2 + pad;
-      // The run's bearing (a → b) and the code's upright reading angle.
-      final ca = dx / len, sa = dy / len;
-      var up = math.atan2(dy, dx);
-      if (up > math.pi / 2 || up <= -math.pi / 2) {
-        up += up > 0 ? -math.pi : math.pi;
-      }
-      final uc = math.cos(up), us = math.sin(up);
-      final upstream = flowFromIds[e.id];
-      // The exporters draw the chevron whenever the run has a flow sense
-      // (`flowFromId` set; an id that is not the a end — e.g. a detail
-      // sheet's clipped run — reads as flowing from the b end).
-      final hasChevron = upstream != null && len > chevronMin;
-      bool clearAt(double s) {
-        if (s - hg <= 0 || s + hg >= len) return false;
-        // Its own flow chevron (registered under its own id): by geometry.
-        if (hasChevron) {
-          final sUp = upstream == a.id ? s : len - s;
-          if ((sUp - len * 2 / 3).abs() < chevronArm + hg + 2 * pt) {
+      final ka = '${e.service.name}|${e.fromId}';
+      final kc = '${e.service.name}|${e.toId}';
+      parent.putIfAbsent(ka, () => ka);
+      parent.putIfAbsent(kc, () => kc);
+      final ra = find(ka), rc = find(kc);
+      if (ra != rc) parent[ra.compareTo(rc) < 0 ? rc : ra] =
+          ra.compareTo(rc) < 0 ? ra : rc;
+    }
+    String chainOf(NetEdge e) => find('${e.service.name}|${e.fromId}');
+    final codedChains = <String>{};
+    // Consultant-draft round F — pass 1 keeps the full text margins; a
+    // service the sheet then carries no code for gets ONE more try at the
+    // reduced across margin (still clear of every tag's descender), so a
+    // service keyed in the legend still reads inline somewhere.
+    final codedServices = <ServiceType>{};
+    void codePass({required bool fallback}) {
+      for (final e in net.edges) {
+        if (e.kind != EdgeKind.run) continue;
+        if ((runHalfWidths[e.id] ?? 0) > 0) continue;
+        final a = net.nodeById(e.fromId);
+        final c = net.nodeById(e.toId);
+        if (a == null || c == null || !onFloor(a) || !onFloor(c)) continue;
+        final pa = map(a.x, a.y), pc = map(c.x, c.y);
+        final dx = pc.x - pa.x, dy = pc.y - pa.y;
+        final len = math.sqrt(dx * dx + dy * dy);
+        if (!(len >= minRun)) continue;
+        final text = riserServiceCode(e.service);
+        // Consultant-draft round F — on a DETAIL sheet one code per connected
+        // same-service chain: every run there is tagged, so further letters
+        // only crowd the small window.
+        final chain = inlineCodesOnePerChain ? chainOf(e) : null;
+        if (chain != null && codedChains.contains(chain)) continue;
+        // The fallback pass serves only a service this sheet has not coded,
+        // and stops at its first code.
+        if (fallback && codedServices.contains(e.service)) continue;
+        final w = helveticaTextWidth(text, ts);
+        final hg = w / 2 + pad;
+        // The run's bearing (a → b) and the code's upright reading angle.
+        final ca = dx / len, sa = dy / len;
+        var up = math.atan2(dy, dx);
+        if (up > math.pi / 2 || up <= -math.pi / 2) {
+          up += up > 0 ? -math.pi : math.pi;
+        }
+        final uc = math.cos(up), us = math.sin(up);
+        final upstream = flowFromIds[e.id];
+        // The exporters draw the chevron whenever the run has a flow sense
+        // (`flowFromId` set; an id that is not the a end — e.g. a detail
+        // sheet's clipped run — reads as flowing from the b end).
+        final hasChevron = upstream != null && len > chevronMin;
+        bool clearAt(double s) {
+          if (s - hg <= 0 || s + hg >= len) return false;
+          // Its own flow chevron (registered under its own id): by geometry.
+          if (hasChevron) {
+            final sUp = upstream == a.id ? s : len - s;
+            if ((sUp - len * 2 / 3).abs() < chevronArm + hg + 2 * pt) {
+              return false;
+            }
+          }
+          final f = s / len;
+          if (inDetail(a.x + (c.x - a.x) * f, a.y + (c.y - a.y) * f)) {
             return false;
           }
+          return !layout.orientedRectBlocked(
+              cx: pa.x + ca * s,
+              cy: pa.y + sa * s,
+              ca: ca,
+              sa: sa,
+              halfU: hg,
+              v0: -0.55 * ts,
+              v1: 0.55 * ts,
+              ownRunId: e.id,
+              clearance: 0.1 * ts,
+              textMargin: fallback ? 0 : kPlanInlineCodeTextMarginFactor * ts,
+              textMarginAcross: (fallback
+                      ? kPlanInlineCodeFallbackMarginAcrossFactor
+                      : kPlanInlineCodeTextMarginAcrossFactor) *
+                  ts);
         }
-        final f = s / len;
-        if (inDetail(a.x + (c.x - a.x) * f, a.y + (c.y - a.y) * f)) {
-          return false;
-        }
-        return !layout.orientedRectBlocked(
-            cx: pa.x + ca * s,
-            cy: pa.y + sa * s,
-            ca: ca,
-            sa: sa,
-            halfU: hg,
-            v0: -0.55 * ts,
-            v1: 0.55 * ts,
-            ownRunId: e.id,
-            clearance: 0.1 * ts);
-      }
 
-      final n = math.max(1, (len / spacing).floor());
-      var placedOnRun = 0;
-      for (var i = 0; i <= n; i++) {
-        // After the regular stations, a run that found no clear one tries
-        // the finer last-resort ladder once (so a service whose every run
-        // is crowded at 1/3 still reads somewhere).
-        if (i == n && placedOnRun > 0) break;
-        final t = (i + 1 / 3) / n;
-        double? s;
-        for (final f in i < n
-            ? [t, t - 0.08, t + 0.08]
-            : kPlanInlineCodeLastResortStations) {
-          if (clearAt(f * len)) {
-            s = f * len;
+        final n = math.max(1, (len / spacing).floor());
+        var placedOnRun = 0;
+        for (var i = 0; i <= n; i++) {
+          // After the regular stations, a run that found no clear one tries
+          // the finer last-resort ladder once (so a service whose every run
+          // is crowded at 1/3 still reads somewhere).
+          if (i == n && placedOnRun > 0) break;
+          final t = (i + 1 / 3) / n;
+          double? s;
+          for (final f in i < n
+              ? [t, t - 0.08, t + 0.08]
+              : kPlanInlineCodeLastResortStations) {
+            if (clearAt(f * len)) {
+              s = f * len;
+              break;
+            }
+          }
+          if (s == null) continue;
+          final cx = pa.x + ca * s, cy = pa.y + sa * s;
+          // Baseline start: half the text width back along the upright
+          // bearing, the cap-height centre on the line.
+          final bl = -kPlanInlineCodeBaselineFactor * ts;
+          inlineCodes.add(PlanInlineCode(
+            edgeId: e.id,
+            x: cx - uc * w / 2 - us * bl,
+            y: cy - us * w / 2 + uc * bl,
+            angleDeg: up * 180 / math.pi,
+            text: text,
+            textSize: ts,
+            t0: (s - hg) / len,
+            t1: (s + hg) / len,
+          ));
+          // Registered, so a later code never lands on this one.
+          final hx = (ca * hg).abs() + (sa * 0.55 * ts).abs();
+          final hy = (sa * hg).abs() + (ca * 0.55 * ts).abs();
+          layout.addTextBox(
+              (minX: cx - hx, minY: cy - hy, maxX: cx + hx, maxY: cy + hy));
+          placedOnRun++;
+          codedServices.add(e.service);
+          if (fallback) break;
+          if (chain != null) {
+            codedChains.add(chain);
             break;
           }
         }
-        if (s == null) continue;
-        final cx = pa.x + ca * s, cy = pa.y + sa * s;
-        // Baseline start: half the text width back along the upright
-        // bearing, the cap-height centre on the line.
-        final bl = -kPlanInlineCodeBaselineFactor * ts;
-        inlineCodes.add(PlanInlineCode(
-          edgeId: e.id,
-          x: cx - uc * w / 2 - us * bl,
-          y: cy - us * w / 2 + uc * bl,
-          angleDeg: up * 180 / math.pi,
-          text: text,
-          textSize: ts,
-          t0: (s - hg) / len,
-          t1: (s + hg) / len,
-        ));
-        // Registered, so a later code never lands on this one.
-        final hx = (ca * hg).abs() + (sa * 0.55 * ts).abs();
-        final hy = (sa * hg).abs() + (ca * 0.55 * ts).abs();
-        layout.addTextBox(
-            (minX: cx - hx, minY: cy - hy, maxX: cx + hx, maxY: cy + hy));
-        placedOnRun++;
       }
     }
+
+    codePass(fallback: false);
+    codePass(fallback: true);
   }
 
   return PlanAnnotations(

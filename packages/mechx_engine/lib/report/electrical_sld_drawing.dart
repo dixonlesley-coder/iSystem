@@ -4984,13 +4984,19 @@ SldSheet buildElectricalRiser({
 /// [p] translated by ([dx], [dy]) — every field else verbatim.
 SldPrim _shiftPrim(SldPrim p, double dx, double dy) => switch (p) {
       SldLine() => SldLine(p.x1 + dx, p.y1 + dy, p.x2 + dx, p.y2 + dy,
-          weight: p.weight, role: p.role, layer: p.layer, dashed: p.dashed),
+          weight: p.weight,
+          role: p.role,
+          layer: p.layer,
+          dashed: p.dashed,
+          dashDot: p.dashDot,
+          annotation: p.annotation),
       SldRect() =>
         SldRect(p.x + dx, p.y + dy, p.w, p.h, weight: p.weight, role: p.role),
       SldLabel() => SldLabel(p.x + dx, p.y + dy, p.text,
           size: p.size, bold: p.bold, role: p.role),
       SldCircle() =>
-        SldCircle(p.cx + dx, p.cy + dy, p.r, weight: p.weight, role: p.role),
+        SldCircle(p.cx + dx, p.cy + dy, p.r,
+            weight: p.weight, role: p.role, annotation: p.annotation),
     };
 
 /// The number of floor BANDS [buildElectricalRiser] draws for [project] —

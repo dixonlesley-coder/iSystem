@@ -20,8 +20,6 @@
 /// engine never reads the clock — dates/numbers are caller-supplied strings.
 library;
 
-import 'dart:math' as math;
-
 import '../electrical/cable_family.dart' show cableFamilyDescription;
 import '../network/network.dart';
 import '../sizing/fire_zones.dart' show kFireBreakTankLabel;
@@ -392,38 +390,62 @@ SldSheet buildCoverSheet({
       ('DIGAMBAR / PREPARED BY', preparedBy.trim()),
   ];
   const regL = 260.0, regR = _sheetW - 260, regTop = 400.0;
+  const labelColW = 300.0;
+  // A round-A identity value (an address can be long) shrinks to its cell,
+  // and below kCoverValueMinSize it WRAPS (consultant-draft round F: the
+  // address ran through the register's right rule at the 8-unit floor), its
+  // row growing one line pitch per extra line; the legacy rows print at 13
+  // on one line as before.
+  const valueW = regR - (regL + labelColW) - 10;
+  double bw(String t, double size) => helveticaTextWidth(t, size) * 1.08;
+  final valueLines = <({double size, List<String> lines})>[];
+  for (final (k, v) in rows) {
+    if (!_kCoverIdentityLabels.contains(k) || bw(v, 13) <= valueW) {
+      valueLines.add((size: 13.0, lines: [v]));
+      continue;
+    }
+    final shrunk = 13 * valueW / bw(v, 13);
+    if (shrunk >= kCoverValueMinSize) {
+      valueLines.add((size: shrunk, lines: [v]));
+      continue;
+    }
+    valueLines.add((
+      size: kCoverValueMinSize,
+      lines: _wrapWords(v, (t) => bw(t, kCoverValueMinSize) <= valueW),
+    ));
+  }
   // The register keeps its 40-unit pitch while it fits above the footer
   // (every pre-round-A cover); a longer register (the identity rows) tightens
   // the pitch so its last row still ends above the footer tagline.
   const regBottomLimit = _sheetH - 70;
-  final rowH = rows.length * 40.0 <= regBottomLimit - regTop
+  final extraUnits = valueLines.fold<double>(
+      0, (a, l) => a + (l.lines.length - 1) * l.size * 1.2);
+  final rowH = rows.length * 40.0 + extraUnits <= regBottomLimit - regTop
       ? 40.0
-      : (regBottomLimit - regTop) / rows.length;
-  const labelColW = 300.0;
+      : (regBottomLimit - regTop - extraUnits) / rows.length;
+  var yTop = regTop;
   for (var i = 0; i < rows.length; i++) {
-    final (k, v) = rows[i];
-    final yTop = regTop + i * rowH;
+    final (k, _) = rows[i];
+    final vl = valueLines[i];
+    final h = rowH + (vl.lines.length - 1) * vl.size * 1.2;
     final yMid = yTop + rowH * 0.62;
     // Row separators.
     prims.add(SldLine(regL, yTop, regR, yTop));
     label(regL + 10, yMid, k, 11);
-    // A round-A identity value (an address can be long) shrinks to its
-    // cell instead of running out of the register; the legacy rows print
-    // at 13 as before.
-    const valueW = regR - (regL + labelColW) - 10;
-    final fitted = _kCoverIdentityLabels.contains(k) &&
-            helveticaTextWidth(v, 13) * 1.08 > valueW
-        ? math.max(8.0, 13 * valueW / (helveticaTextWidth(v, 13) * 1.08))
-        : 13.0;
-    label(regL + labelColW, yMid, v, fitted, bold: true);
+    for (var j = 0; j < vl.lines.length; j++) {
+      label(regL + labelColW, yMid + j * vl.size * 1.2, vl.lines[j], vl.size,
+          bold: true);
+    }
+    yTop += h;
   }
   if (rows.isNotEmpty) {
-    final yBot = regTop + rows.length * rowH;
+    final yBot = yTop;
     prims
       ..add(SldLine(regL, yBot, regR, yBot))
       ..add(SldLine(regL, regTop, regL, yBot))
       ..add(SldLine(regR, regTop, regR, yBot))
-      ..add(SldLine(regL + labelColW - 12, regTop, regL + labelColW - 12, yBot));
+      ..add(
+          SldLine(regL + labelColW - 12, regTop, regL + labelColW - 12, yBot));
   }
 
   // Footer tagline.
@@ -438,6 +460,30 @@ SldSheet buildCoverSheet({
     legend: const [],
     supplyNote: '',
   );
+}
+
+/// The smallest size (sheet units) a cover identity value shrinks to before
+/// it wraps onto further lines (consultant-draft round F).
+const double kCoverValueMinSize = 11;
+
+/// Greedy word wrap: each line the longest run of words [fits] accepts (a
+/// single word too long for the cell stands alone on its line).
+List<String> _wrapWords(String text, bool Function(String) fits) {
+  final words =
+      text.trim().split(RegExp(r'\s+')).where((w) => w.isNotEmpty).toList();
+  final lines = <String>[];
+  var cur = '';
+  for (final w in words) {
+    final cand = cur.isEmpty ? w : '$cur $w';
+    if (cur.isNotEmpty && !fits(cand)) {
+      lines.add(cur);
+      cur = w;
+    } else {
+      cur = cand;
+    }
+  }
+  if (cur.isNotEmpty) lines.add(cur);
+  return lines.isEmpty ? [''] : lines;
 }
 
 /// The cover register rows added by consultant-draft round A.

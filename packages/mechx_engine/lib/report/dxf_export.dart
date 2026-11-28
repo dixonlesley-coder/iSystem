@@ -122,10 +122,12 @@ String networkToDxf({
   Set<String> optionalLabelIds = const {},
   List<LabelBox> keyTableAvoidPx = const [],
   bool inlineServiceCodes = false,
+  bool inlineCodesOnePerChain = false,
 }) {
   if (metersPerPixel != null && metersPerPixel > 0) {
     return _professionalDxf(
       inlineServiceCodes: inlineServiceCodes,
+      inlineCodesOnePerChain: inlineCodesOnePerChain,
       unlabelledIds: unlabelledIds,
       optionalLabelIds: optionalLabelIds,
       keyTableAvoidPx: keyTableAvoidPx,
@@ -400,6 +402,7 @@ String _professionalDxf({
   Set<String> optionalLabelIds = const {},
   List<LabelBox> keyTableAvoidPx = const [],
   bool inlineServiceCodes = false,
+  bool inlineCodesOnePerChain = false,
 }) {
   final b = StringBuffer();
   void g(int code, Object value) {
@@ -599,10 +602,11 @@ String _professionalDxf({
   g(2, 'ENTITIES');
 
   // A1: the floor-plan underlay is re-emitted FIRST (millimetre frame) so the
-  // network entities land above it.
-  if (underlay != null) {
-    b.write(dxfUnderlayEntities(underlay, unitsPerSheetPx: mmPerPx));
-  }
+  // network entities land above it. Consultant-draft round F — it is
+  // spliced into this slot once the annotations are placed, cut away under
+  // them ([planKnockoutQuads]), exactly as the plan PDF.
+  const underlaySlot = '999\nMECHX-UNDERLAY\n';
+  if (underlay != null) b.write(underlaySlot);
 
   // R6: ONE annotation layout with the plan PDF — `layoutPlanAnnotations`
   // places the grid marks, UP/DN marks, tie dimensions and every tag in model
@@ -685,6 +689,7 @@ String _professionalDxf({
       optionalLabelIds: optionalLabelIds,
       keyTableAvoidPx: keyTableAvoidPx,
       inlineServiceCodes: inlineServiceCodes,
+      inlineCodesOnePerChain: inlineCodesOnePerChain,
     );
     // Page point → sheet px → model mm (y-up): X = (x − offX) / scale ·
     // mmPerPx + minX · mmPerPx; Y = (y − (pageH − offY)) / scale · mmPerPx −
@@ -735,6 +740,7 @@ String _professionalDxf({
       optionalLabelIds: optionalLabelIds,
       keyTableAvoidPx: keyTableAvoidPx,
       inlineServiceCodes: inlineServiceCodes,
+      inlineCodesOnePerChain: inlineCodesOnePerChain,
     );
   }
 
@@ -1062,7 +1068,10 @@ String _professionalDxf({
       g(8, kDxfLayerFrame);
       g(10, t.x);
       g(20, t.y);
-      g(40, kt.textSize);
+      // Consultant-draft round F — group 40 is the CAP height: the PDF's em
+      // [PlanKeyTable.textSize] at Helvetica's cap ratio, so the CAD text
+      // is the PDF's size and stays inside the same ruled cells.
+      g(40, kt.textSize * kHelveticaCapHeightEm);
       g(1, t.text);
     }
   }
@@ -1086,9 +1095,22 @@ String _professionalDxf({
   if (hasChrome) {
     final bubblePad =
         hasGrid ? (2 * kPlanGridBubbleMm + kPlanGridBubbleGapMm) * u : 0.0;
+    // Consultant-draft round F — the chrome (legend, title block) hangs
+    // below the pipe-key table too when the layout parked one below the
+    // drawn extent, so the two never overprint in CAD.
+    var chromeMinY = minY;
+    final ktab = ann.keyTable;
+    if (ktab != null) {
+      for (final r in ktab.rules) {
+        chromeMinY = math.min(chromeMinY, math.min(r.y1, r.y2));
+      }
+      for (final t in ktab.texts) {
+        chromeMinY = math.min(chromeMinY, t.y - 0.3 * ktab.textSize);
+      }
+    }
     b.write(dxfPlanChrome(chrome,
         minX: minX - bubblePad,
-        minY: minY,
+        minY: chromeMinY,
         maxX: maxX,
         maxY: maxY + bubblePad,
         unitsPerPaperMm: u,
@@ -1100,5 +1122,11 @@ String _professionalDxf({
 
   g(0, 'ENDSEC');
   g(0, 'EOF');
-  return b.toString();
+  final out = b.toString();
+  return underlay == null
+      ? out
+      : out.replaceFirst(
+          underlaySlot,
+          dxfUnderlayEntities(underlay,
+              unitsPerSheetPx: mmPerPx, knockouts: planKnockoutQuads(ann)));
 }

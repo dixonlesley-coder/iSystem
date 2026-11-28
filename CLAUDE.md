@@ -331,6 +331,8 @@ result exists, so a blank launch is byte-identical (goldens shift only by the sm
 
 **Consultant-draft round E — unplaced list off the sheet (2026-11-28)**: the issued electrical layout (PDF + DXF) no longer prints the 'BELUM DITEMPATKAN' placement list (`ElectricalPlanData.unplaced` stays as data; off-sheet feeders keep their text on their riser marks); an unplaced board or its unplaced loads surface instead as the info Review issue `electrical-unplaced:<panel>` from the pure `electricalPlacementDefects` (same counting as the plan builder, nothing while no item is placed); pre-check U1.
 
+**Consultant-draft round F (2026-11-28)**: inline service codes keep a real margin off every tag (one fallback try per uncoded service; one code per same-service chain on a detail sheet; not computed in layout-only probes), point tags keep a gap from rotated tags, the title block prints the whole address (3 lines, label cell 56 pt) and its plan-DXF twin is the PDF block at the value em with every TEXT fitted and the chrome below any parked key table (pre-check TB3), the cover wraps a long address, M-601 carries the identity rows + revision table (`ReportSheetTitleBlock.identity`), the background is knocked out under annotations in PDF and DXF (`planKnockoutQuads` / `clipSegmentOutsideKnockouts`), riser leaders print on the annotation pen (`SldLine.annotation`), and every SLD / electrical-layout DXF states its layer pens.
+
 ## Conventions
 
 - **Riverpod**: `Notifier`/`NotifierProvider` for mutable state, `Provider` for

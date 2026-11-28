@@ -1381,6 +1381,8 @@ class PlanLabelLayout {
     required double v1,
     String? ownRunId,
     double clearance = 0,
+    double textMargin = 0,
+    double? textMarginAcross,
   }) {
     (double, double) world(double u, double v) =>
         (cx + ca * u - sa * v, cy + sa * u + ca * v);
@@ -1396,8 +1398,31 @@ class PlanLabelLayout {
         return true;
       }
     }
+    // Consultant-draft round F — placed tags and text boxes are kept
+    // [textMargin] away (the probe inflated on every side), so a code never
+    // prints touching a tag's glyphs (descenders included).
+    // [textMarginAcross] (default [textMargin]) is the margin across the
+    // bearing, [textMargin] the one along it.
+    final m = textMargin;
+    final mv = textMarginAcross ?? m;
+    final tq = m > 0 || mv > 0
+        ? [
+            world(-halfU - m, v0 - mv),
+            world(halfU + m, v0 - mv),
+            world(halfU + m, v1 + mv),
+            world(-halfU - m, v1 + mv),
+          ]
+        : quad;
+    if (m > 0 || mv > 0) {
+      final tb = _quadBounds(tq);
+      for (final o in _textBoxes) {
+        if (_boxesOverlap(o, tb) && _quadsOverlap(_boxQuad(o), tq)) {
+          return true;
+        }
+      }
+    }
     for (final l in _labels) {
-      if (_quadsOverlap(l, quad)) return true;
+      if (_quadsOverlap(l, tq)) return true;
     }
     for (final r in _runs) {
       if (r.id != null && r.id == ownRunId) continue;
@@ -1772,7 +1797,21 @@ LeaderedLabelPlacement? _placePlanLabel({
       world(cx, cy, maxW / 2 + g, v1 + g / 2),
       world(cx, cy, -maxW / 2 - g, v1 + g / 2),
     ];
-    return _Block(quad, padded, lines, cx, cy, v0, v1, maxW / 2);
+    // Consultant-draft round F — a point feature's tag (equipment, fixture)
+    // keeps a wider gap above and below from a ROTATED placed tag only, so
+    // its baseline never sits on the end of a rotated run tag (P-02 on the
+    // vertical 'CW-L1 ...' tag); every other test is unchanged.
+    final gr = _kPointTagRotatedGapFactor * ts;
+    final paddedRot = anchorPoint == null
+        ? null
+        : [
+            world(cx, cy, -maxW / 2 - g, v0 - gr),
+            world(cx, cy, maxW / 2 + g, v0 - gr),
+            world(cx, cy, maxW / 2 + g, v1 + gr),
+            world(cx, cy, -maxW / 2 - g, v1 + gr),
+          ];
+    return _Block(quad, padded, lines, cx, cy, v0, v1, maxW / 2,
+        paddedRot: paddedRot);
   }
 
   // Does an oriented block come within the run clearance of another run's
@@ -1798,7 +1837,8 @@ LeaderedLabelPlacement? _placePlanLabel({
     return hits;
   }
 
-  bool hitsPlaced(List<(double, double)> quad) {
+  bool hitsPlaced(List<(double, double)> quad,
+      [List<(double, double)>? rotQuad]) {
     final bounds = _quadBounds(quad);
     for (final o in layout.boxes) {
       if (_boxesOverlap(o, bounds) && _quadsOverlap(_boxQuad(o), quad)) {
@@ -1806,7 +1846,8 @@ LeaderedLabelPlacement? _placePlanLabel({
       }
     }
     for (final l in layout._labels) {
-      if (_quadsOverlap(l, quad)) return true;
+      final q = rotQuad != null && !_quadHorizontal(l) ? rotQuad : quad;
+      if (_quadsOverlap(l, q)) return true;
     }
     return false;
   }
@@ -1939,7 +1980,7 @@ LeaderedLabelPlacement? _placePlanLabel({
     for (final form in forms) {
       for (final (cx, cy, side, d) in slots(form, du, beyond: beyond)) {
         final b = block(form, cx, cy, side, d);
-        if (hitsPlaced(b.padded)) continue;
+        if (hitsPlaced(b.padded, b.paddedRot)) continue;
         if (runHits(b) > 0) continue;
         if (anchorPoint != null && anchorGap(b) > attach + eps) continue;
         if (gridHits(b) == 0) return commit(b);
@@ -2029,7 +2070,7 @@ LeaderedLabelPlacement? _placePlanLabel({
         final len = math.sqrt((ex - sx) * (ex - sx) + (ey - sy) * (ey - sy));
         if (len > hardCap + eps) continue;
         if (onLinework(sx, sy, ex, ey)) continue;
-        final placedHit = hitsPlaced(b.padded);
+        final placedHit = hitsPlaced(b.padded, b.paddedRot);
         final rh = runHits(b);
         // A leader should cross nothing: no other run, no placed label, no
         // occupied mark (a leader through a tag reads as a strike-through).
@@ -2097,7 +2138,9 @@ LeaderedLabelPlacement? _placePlanLabel({
     final (cx, cy) = along.first;
     final b = block(escapeForms.first, cx, cy, 1, du + lh);
     final (ex, ey) = world(cx, cy, 0, b.v0 - 0.15 * ts);
-    if (hitsPlaced(b.padded) || runHits(b) > 0) layout._unresolved++;
+    if (hitsPlaced(b.padded, b.paddedRot) || runHits(b) > 0) {
+      layout._unresolved++;
+    }
     return commit(b,
         anchor: anchorPoint ?? (x: cx, y: cy), end: (x: ex, y: ey));
   }
@@ -2117,10 +2160,26 @@ LeaderedLabelPlacement? _placePlanLabel({
 class _Block {
   final List<(double, double)> quad;
   final List<(double, double)> padded;
+  final List<(double, double)>? paddedRot;
   final List<PlacedLabelLine> lines;
   final double cx, cy, v0, v1, halfW;
   const _Block(this.quad, this.padded, this.lines, this.cx, this.cy, this.v0,
-      this.v1, this.halfW);
+      this.v1, this.halfW,
+      {this.paddedRot});
+}
+
+/// Consultant-draft round F — the gap (text heights) a point feature's tag
+/// keeps above and below from a ROTATED (non-horizontal) placed tag (the ordinary label gap
+/// is 0.1 there).
+const double _kPointTagRotatedGapFactor = 0.3;
+
+/// Does quad [q] read HORIZONTALLY (its first edge, the text baseline
+/// direction of a placed label, is horizontal)? A vertical or sloped tag
+/// is not.
+bool _quadHorizontal(List<(double, double)> q) {
+  final (ax, ay) = q[0];
+  final (bx, by) = q[1];
+  return (by - ay).abs() <= 1e-9 * (1 + (bx - ax).abs());
 }
 
 /// Fix round 3 (S5/S6) — the clear gap (in text heights) a key circle keeps

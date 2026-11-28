@@ -47,7 +47,16 @@ import 'drawing_chrome.dart'
         serviceAciColorFor,
         wrapTitleLines;
 import 'electrical_sld_drawing.dart';
-import 'line_weights.dart' show PlanLineClass, dxfClassLayerName;
+import 'line_weights.dart'
+    show
+        PlanLineClass,
+        dxfClassLayerName,
+        dxfLayerLineweightMm,
+        dxfLineweightCommentsOf,
+        kLwAnnotationMm,
+        kLwBranchMm,
+        kLwConnectionMm,
+        kLwMainMm;
 import 'plan_annotation_layout.dart' show planOverlapWarning;
 import 'riser_tags.dart' show riserServiceCode;
 import 'sld_plot_fit.dart';
@@ -217,6 +226,20 @@ class SldDxfLayers {
   /// (bus, feeder, device, text, frame, essential) — the first ACI seen for a
   /// name wins, so the collapsed mechanical set lists `M-DETAIL` once. For the
   /// electrical namespace this reproduces the original six-row order verbatim.
+  /// Consultant-draft round F — the pen (paper mm) class layer [name] plots
+  /// at: device / detail graphics connection, annotation text + leaders
+  /// annotation, the frame branch, feeders branch, busbars main (first match
+  /// in that order, so a collapsed mechanical `M-DETAIL` reads as detail).
+  double penMm(String name) {
+    if (name == device) return kLwConnectionMm;
+    if (name == text) return kLwAnnotationMm;
+    if (name == frame) return kLwBranchMm;
+    if (name == essential) return kLwBranchMm;
+    if (name == feeder) return kLwBranchMm;
+    if (name == bus) return kLwMainMm;
+    return kLwBranchMm;
+  }
+
   List<(String, int)> classLayers() {
     final byName = <String, int>{};
     for (final (name, aci) in [
@@ -475,6 +498,8 @@ SldSheet _emitSldPage(
   // Consultant-draft round B2 — a THICK line on a service layer (a riser)
   // rides `<layer>-MAIN`, the plan DXF's main class layer.
   String lineLayer(SldLine l) =>
+      // Consultant-draft round F — a leader rides the annotation layer.
+      (l.annotation ? layers.text : null) ??
       _serviceLayerForLine(l)?.$1 ??
       l.layer ??
       (l.role == SldRole.essential
@@ -505,7 +530,9 @@ SldSheet _emitSldPage(
         d.text(layers.text, p.x, p.y, p.text,
             size: p.size * kHelveticaCapHeightEm, color: colorFor(p.role));
       case SldCircle():
-        d.circle(shapeLayer(p.role), p.cx, p.cy, p.r, color: colorFor(p.role));
+        d.circle(p.annotation ? layers.text : shapeLayer(p.role), p.cx, p.cy,
+            p.r,
+            color: colorFor(p.role));
     }
   }
 
@@ -685,8 +712,19 @@ String _sldDxfDocument(_Dxf d, List<SldSheet> pages, SldDxfLayers layers) {
     ...serviceLayers,
     for (final name in explicit) (name, 7, 'CONTINUOUS'),
   ]);
+  // Consultant-draft round F — the pen each declared layer plots at, stated
+  // as the plan DXF states its own (R12 carries no group 370): a riser's
+  // `-MAIN` service layer main, a run's base layer branch, the detail /
+  // device graphics connection, leaders and text annotation.
+  final weights = dxfLineweightCommentsOf([
+    for (final (name, _) in classLayers) (name, layers.penMm(name)),
+    for (final (name, _, _) in serviceLayers)
+      (name, dxfLayerLineweightMm(name)),
+    for (final name in explicit) (name, kLwBranchMm),
+  ]);
   // drafting-5: a minimal HEADER declaring the R12 format.
   return '0\nSECTION\n2\nHEADER\n9\n\$ACADVER\n1\nAC1009\n0\nENDSEC\n' +
+      weights +
       tables +
       d.toString();
 }

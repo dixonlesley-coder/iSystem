@@ -51,12 +51,20 @@ class SldLine extends SldPrim {
   /// style the plans use. Default false ⇒ byte-identical.
   final bool dashDot;
 
+  /// Consultant-draft round F — true ⇒ an ANNOTATION line (a tag / key
+  /// leader): the PDF strokes it on the annotation pen ([kLwAnnotationMm],
+  /// not scaled with the drawing's [weight] bands) and the DXF puts it on
+  /// the namespace's annotation (text) layer, so a leader never prints as
+  /// heavy as pipework. Default false ⇒ byte-identical.
+  final bool annotation;
+
   const SldLine(this.x1, this.y1, this.x2, this.y2,
       {this.weight = SldWeight.thin,
       this.role = SldRole.normal,
       this.layer,
       this.dashed = false,
-      this.dashDot = false});
+      this.dashDot = false,
+      this.annotation = false});
 }
 
 class SldRect extends SldPrim {
@@ -81,8 +89,13 @@ class SldCircle extends SldPrim {
   final double cx, cy, r;
   final SldWeight weight;
   final SldRole role;
+  /// Consultant-draft round F — true ⇒ an annotation outline (a riser key
+  /// circle), on the annotation pen like [SldLine.annotation].
+  final bool annotation;
   const SldCircle(this.cx, this.cy, this.r,
-      {this.weight = SldWeight.thin, this.role = SldRole.normal});
+      {this.weight = SldWeight.thin,
+      this.role = SldRole.normal,
+      this.annotation = false});
 }
 
 /// One row of the drawing's device legend (symbol meaning).

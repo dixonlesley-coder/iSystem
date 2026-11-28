@@ -636,6 +636,7 @@ Uint8List planDetailSheetToPdf({
     optionalLabelIds: p.optionalLabelIds,
     keyTableAvoidPx: p.keyTableAvoidPx,
     inlineServiceCodes: inlineServiceCodes,
+    inlineCodesOnePerChain: true,
   );
 }
 
@@ -693,6 +694,7 @@ String planDetailSheetToDxf({
     optionalLabelIds: p.optionalLabelIds,
     keyTableAvoidPx: p.keyTableAvoidPx,
     inlineServiceCodes: inlineServiceCodes,
+    inlineCodesOnePerChain: true,
     sheetPlot: planSheetPlot(
       inlineServiceCodes: inlineServiceCodes,
       net: p.net,

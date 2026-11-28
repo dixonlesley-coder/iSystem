@@ -104,7 +104,10 @@ void main() {
         () {
       final none = dxf();
       expect(none, isNot(contains(kDxfLayerUnderlay)));
-      expect(none, isNot(contains('LINEWEIGHT')));
+      // Consultant-draft round F — the class layers' pens are stated on
+      // every layout DXF; only the background pen is gated on a background.
+      expect(none, isNot(contains('LINEWEIGHT $kDxfLayerUnderlay')));
+      expect(none, contains('LINEWEIGHT '));
       // The legacy sheet-pixel drawing has no registered frame: an underlay
       // there is ignored, byte-identical to none.
       expect(dxf(u: underlay, mpp: null), dxf(mpp: null));

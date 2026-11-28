@@ -775,15 +775,23 @@ List<(String, String)> titleBlockRows(
 /// The N20 sign-off rows a title block keeps as ruled blank cells.
 const kTitleBlockSignOffRows = {'DRAWN', 'CHECKED', 'APPROVED'};
 
-/// Width (points) of a [pdfTitleBlock] VALUE cell: the block less its 52 pt
-/// label cell and 8 pt of padding — the width an ADDRESS row wraps to.
-const double kTitleBlockValueCellW = kPdfTitleBlockWidth - 52.0 - 8.0;
+/// Width (points) of a [pdfTitleBlock] LABEL cell. Consultant-draft round F
+/// — 56 pt (was 52) so the longest label, CONSULTANT at 7 pt (47.4 pt),
+/// keeps the same 3 pt padding from the column rule as from the block edge.
+const double kTitleBlockLabelCellW = 56.0;
+
+/// Width (points) of a [pdfTitleBlock] VALUE cell: the block less its
+/// [kTitleBlockLabelCellW] label cell and 8 pt of padding — the width an
+/// ADDRESS row wraps to.
+const double kTitleBlockValueCellW =
+    kPdfTitleBlockWidth - kTitleBlockLabelCellW - 8.0;
 
 /// Size (points) of a [pdfTitleBlock] value (every row but TITLE).
 const double kTitleBlockValuePt = 8.0;
 
-/// The most lines a wrapped ADDRESS row prints.
-const int kTitleBlockAddressMaxLines = 2;
+/// The most lines a wrapped ADDRESS row prints (consultant-draft round F:
+/// three, so a full street / district / city / postcode address prints).
+const int kTitleBlockAddressMaxLines = 3;
 
 /// The printed LINES of title-block row ([label], [value]): ADDRESS wraps to
 /// at most [kTitleBlockAddressMaxLines] lines at [kTitleBlockValuePt] in the
@@ -798,20 +806,29 @@ List<String> titleBlockValueLines(String label, String value) {
 }
 
 /// Word-wrap [text] into at most [maxLines] lines of [width] at [size] in
-/// Helvetica; the words that do not fit end the last line with `...`.
+/// Helvetica; the words that do not fit end the last line with `...`, cut at
+/// a WORD boundary (consultant-draft round F; a lone over-long word is cut
+/// inside itself as the last resort).
 List<String> _wrapCapped(String text, double width, double size, int maxLines) {
   final words =
       text.trim().split(RegExp(r'\s+')).where((w) => w.isNotEmpty).toList();
   if (words.isEmpty) return const [''];
   double w(String s) => helveticaTextWidth(s, size);
-  String fit(String s) {
-    if (w(s) <= width) return s;
-    var t = s;
+  String cut(String s) {
+    // Drop whole words until `<words>...` fits; a single word that cannot
+    // fit even alone is cut by character.
+    final ws = s.split(' ');
+    while (ws.length > 1 && w('${ws.join(' ')}...') > width) {
+      ws.removeLast();
+    }
+    var t = ws.join(' ');
     while (t.isNotEmpty && w('$t...') > width) {
       t = t.substring(0, t.length - 1).trimRight();
     }
     return '$t...';
   }
+
+  String fit(String s) => w(s) <= width ? s : cut(s);
 
   final lines = <String>[];
   var cur = '';
@@ -828,12 +845,7 @@ List<String> _wrapCapped(String text, double width, double size, int maxLines) {
   }
   if (i < words.length) {
     // The last allowed line takes every remaining word, cut to the cell.
-    final rest = [cur, ...words.sublist(i)].join(' ');
-    var t = rest;
-    while (t.isNotEmpty && w('$t...') > width) {
-      t = t.substring(0, t.length - 1).trimRight();
-    }
-    lines.add('$t...');
+    lines.add(cut([cur, ...words.sublist(i)].join(' ')));
   } else {
     lines.add(fit(cur));
   }
@@ -1061,7 +1073,7 @@ const double kPdfTitleBlockWidth = 190.0;
 
   const rowH = 13.0;
   const blockW = kPdfTitleBlockWidth; // ~ ISO-7200 width in points
-  const labelW = 52.0; // the muted label cell width
+  const labelW = kTitleBlockLabelCellW; // the muted label cell width
   // drafting-6: the TITLE row carries the drawing title at kTitleBlockTitlePt
   // (14 pt, ~3.5 mm), WRAPPED across as many lines as it needs, so that row
   // grows taller. Every other row keeps the 13 pt pitch.
@@ -1971,8 +1983,22 @@ String dxfTitleBlock(
   final u = unit ?? span / 40.0;
   final txt = u * 1.2; // value text height
   final rowH = txt * 2.4;
-  final blockW = u * 16;
-  final labelW = blockW * 0.32;
+  // Consultant-draft round F — the block in the PDF's proportions: the
+  // value text's EM (group 40 is the cap height) plays the PDF's 8 pt, so
+  // the block, label cell and value cell are the PDF's widths at that
+  // drawing-units-per-point ratio, and every line wrapped for the PDF cell
+  // ([titleBlockValueLines], [titleBlockRevisionRows]) fits the DXF cell.
+  final k = txt / kHelveticaCapHeightEm / kTitleBlockValuePt;
+  final blockW = kPdfTitleBlockWidth * k;
+  final labelW = kTitleBlockLabelCellW * k;
+  final valueCellW = kTitleBlockValueCellW * k;
+  // A line still wider than its cell (an unwrapped long TITLE) is written
+  // smaller, never past the block's right rule; the string is unchanged.
+  double fitH(String s, double h, double cellW) {
+    final wEm = helveticaTextWidth(s, h / kHelveticaCapHeightEm);
+    return wEm > cellW ? h * cellW / wEm : h;
+  }
+
   final lines = _dxfTitleBlockLines(rows);
   final height = lines.length * rowH;
   final x0 = maxX - blockW; // right edge at maxX
@@ -2010,10 +2036,12 @@ String dxfTitleBlock(
     final rowBot = rowTop - rowH;
     if (i > 0 && first) line(x0, rowTop, x0 + blockW, rowTop);
     final ty = rowBot + txt * 0.5;
-    if (first) text(x0 + u * 0.4, ty, txt * 0.7, label);
+    if (first) text(x0 + 3 * k, ty, txt * 0.7, label);
     // A blank sign-off cell (N20) stays a ruled cell — the label + rules draw,
     // the empty value TEXT is omitted.
-    if (value.trim().isNotEmpty) text(x0 + labelW + u * 0.4, ty, txt, value);
+    if (value.trim().isNotEmpty) {
+      text(x0 + labelW + 4 * k, ty, fitH(value, txt, valueCellW), value);
+    }
   }
 
   // The revision table above the block, one row per printed line.
@@ -2038,11 +2066,19 @@ String dxfTitleBlock(
       if (i > 0) line(x0, rowTop, x0 + blockW, rowTop);
       final h = i == 0 ? txt * 0.7 : txt * 0.8;
       final ty = rowTop - rowH + txt * 0.5;
-      if (r.rev.isNotEmpty) text(x0 + u * 0.3, ty, h, r.rev);
-      if (r.date.isNotEmpty) text(xDate + u * 0.3, ty, h, r.date);
-      for (var k = 0; k < r.description.length; k++) {
-        if (r.description[k].trim().isEmpty) continue;
-        text(xDesc + u * 0.3, ty - k * rowH, h, r.description[k]);
+      final pad = 3 * k;
+      if (r.rev.isNotEmpty) {
+        text(x0 + pad, ty, fitH(r.rev, h, xDate - x0 - 2 * pad), r.rev);
+      }
+      if (r.date.isNotEmpty) {
+        text(xDate + pad, ty, fitH(r.date, h, xDesc - xDate - 2 * pad),
+            r.date);
+      }
+      for (var j = 0; j < r.description.length; j++) {
+        final d = r.description[j];
+        if (d.trim().isEmpty) continue;
+        text(xDesc + pad, ty - j * rowH,
+            fitH(d, h, x0 + blockW - xDesc - 2 * pad), d);
       }
       rowTop -= r.description.length * rowH;
     }
@@ -2435,6 +2471,103 @@ const double _kUnderlayGrey = kUnderlayGrey;
 final double kUnderlayStrokePt = lwPt(kLwBackgroundMm);
 final double _kUnderlayStrokeW = kUnderlayStrokePt;
 
+/// Consultant-draft round F — a KNOCKOUT region: a convex quad (four
+/// corners in order, the exporter's output frame) the screened background
+/// is cut away under, so a pipe-key table, a tag or a callout never reads
+/// struck through by a background line.
+typedef PlanKnockout = List<(double, double)>;
+
+({double minX, double minY, double maxX, double maxY}) _knockBounds(
+    PlanKnockout q) {
+  var x0 = double.infinity, y0 = double.infinity;
+  var x1 = -double.infinity, y1 = -double.infinity;
+  for (final (x, y) in q) {
+    x0 = math.min(x0, x);
+    y0 = math.min(y0, y);
+    x1 = math.max(x1, x);
+    y1 = math.max(y1, y);
+  }
+  return (minX: x0, minY: y0, maxX: x1, maxY: y1);
+}
+
+/// The parts of segment ([x1],[y1])–([x2],[y2]) OUTSIDE every convex quad of
+/// [knockouts] (a Cyrus–Beck clip per quad, the inside intervals merged).
+/// A segment touching none comes back whole. Pure.
+List<(double, double, double, double)> clipSegmentOutsideKnockouts(
+    double x1, double y1, double x2, double y2, List<PlanKnockout> knockouts) {
+  final dx = x2 - x1, dy = y2 - y1;
+  final inside = <(double, double)>[];
+  for (final q in knockouts) {
+    final b = _knockBounds(q);
+    if (math.max(x1, x2) < b.minX ||
+        math.min(x1, x2) > b.maxX ||
+        math.max(y1, y2) < b.minY ||
+        math.min(y1, y2) > b.maxY) {
+      continue;
+    }
+    // Orientation of the quad (signed area) so each edge normal points in.
+    var area = 0.0;
+    for (var i = 0; i < q.length; i++) {
+      final (ax, ay) = q[i];
+      final (bx, by) = q[(i + 1) % q.length];
+      area += ax * by - bx * ay;
+    }
+    final sgn = area >= 0 ? 1.0 : -1.0;
+    var tE = 0.0, tL = 1.0;
+    var empty = false;
+    for (var i = 0; i < q.length && !empty; i++) {
+      final (ax, ay) = q[i];
+      final (bx, by) = q[(i + 1) % q.length];
+      // Inward normal of edge a→b.
+      final nx = -(by - ay) * sgn, ny = (bx - ax) * sgn;
+      final num = nx * (x1 - ax) + ny * (y1 - ay);
+      final den = nx * dx + ny * dy;
+      if (den.abs() < 1e-12) {
+        if (num < 0) empty = true;
+      } else {
+        final t = -num / den;
+        if (den > 0) {
+          tE = math.max(tE, t);
+        } else {
+          tL = math.min(tL, t);
+        }
+        if (tE > tL) empty = true;
+      }
+    }
+    if (!empty && tL - tE > 1e-9) inside.add((tE, tL));
+  }
+  if (inside.isEmpty) return [(x1, y1, x2, y2)];
+  inside.sort((a, b) => a.$1.compareTo(b.$1));
+  final out = <(double, double, double, double)>[];
+  var t = 0.0;
+  for (final (a, b) in inside) {
+    if (a > t + 1e-9) {
+      out.add((x1 + dx * t, y1 + dy * t, x1 + dx * a, y1 + dy * a));
+    }
+    t = math.max(t, b);
+  }
+  if (t < 1 - 1e-9) out.add((x1 + dx * t, y1 + dy * t, x2, y2));
+  return out;
+}
+
+/// Does the box [b] overlap any knockout's bounds?
+bool _touchesKnockout(({double minX, double minY, double maxX, double maxY}) b,
+    List<PlanKnockout> knockouts) {
+  for (final q in knockouts) {
+    final k = _knockBounds(q);
+    if (b.minX <= k.maxX &&
+        k.minX <= b.maxX &&
+        b.minY <= k.maxY &&
+        k.minY <= b.maxY) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/// Sample points of a full circle (for a knocked-out circle).
+const int _kKnockoutCircleSteps = 48;
+
 /// PDF content-stream ops stroking [u]'s DXF linework as the pale-grey
 /// underlay — an exporter writes this FIRST so every network stroke, label and
 /// chrome overprints it. [tx]/[ty] are the exporter's own sheet-pixel → page
@@ -2447,6 +2580,7 @@ String pdfVectorUnderlayOps(
   required double Function(double x) tx,
   required double Function(double y) ty,
   required double pageScale,
+  List<PlanKnockout> knockouts = const [],
 }) {
   final cs = StringBuffer();
   cs.writeln('${_n(_kUnderlayGrey)} ${_n(_kUnderlayGrey)} '
@@ -2458,8 +2592,39 @@ String pdfVectorUnderlayOps(
     return (tx(sx), ty(sy));
   }
 
+  // Consultant-draft round F — a path that touches a knockout is stroked as
+  // its clipped segments; every other path is written exactly as before.
+  bool knocked(List<(double, double)> pts) {
+    if (knockouts.isEmpty || pts.isEmpty) return false;
+    var x0 = double.infinity, y0 = double.infinity;
+    var x1 = -double.infinity, y1 = -double.infinity;
+    for (final (x, y) in pts) {
+      x0 = math.min(x0, x);
+      y0 = math.min(y0, y);
+      x1 = math.max(x1, x);
+      y1 = math.max(y1, y);
+    }
+    return _touchesKnockout((minX: x0, minY: y0, maxX: x1, maxY: y1), knockouts);
+  }
+
+  void strokeClipped(List<(double, double)> pts) {
+    for (var i = 0; i + 1 < pts.length; i++) {
+      final (ax, ay) = pts[i];
+      final (bx, by) = pts[i + 1];
+      for (final (px, py, qx, qy)
+          in clipSegmentOutsideKnockouts(ax, ay, bx, by, knockouts)) {
+        cs.writeln('${_n(px)} ${_n(py)} m ${_n(qx)} ${_n(qy)} l S');
+      }
+    }
+  }
+
   for (final pl in u.drawing.polylines) {
     if (pl.points.length < 2) continue;
+    final mapped = [for (final p in pl.points) map(p.x, p.y)];
+    if (knocked(mapped)) {
+      strokeClipped([...mapped, if (pl.closed) mapped.first]);
+      continue;
+    }
     final (x0, y0) = map(pl.points.first.x, pl.points.first.y);
     cs.write('${_n(x0)} ${_n(y0)} m');
     for (var i = 1; i < pl.points.length; i++) {
@@ -2470,7 +2635,21 @@ String pdfVectorUnderlayOps(
   }
   for (final c in u.drawing.circles) {
     final (cx, cy) = map(c.center.x, c.center.y);
-    _pdfCircleOps(cs, cx, cy, c.radius * k * pageScale);
+    final r = c.radius * k * pageScale;
+    if (knockouts.isNotEmpty &&
+        _touchesKnockout(
+            (minX: cx - r, minY: cy - r, maxX: cx + r, maxY: cy + r),
+            knockouts)) {
+      strokeClipped([
+        for (var i = 0; i <= _kKnockoutCircleSteps; i++)
+          (
+            cx + r * math.cos(2 * math.pi * i / _kKnockoutCircleSteps),
+            cy + r * math.sin(2 * math.pi * i / _kKnockoutCircleSteps)
+          ),
+      ]);
+      continue;
+    }
+    _pdfCircleOps(cs, cx, cy, r);
   }
   for (final a in u.drawing.arcs) {
     // Sample the CCW sweep in world space and map each point — the sheet-px
@@ -2480,10 +2659,20 @@ String pdfVectorUnderlayOps(
       sweep += 360;
     }
     final steps = math.max(4, (sweep / 12).ceil());
-    for (var i = 0; i <= steps; i++) {
-      final rad = (a.startDeg + sweep * i / steps) * math.pi / 180;
-      final (x, y) = map(a.center.x + a.radius * math.cos(rad),
-          a.center.y + a.radius * math.sin(rad));
+    final pts = <(double, double)>[
+      for (var i = 0; i <= steps; i++)
+        map(
+            a.center.x +
+                a.radius * math.cos((a.startDeg + sweep * i / steps) * math.pi / 180),
+            a.center.y +
+                a.radius * math.sin((a.startDeg + sweep * i / steps) * math.pi / 180)),
+    ];
+    if (knocked(pts)) {
+      strokeClipped(pts);
+      continue;
+    }
+    for (var i = 0; i < pts.length; i++) {
+      final (x, y) = pts[i];
       cs.write(i == 0 ? '${_n(x)} ${_n(y)} m' : ' ${_n(x)} ${_n(y)} l');
     }
     cs.writeln(' S');
@@ -2533,6 +2722,7 @@ List<int> pdfRasterUnderlayObject(RasterPlanUnderlay u) {
 String dxfUnderlayEntities(
   VectorPlanUnderlay u, {
   double unitsPerSheetPx = 1.0,
+  List<PlanKnockout> knockouts = const [],
 }) {
   final b = StringBuffer();
   final bnd = u.mappingBounds;
@@ -2546,14 +2736,44 @@ String dxfUnderlayEntities(
     _g(b, 62, kDxfUnderlayAci);
   }
 
-  void line(DxfPoint p1, DxfPoint p2) {
-    final (x1, y1) = map(p1.x, p1.y);
-    final (x2, y2) = map(p2.x, p2.y);
+  void rawLine(double x1, double y1, double x2, double y2) {
     head('LINE');
     _g(b, 10, x1);
     _g(b, 20, y1);
     _g(b, 11, x2);
     _g(b, 21, y2);
+  }
+
+  // Consultant-draft round F — the PDF's knockouts: a segment is written as
+  // its parts outside them (a whole segment when it touches none).
+  void clippedLine(double x1, double y1, double x2, double y2) {
+    if (knockouts.isEmpty) return rawLine(x1, y1, x2, y2);
+    for (final (px, py, qx, qy)
+        in clipSegmentOutsideKnockouts(x1, y1, x2, y2, knockouts)) {
+      rawLine(px, py, qx, qy);
+    }
+  }
+
+  void line(DxfPoint p1, DxfPoint p2) {
+    final (x1, y1) = map(p1.x, p1.y);
+    final (x2, y2) = map(p2.x, p2.y);
+    clippedLine(x1, y1, x2, y2);
+  }
+
+  // A circle / arc touching a knockout is written as clipped LINE chords
+  // (the PDF's sampling); every other one stays a native CIRCLE / ARC.
+  bool touches(double cx, double cy, double r) =>
+      knockouts.isNotEmpty &&
+      _touchesKnockout(
+          (minX: cx - r, minY: cy - r, maxX: cx + r, maxY: cy + r), knockouts);
+  void chords(double cx, double cy, double r, double startDeg, double sweep,
+      int steps) {
+    for (var i = 0; i < steps; i++) {
+      final a0 = (startDeg + sweep * i / steps) * math.pi / 180;
+      final a1 = (startDeg + sweep * (i + 1) / steps) * math.pi / 180;
+      clippedLine(cx + r * math.cos(a0), cy + r * math.sin(a0),
+          cx + r * math.cos(a1), cy + r * math.sin(a1));
+    }
   }
 
   for (final pl in u.drawing.polylines) {
@@ -2565,6 +2785,10 @@ String dxfUnderlayEntities(
   }
   for (final c in u.drawing.circles) {
     final (cx, cy) = map(c.center.x, c.center.y);
+    if (touches(cx, cy, c.radius * k)) {
+      chords(cx, cy, c.radius * k, 0, 360, _kKnockoutCircleSteps);
+      continue;
+    }
     head('CIRCLE');
     _g(b, 10, cx);
     _g(b, 20, cy);
@@ -2572,6 +2796,15 @@ String dxfUnderlayEntities(
   }
   for (final a in u.drawing.arcs) {
     final (cx, cy) = map(a.center.x, a.center.y);
+    if (touches(cx, cy, a.radius * k)) {
+      var sweep = a.endDeg - a.startDeg;
+      while (sweep <= 0) {
+        sweep += 360;
+      }
+      chords(cx, cy, a.radius * k, a.startDeg, sweep,
+          math.max(4, (sweep / 12).ceil()));
+      continue;
+    }
     head('ARC');
     _g(b, 10, cx);
     _g(b, 20, cy);

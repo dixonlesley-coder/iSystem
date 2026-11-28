@@ -2127,13 +2127,19 @@ SldSheet _buildMechanicalRiserSld({
 /// [p] moved by [dy] (drawing review R2 — the extras continuation sheet).
 SldPrim _shiftY(SldPrim p, double dy) => switch (p) {
       final SldLine l => SldLine(l.x1, l.y1 + dy, l.x2, l.y2 + dy,
-          weight: l.weight, role: l.role, layer: l.layer, dashed: l.dashed),
+          weight: l.weight,
+          role: l.role,
+          layer: l.layer,
+          dashed: l.dashed,
+          dashDot: l.dashDot,
+          annotation: l.annotation),
       final SldRect r =>
         SldRect(r.x, r.y + dy, r.w, r.h, weight: r.weight, role: r.role),
       final SldLabel t => SldLabel(t.x, t.y + dy, t.text,
           size: t.size, bold: t.bold, role: t.role),
       final SldCircle c =>
-        SldCircle(c.cx, c.cy + dy, c.r, weight: c.weight, role: c.role),
+        SldCircle(c.cx, c.cy + dy, c.r,
+            weight: c.weight, role: c.role, annotation: c.annotation),
     };
 
 /// Node ids kept when one system is focused — endpoints of that service's edges
@@ -2510,11 +2516,17 @@ List<SldPrim> _withRole(List<SldPrim> prims, SldRole role) {
     for (final p in prims)
       switch (p) {
         final SldLine l => SldLine(l.x1, l.y1, l.x2, l.y2,
-            weight: l.weight, role: role, layer: l.layer, dashed: l.dashed),
+            weight: l.weight,
+            role: role,
+            layer: l.layer,
+            dashed: l.dashed,
+            dashDot: l.dashDot,
+            annotation: l.annotation),
         final SldRect r =>
           SldRect(r.x, r.y, r.w, r.h, weight: r.weight, role: role),
         final SldCircle c =>
-          SldCircle(c.cx, c.cy, c.r, weight: c.weight, role: role),
+          SldCircle(c.cx, c.cy, c.r,
+              weight: c.weight, role: role, annotation: c.annotation),
         final SldLabel lb => SldLabel(lb.x, lb.y, lb.text,
             size: lb.size, bold: lb.bold, role: role),
       },
@@ -3690,11 +3702,12 @@ class _LabelPlacer {
       final dl = math.sqrt(dx * dx + dy * dy);
       final ex = cx - dx / dl * r, ey = cy - dy / dl * r;
       prims.add(SldLine(anchorX, anchorY, ex, ey,
-          weight: SldWeight.thin, role: role));
+          weight: SldWeight.thin, role: role, annotation: true));
       _leaders.addSeg((anchorX, anchorY, ex, ey));
     }
     prims
-      ..add(SldCircle(cx, cy, r, weight: SldWeight.thin, role: role))
+      ..add(SldCircle(cx, cy, r,
+          weight: SldWeight.thin, role: role, annotation: true))
       ..add(
           SldLabel(cx - w / 2, cy + 0.36 * size, num, size: size, role: role));
   }
@@ -3921,7 +3934,7 @@ class _LabelPlacer {
       final (ex, ey) = _leaderEnd(rect, anchorX, anchorY);
       if ((ex - anchorX).abs() > 0.5 || (ey - anchorY).abs() > 0.5) {
         prims.add(SldLine(anchorX, anchorY, ex, ey,
-            weight: SldWeight.thin, role: role));
+            weight: SldWeight.thin, role: role, annotation: true));
         _leaders.addSeg((anchorX, anchorY, ex, ey));
       }
     }

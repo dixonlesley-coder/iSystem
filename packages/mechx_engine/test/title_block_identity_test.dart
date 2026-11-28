@@ -106,17 +106,27 @@ void main() {
           isNot(contains('OWNER')));
     });
 
-    test('ADDRESS wraps to at most 2 lines inside the value cell', () {
+    test('ADDRESS wraps to at most 3 lines inside the value cell', () {
       final lines = titleBlockValueLines('ADDRESS', _address);
-      expect(lines.length, 2);
+      // Consultant-draft round F — the whole address prints (3 lines).
+      expect(lines.join(' '), _address);
       for (final l in lines) {
         expect(helveticaTextWidth(l, kTitleBlockValuePt),
             lessThanOrEqualTo(kTitleBlockValueCellW + 1e-9));
       }
-      // Too long for two lines ⇒ the overflow ends in '...'.
+      // Too long for three lines ⇒ the overflow ends in '...', cut at a
+      // word boundary (the text before it is whole words of the address).
       final long = titleBlockValueLines('ADDRESS', '$_address $_address');
-      expect(long.length, 2);
+      expect(long.length, kTitleBlockAddressMaxLines);
       expect(long.last, endsWith('...'));
+      final kept = long.join(' ');
+      expect('$_address $_address'.startsWith(
+              kept.substring(0, kept.length - 3)),
+          isTrue);
+      expect('$_address $_address '
+              .contains('${kept.substring(0, kept.length - 3)} '),
+          isTrue,
+          reason: 'cut at a word boundary: $kept');
       // A short address stays one line; other rows never wrap here.
       expect(titleBlockValueLines('ADDRESS', 'Jl. Merdeka 1'),
           ['Jl. Merdeka 1']);
@@ -253,7 +263,7 @@ void main() {
           pdfTitleBlockHeight(_identity, projectName: 'P'), closeTo(b.height, 1e-9));
     });
 
-    test('the identity rows print with the address on two lines', () {
+    test('the identity rows print with the address wrapped', () {
       final strs = _pdfStrings(block(_identity).ops);
       for (final s in _identityStrings(_identity)) {
         expect(strs, contains(s), reason: s);
@@ -395,10 +405,14 @@ void main() {
       'KONSULTAN / CONSULTANT',
       'STATUS / ISSUE STATUS',
       'UNTUK TENDER',
-      _address,
     ]) {
       expect(t, contains(s));
     }
+    // Consultant-draft round F — the long address wraps onto register lines
+    // (all of it, in order) instead of running out of the cell.
+    final i = t.indexOf('ALAMAT / ADDRESS');
+    final j = t.indexOf('PEMILIK / OWNER');
+    expect(t.sublist(i + 1, j).join(' '), _address);
     // Ten register rows still end above the footer tagline.
     final rules = full.prims.whereType<SldLine>().where((l) => l.y1 == l.y2);
     final lastRule = rules.map((l) => l.y1).reduce((a, b) => a > b ? a : b);

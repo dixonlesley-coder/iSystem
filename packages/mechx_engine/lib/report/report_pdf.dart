@@ -18,7 +18,13 @@ import 'dart:convert';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
-import 'drawing_chrome.dart' show winAnsiByte;
+import 'drawing_chrome.dart'
+    show
+        DrawingChrome,
+        TitleBlockRevisionRow,
+        titleBlockRevisionRows,
+        titleBlockValueLines,
+        winAnsiByte;
 import 'report_blocks.dart';
 import 'report_strings.dart';
 import 'sld_sheet.dart';
@@ -920,6 +926,7 @@ String _coverPage({
   String? checkedBy,
   String? approvedBy,
   ReportStrings strings = const ReportStrings.en(),
+  double blockReserve = 0,
 }) {
   final cs = StringBuffer();
   // Round 23 (report-pdf-cover-standards-overflow) — every cover run is
@@ -981,7 +988,10 @@ String _coverPage({
     const labelW = 110.0;
     const tableW = 320.0;
     const tableX = _margin + (_contentW - tableW) / 2;
-    final tableTop = _margin + 90 + roles.length * rowH;
+    // Consultant-draft round F — the sign-off table stays above a sheet
+    // title block taller than the D2 one (identity rows + revisions).
+    final tableBottom = math.max(_margin + 90, _margin + 4 + blockReserve + 16);
+    final tableTop = tableBottom + roles.length * rowH;
     cs.writeln('$_inkRule RG 0.8 w ${_n(tableX)} ${_n(tableTop - roles.length * rowH)} '
         '${_n(tableW)} ${_n(roles.length * rowH)} re S');
     cs.writeln('$_inkRule RG 0.5 w ${_n(tableX + labelW)} ${_n(tableTop)} m '
@@ -1054,6 +1064,13 @@ Uint8List _assemblePdf(List<String> pageContents) {
 /// PROJECT / TITLE / DWG NO / REV / SCALE / DATE / DRAWN / CHECKED / APPROVED
 /// / SHEET i of n. Unset sign-offs print `-` (the cell is present, never
 /// invented).
+///
+/// Consultant-draft round F — [identity] (a chrome carrying the document
+/// identity, `withDocumentIdentity`) adds the set-wide rows every drawing
+/// title block prints — ADDRESS / OWNER / CLIENT / CONSULTANT / STATUS, each
+/// only when set, ADDRESS wrapped by the ONE [titleBlockValueLines] — and
+/// the revision table ([titleBlockRevisionRows]) above the block, so the
+/// schedule carries the same issue status and revisions as the drawings.
 class ReportSheetTitleBlock {
   final String projectName;
   final String title;
@@ -1064,6 +1081,7 @@ class ReportSheetTitleBlock {
   final String? drawnBy;
   final String? checkedBy;
   final String? approvedBy;
+  final DrawingChrome? identity;
   const ReportSheetTitleBlock({
     required this.projectName,
     required this.title,
@@ -1074,68 +1092,165 @@ class ReportSheetTitleBlock {
     this.drawnBy,
     this.checkedBy,
     this.approvedBy,
+    this.identity,
   });
 }
 
-/// Rows / pitch of the report sheet title block (two columns of five rows).
+/// Pitch of one report-sheet title-block row, and of a wrapped row's extra
+/// line.
 const double _kSheetBlockRowH = 12.0;
-const double _kSheetBlockH = 5 * _kSheetBlockRowH;
+const double _kSheetBlockLinePitch = 9.0;
+
+/// Pitch of one printed revision-table line above the report title block.
+const double _kSheetRevLineH = 10.0;
+
+/// The LEFT column of [b]'s block as `(label, lines)` rows.
+(String, List<String>)? _sheetOptRow(String label, String? value) {
+  if (value == null || value.trim().isEmpty) return null;
+  return (
+    label,
+    [for (final l in titleBlockValueLines(label, value.trim())) _ascii(l)]
+  );
+}
+
+/// The LEFT column of [b]'s block as `(label, lines)` rows: the drawing's
+/// own identity (PROJECT, ADDRESS, TITLE, DWG NO, REV, SCALE).
+List<(String, List<String>)> _sheetBlockLeft(ReportSheetTitleBlock b) => [
+      ('PROJECT', [_dash(b.projectName)]),
+      if (_sheetOptRow('ADDRESS', b.identity?.projectAddress) case final r?) r,
+      ('TITLE', [_dash(b.title)]),
+      ('DWG NO', [_dash(b.drawingNumber)]),
+      ('REV', [_dash(b.revision)]),
+      ('SCALE', [_dash(b.scale)]),
+    ];
+
+/// The RIGHT column: the parties and issue status (each only when set),
+/// then DATE / DRAWN / CHECKED / APPROVED / SHEET.
+List<(String, List<String>)> _sheetBlockRight(
+        ReportSheetTitleBlock b, int index, int total) =>
+    [
+      if (_sheetOptRow('OWNER', b.identity?.ownerName) case final r?) r,
+      if (_sheetOptRow('CLIENT', b.identity?.clientName) case final r?) r,
+      if (_sheetOptRow('CONSULTANT', b.identity?.consultantName)
+          case final r?)
+        r,
+      if (_sheetOptRow('STATUS', b.identity?.issueStatus) case final r?) r,
+      ('DATE', [_dash(b.date)]),
+      ('DRAWN', [_dash(b.drawnBy)]),
+      ('CHECKED', [_dash(b.checkedBy)]),
+      ('APPROVED', [_dash(b.approvedBy)]),
+      ('SHEET', ['$index of $total']),
+    ];
+
+double _sheetColumnH(List<(String, List<String>)> rows) => rows.fold(0.0,
+    (a, r) => a + _kSheetBlockRowH + (r.$2.length - 1) * _kSheetBlockLinePitch);
+
+List<TitleBlockRevisionRow> _sheetRevRows(ReportSheetTitleBlock b) =>
+    b.identity == null ? const [] : titleBlockRevisionRows(b.identity!);
+
+/// Height of [b]'s two columns (the taller; the SHEET text never changes a
+/// row count, so `1 of 1` stands in).
+double _sheetColumnsH(ReportSheetTitleBlock b) => math.max(
+    _sheetColumnH(_sheetBlockLeft(b)), _sheetColumnH(_sheetBlockRight(b, 1, 1)));
+
+/// Height of [b]'s block (both columns, the taller sets it — at least the
+/// pre-round-F five rows) plus its revision table.
+double _sheetBlockHeight(ReportSheetTitleBlock b) {
+  final block = _sheetColumnsH(b);
+  final rev = _sheetRevRows(b)
+      .fold(0.0, (a, r) => a + r.description.length * _kSheetRevLineH);
+  return block + rev;
+}
 
 /// The ruled two-column title block of page [index] of [total], bottom of the
-/// page above the running footer. Each column is written top-to-bottom as its
-/// own run sequence, so a text extractor reads one `LABEL value` per line.
+/// page above the running footer, with the revision table (when recorded)
+/// directly above it, written first. Each column is written top-to-bottom as
+/// its own run sequence, so a text extractor reads one `LABEL value` per
+/// line.
 String _sheetTitleBlockOps(ReportSheetTitleBlock b, int index, int total) {
   final cs = StringBuffer();
-  const top = _margin + 4 + _kSheetBlockH;
+  final left = _sheetBlockLeft(b);
+  final right = _sheetBlockRight(b, index, total);
+  final blockH = _sheetColumnsH(b);
   const bottom = _margin + 4;
+  final top = bottom + blockH;
   const leftW = _contentW * 0.62;
-  const labelW = 46.0;
-  cs.writeln('$_inkRule RG 0.8 w ${_n(_margin)} ${_n(bottom)} '
-      '${_n(_contentW)} ${_n(_kSheetBlockH)} re S');
-  cs.writeln('$_inkRule RG 0.5 w ${_n(_margin + leftW)} ${_n(top)} m '
-      '${_n(_margin + leftW)} ${_n(bottom)} l S');
-  for (var r = 1; r < 5; r++) {
-    final y = top - r * _kSheetBlockRowH;
-    cs.writeln('$_inkRule RG 0.3 w ${_n(_margin)} ${_n(y)} m '
-        '${_n(_margin + _contentW)} ${_n(y)} l S');
-  }
-  String v(String? s) =>
-      (s == null || s.trim().isEmpty) ? '-' : _ascii(s.trim());
-  void column(double x, double w, List<(String, String)> rows) {
-    for (var r = 0; r < rows.length; r++) {
-      final (k, val) = rows[r];
-      final base = top - r * _kSheetBlockRowH - 9;
-      var text = val;
-      final maxW = w - labelW - 6;
-      if (_textWidth(text, 7.5) > maxW) {
-        while (text.isNotEmpty && _textWidth('$text...', 7.5) > maxW) {
-          text = text.substring(0, text.length - 1);
-        }
-        text = '$text...';
+  // Consultant-draft round F — 56 pt so CONSULTANT (7 pt) clears the rule.
+  const labelW = 56.0;
+
+  // The revision table: REV / DATE / DESCRIPTION over the block's width.
+  final rev = _sheetRevRows(b);
+  if (rev.isNotEmpty) {
+    final revH =
+        rev.fold(0.0, (a, r) => a + r.description.length * _kSheetRevLineH);
+    const xDate = _margin + 30.0, xDesc = _margin + 100.0;
+    cs.writeln('$_inkRule RG 0.5 w ${_n(_margin)} ${_n(top)} '
+        '${_n(_contentW)} ${_n(revH)} re S');
+    cs.writeln('$_inkRule RG 0.3 w ${_n(xDate)} ${_n(top)} m '
+        '${_n(xDate)} ${_n(top + revH)} l S');
+    cs.writeln('${_n(xDesc)} ${_n(top)} m ${_n(xDesc)} ${_n(top + revH)} l S');
+    var rowTop = top + revH;
+    for (var i = 0; i < rev.length; i++) {
+      final r = rev[i];
+      if (i > 0) {
+        cs.writeln('${_n(_margin)} ${_n(rowTop)} m '
+            '${_n(_margin + _contentW)} ${_n(rowTop)} l S');
       }
-      cs.writeln('BT /F1 7 Tf $_inkMuted rg ${_n(x + 3)} ${_n(base)} Td '
-          '(${_esc(k)}) Tj ET');
-      cs.writeln('BT /F1 7.5 Tf $_inkBody rg ${_n(x + labelW)} ${_n(base)} '
-          'Td (${_esc(text)}) Tj ET');
+      final ink = i == 0 ? _inkMuted : _inkBody;
+      final base = rowTop - 7.5;
+      void cell(double x, double y, String t) {
+        if (t.trim().isEmpty) return;
+        cs.writeln('BT /F1 7 Tf $ink rg ${_n(x)} ${_n(y)} Td '
+            '(${_esc(_ascii(t))}) Tj ET');
+      }
+
+      cell(_margin + 3, base, r.rev);
+      cell(xDate + 3, base, r.date);
+      for (var k = 0; k < r.description.length; k++) {
+        cell(xDesc + 3, base - k * _kSheetRevLineH, r.description[k]);
+      }
+      rowTop -= r.description.length * _kSheetRevLineH;
     }
   }
 
-  column(_margin, leftW, [
-    ('PROJECT', v(b.projectName)),
-    ('TITLE', v(b.title)),
-    ('DWG NO', v(b.drawingNumber)),
-    ('REV', v(b.revision)),
-    ('SCALE', v(b.scale)),
-  ]);
-  column(_margin + leftW, _contentW - leftW, [
-    ('DATE', v(b.date)),
-    ('DRAWN', v(b.drawnBy)),
-    ('CHECKED', v(b.checkedBy)),
-    ('APPROVED', v(b.approvedBy)),
-    ('SHEET', '$index of $total'),
-  ]);
+  cs.writeln('$_inkRule RG 0.8 w ${_n(_margin)} ${_n(bottom)} '
+      '${_n(_contentW)} ${_n(blockH)} re S');
+  cs.writeln('$_inkRule RG 0.5 w ${_n(_margin + leftW)} ${_n(top)} m '
+      '${_n(_margin + leftW)} ${_n(bottom)} l S');
+  void column(double x, double w, List<(String, List<String>)> rows) {
+    var rowTop = top;
+    for (var r = 0; r < rows.length; r++) {
+      final (k, lines) = rows[r];
+      if (r > 0) {
+        cs.writeln('$_inkRule RG 0.3 w ${_n(x)} ${_n(rowTop)} m '
+            '${_n(x + w)} ${_n(rowTop)} l S');
+      }
+      final base = rowTop - 9;
+      cs.writeln('BT /F1 7 Tf $_inkMuted rg ${_n(x + 3)} ${_n(base)} Td '
+          '(${_esc(k)}) Tj ET');
+      final maxW = w - labelW - 6;
+      for (var j = 0; j < lines.length; j++) {
+        var text = lines[j];
+        if (_textWidth(text, 7.5) > maxW) {
+          while (text.isNotEmpty && _textWidth('$text...', 7.5) > maxW) {
+            text = text.substring(0, text.length - 1);
+          }
+          text = '$text...';
+        }
+        cs.writeln('BT /F1 7.5 Tf $_inkBody rg ${_n(x + labelW)} '
+            '${_n(base - j * _kSheetBlockLinePitch)} Td (${_esc(text)}) Tj ET');
+      }
+      rowTop -= _kSheetBlockRowH + (lines.length - 1) * _kSheetBlockLinePitch;
+    }
+  }
+
+  column(_margin, leftW, left);
+  column(_margin + leftW, _contentW - leftW, right);
   return cs.toString();
 }
+
+String _dash(String? s) =>
+    (s == null || s.trim().isEmpty) ? '-' : _ascii(s.trim());
 
 /// Typeset [blocks] into a submittable A4-portrait PDF report.
 ///
@@ -1168,7 +1283,7 @@ Uint8List reportBlocksToPdf(
   final ts = _Typesetter(
       bottomLimit: sheetTitleBlock == null
           ? _kBottomLimit
-          : _kBottomLimit + _kSheetBlockH + 8);
+          : _kBottomLimit + _sheetBlockHeight(sheetTitleBlock) + 8);
   for (var i = 0; i < blocks.length; i++) {
     ts.next = i + 1 < blocks.length ? blocks[i + 1] : null;
     ts.block(blocks[i]);
@@ -1226,6 +1341,8 @@ Uint8List reportBlocksToPdf(
     checkedBy: checkedBy,
     approvedBy: approvedBy,
     strings: strings,
+    blockReserve:
+        sheetTitleBlock == null ? 0 : _sheetBlockHeight(sheetTitleBlock),
   );
   final coverWithBlock = sheetTitleBlock == null
       ? cover

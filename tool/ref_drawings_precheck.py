@@ -627,6 +627,70 @@ def dxf_layer_entity_count(path, layer):
     return n
 
 
+# Standard Adobe base-14 Helvetica widths (1/1000 em), 0x20..0x7E — the
+# engine's `helveticaTextWidth` table.
+_HELV = [
+    278, 278, 355, 556, 556, 889, 667, 191, 333, 333, 389, 584, 278, 333,
+    278, 278, 556, 556, 556, 556, 556, 556, 556, 556, 556, 556, 278, 278,
+    584, 584, 584, 556, 1015, 667, 667, 722, 722, 667, 611, 778, 722, 278,
+    500, 667, 556, 833, 722, 778, 667, 778, 722, 667, 611, 722, 667, 944,
+    667, 667, 611, 278, 278, 278, 469, 556, 333, 556, 556, 500, 556, 556,
+    278, 556, 556, 222, 222, 500, 222, 833, 556, 556, 556, 556, 333, 500,
+    278, 556, 500, 722, 500, 500, 500, 334, 260, 334, 584]
+
+
+def helv_width(s, em):
+    return sum(_HELV[ord(c) - 32] if 32 <= ord(c) <= 126 else 556
+               for c in s) * em / 1000.0
+
+
+def dxf_title_block_overruns(path, layer='G-ANNO-TTLB', tol=0.05):
+    """TB3 (consultant-draft round F) — the TEXTs on the title-block layer
+    of [path] whose Helvetica extent (group 40 is the CAP height, em =
+    h / 0.718) runs past the first vertical rule of that layer to their
+    right that spans their baseline. Returns [(text, overrun in heights)]
+    and the number of TEXTs checked."""
+    with open(path, encoding='utf-8', errors='replace') as f:
+        raw = f.read().splitlines()
+    ents, cur = [], None
+    for i in range(0, len(raw) - 1, 2):
+        code, val = raw[i].strip(), raw[i + 1]
+        if code == '0':
+            cur = {'type': val.strip()}
+            ents.append(cur)
+        elif cur is not None:
+            cur.setdefault(code, val)
+    vlines, texts = [], []
+    for e in ents:
+        if e.get('8', '').strip() != layer:
+            continue
+        try:
+            if e['type'] == 'LINE':
+                x1, y1 = float(e['10']), float(e['20'])
+                x2, y2 = float(e['11']), float(e['21'])
+                if abs(x1 - x2) < 1e-6:
+                    vlines.append((x1, min(y1, y2), max(y1, y2)))
+            elif e['type'] == 'TEXT':
+                t = re.sub(r'%%(\d{3})', lambda m: chr(int(m.group(1))),
+                           e.get('1', ''))
+                t = t.replace('%%c', 'O')
+                texts.append((t, float(e['10']), float(e['20']),
+                              float(e['40'])))
+        except (KeyError, ValueError):
+            continue
+    bad = []
+    for t, x, y, h in texts:
+        rules = [vx for vx, y0, y1 in vlines
+                 if vx > x + 1e-6 and y0 - 1e-6 <= y <= y1 + 1e-6]
+        if not rules:
+            continue
+        end = x + helv_width(t, h / 0.718)
+        over = end - min(rules)
+        if over > tol * h:
+            bad.append((t, over / h))
+    return bad, len(texts)
+
+
 def _seg_hits_quad(x1, y1, x2, y2, q):
     """Does the segment touch the INTERIOR of the convex quad [q]?"""
     def inside(px, py):
@@ -2276,13 +2340,12 @@ def run_building(root, b):
     # TB2 (consultant-draft round A) — the optional identity rows and the
     # revision table are SET-wide: each optional row prints one value on
     # every drawing title block (none, or the same on all), and a printed
-    # revision table has identical rows on every sheet. The report-typeset
-    # equipment schedule (M-601, its own A4 sheet block) is not a drawing
-    # title block and is left out.
+    # revision table has identical rows on every sheet. Consultant-draft
+    # round F: the report-typeset equipment schedule (M-601) carries the
+    # same identity rows and revision table, so its pages count too.
     lines += ['', '## TB2 - title-block identity rows and revision table '
               'agree across the set']
-    tbs = [pg for pg in pages if pg['tb'] is not None
-           and not pg['stem'].endswith('equipment-schedule')]
+    tbs = [pg for pg in pages if pg['tb'] is not None]
     for k in TB_OPTIONAL:
         vals = {}
         for pg in tbs:
@@ -2378,6 +2441,21 @@ def run_building(root, b):
         else:
             emit('BG1', 'PASS', lab, f'PDF {n_pdf} strokes <= {widest:.2f} '
                  f'pt, DXF {n_dxf} G-ANNO-UNDR entities')
+
+    # TB3 (consultant-draft round F) — no title-block / revision TEXT of a
+    # DXF twin runs past its cell's right rule (the plan DXF block once
+    # printed the PDF-wrapped identity lines in a cell half as wide).
+    lines += ['', '## TB3 - DXF title-block text stays inside its cells']
+    for dxf in sorted(glob.glob(os.path.join(bdir, '*.dxf'))):
+        lab = short(stem_of(dxf), project)
+        bad, n = dxf_title_block_overruns(dxf)
+        if not n:
+            emit('TB3', 'N-A', lab, 'no G-ANNO-TTLB text')
+        elif bad:
+            emit('TB3', 'FAIL', lab, '; '.join(
+                f'"{t}" +{o:.1f} h' for t, o in bad[:4]))
+        else:
+            emit('TB3', 'PASS', lab, f'{n} title-block texts inside')
 
     # L1 (consultant-draft round C) — every service a mechanical plan legend
     # keys prints at least one INLINE service code somewhere in the plan set

@@ -1504,8 +1504,20 @@ String electricalPlanToDxf({
   // title block's SCALE row instead.
   const header = '0\nSECTION\n2\nHEADER\n9\n\$ACADVER\n1\nAC1009\n0\nENDSEC\n';
   // Round D — the background layer's pen stated once (R12 has no group 370).
-  final weights =
-      drawUnderlay ? dxfLineweightComments(const [kDxfLayerUnderlay]) : '';
+  // Consultant-draft round F — and every class layer's, as the PDF strokes
+  // them: panels / loads (device) on the main pen, routes and riser stubs
+  // (feeder) on the branch pen, leaders + tags (text) on the annotation pen,
+  // the frame on the branch pen.
+  double penOf(String name) {
+    if (name == layers.device) return kLwMainMm;
+    if (name == layers.text) return kLwAnnotationMm;
+    return kLwBranchMm;
+  }
+
+  final weights = dxfLineweightCommentsOf([
+    for (final (name, _) in classLayers) (name, penOf(name)),
+    if (drawUnderlay) (kDxfLayerUnderlay, kLwBackgroundMm),
+  ]);
   return header + weights + tables + b.toString();
 }
 

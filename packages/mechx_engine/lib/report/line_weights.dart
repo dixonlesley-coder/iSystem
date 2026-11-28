@@ -167,12 +167,17 @@ double dxfLayerLineweightMm(String layer) {
 /// `LINEWEIGHT <layer> = <mm> mm`, one per layer in the given order — written
 /// right after the HEADER so a reader (or a CTB author) sees the class the
 /// PDF strokes. Group 999 is a plain R12 comment: every reader skips it.
-String dxfLineweightComments(Iterable<String> layers) {
+String dxfLineweightComments(Iterable<String> layers) =>
+    dxfLineweightCommentsOf([for (final l in layers) (l, dxfLayerLineweightMm(l))]);
+
+/// Consultant-draft round F — the same `999 LINEWEIGHT` block for writers
+/// whose layers carry their own class (the single-line family, the
+/// electrical layout): one `(layer, pen mm)` per line, in the given order.
+String dxfLineweightCommentsOf(Iterable<(String, double)> pens) {
   final b = StringBuffer();
-  for (final l in layers) {
+  for (final (l, mm) in pens) {
     b.writeln(999);
-    b.writeln('LINEWEIGHT $l = '
-        '${dxfLayerLineweightMm(l).toStringAsFixed(2)} mm');
+    b.writeln('LINEWEIGHT $l = ${mm.toStringAsFixed(2)} mm');
   }
   return b.toString();
 }
