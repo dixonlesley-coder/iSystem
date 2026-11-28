@@ -114,5 +114,68 @@ void main() {
         expect(xs.reduce((a, c) => a + c) / n, closeTo(50, 1e-9));
       }
     });
+
+    // Round L fix — a square plant layout puts the meter, ground tank, pump
+    // and riser base on ONE plan line, so all four share a layout x.
+    //   pipes: wm - gt - p - u (u is the riser base).
+    const nb = {
+      'wm': {'gt'},
+      'gt': {'wm', 'p'},
+      'p': {'gt', 'u'},
+      'u': {'p'},
+    };
+    test('members joined by runs spread in PIPE order (by id the order was '
+        'gt, p, u, wm: the meter feed drawn through the pump and the riser)',
+        () {
+      final dx = coincidentSpreadDx(
+          x: {'gt': 100, 'p': 100, 'u': 100, 'wm': 100},
+          floorOf: {'gt': 0, 'p': 0, 'u': 0, 'wm': 0},
+          step: 18,
+          runNeighbours: nb);
+      // The walk starts at the least-id END of the chain (u, wm are the
+      // ends; 'u' < 'wm'): u, p, gt, wm, centred on 100:
+      //   u 100 - 27 = 73, p 91, gt 109, wm 127.
+      expect(dx, {'u': -27.0, 'p': -9.0, 'gt': 9.0, 'wm': 27.0});
+    });
+
+    test('exactly one riser end in the group keeps the column x; the others '
+        'spread to the side with fewer foreign nodes', () {
+      // A foreign node at 120 on the same floor lies inside the right span
+      // (100 .. 100 + 3 x 18 + 9 = 163); nothing lies to the left, so the
+      // group spreads LEFT of the riser base u, in pipe order toward it:
+      //   u 100, p 82, gt 64, wm 46.
+      final dx = coincidentSpreadDx(
+          x: {'gt': 100, 'p': 100, 'u': 100, 'wm': 100, 'z': 120},
+          floorOf: {'gt': 0, 'p': 0, 'u': 0, 'wm': 0, 'z': 0},
+          step: 18,
+          runNeighbours: nb,
+          riserEndIds: {'u'});
+      expect(dx, {'u': 0.0, 'p': -18.0, 'gt': -36.0, 'wm': -54.0});
+      // Nothing either side: a tie keeps the right.
+      final right = coincidentSpreadDx(
+          x: {'gt': 100, 'p': 100, 'u': 100, 'wm': 100},
+          floorOf: {'gt': 0, 'p': 0, 'u': 0, 'wm': 0},
+          step: 18,
+          runNeighbours: nb,
+          riserEndIds: {'u'});
+      expect(right, {'u': 0.0, 'p': 18.0, 'gt': 36.0, 'wm': 54.0});
+    });
+
+    test('no run inside the group and no riser end: the plain id order, '
+        'centred (unchanged)', () {
+      final a = coincidentSpreadDx(
+          x: {'b': 100, 'a': 100},
+          floorOf: {'a': 0, 'b': 0},
+          step: 18);
+      final b = coincidentSpreadDx(
+          x: {'b': 100, 'a': 100},
+          floorOf: {'a': 0, 'b': 0},
+          step: 18,
+          runNeighbours: {
+            'a': {'x'},
+            'x': {'a'}
+          });
+      expect(b, a);
+    });
   });
 }

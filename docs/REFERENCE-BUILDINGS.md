@@ -24,8 +24,13 @@ drawings. The office was drawn and backed out in L-7: on its square
 Lantai 1 plan one pipe-key leader runs along the baseline of the trunk tag
 (pre-check FAIL "leader through text"); the cure belongs in the key
 placer (a leader should keep clear of a placed tag's descenders, as it
-does of a text box) and is not landed yet — a strict rule cures the office
-but leaves one unresolved key on the tower's Lantai 16 plan. A fixture mints its bends with `bentRun`
+does of a text box). The fix round (2026-11-28) landed a 0.1 text-height
+clearance (`kPlanKeyLeaderTagClearFactor`); a 0.2 clearance stamped the
+tower's Lantai 30 plan. The office redraw has not been re-tried with it.
+Drawing-set figures after the fix round (pages rasterised per building):
+house 15, shophouse 31 (riser 4 pages: Lantai 3 + 2, Lantai 1, Lantai 1 -
+PLANT, details; one detail sheet per floor with three congruent windows),
+office 35, apartment 80, tower 161; pre-check 0 FAIL on all five. A fixture mints its bends with `bentRun`
 (`test/reference/square_network.dart`): bend node `<from>_<to>_k1`, the
 run's edge id on the leg touching the fixture / plant item, `<id>_a` on the
 other leg.

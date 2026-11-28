@@ -25,7 +25,7 @@ import '../network/network.dart';
 import '../network/run_chain.dart'
     show compareRunsGeometrically, isBendNode, runChainOf;
 import '../sizing/drainage_advisory.dart' show laidGravitySlope;
-import '../sizing/network_sizing.dart' show EdgeSizing;
+import '../sizing/network_sizing.dart' show EdgeSizing, sameBentPipeLegs;
 import '../units.dart' show Length;
 import 'drawing_chrome.dart'
     show LabelBox, PlanKnockout, helveticaTextWidth, kMinPlotTextMm;
@@ -598,10 +598,6 @@ List<List<String>> planUniformBentPipes({
 }) {
   final out = <List<String>>[];
   final seen = <String>{};
-  bool sameSize(EdgeSizing? a, EdgeSizing? b) =>
-      a?.diameter.inMillimeters == b?.diameter.inMillimeters &&
-      a?.width?.inMillimeters == b?.width?.inMillimeters &&
-      a?.height?.inMillimeters == b?.height?.inMillimeters;
   for (final n in net.nodes) {
     if (!isBendNode(net, n.id)) continue;
     final first = net.edgesAt(n.id).first;
@@ -610,10 +606,14 @@ List<List<String>> planUniformBentPipes({
     seen.addAll(chain.edgeIds);
     if (chain.edgeIds.length < 2) continue;
     final head = chain.edgeIds.first;
+    final headEdge = net.edgeById(head)!;
+    // Round L fix — the ONE same-pipe test the riser uses too
+    // ([sameBentPipeLegs]: products, hand size, sized bore / section).
     if (chain.edgeIds.every((id) =>
         edgeLengths[id] != null &&
         edgeTags?[id] == edgeTags?[head] &&
-        sameSize(sizing[id], sizing[head]))) {
+        sameBentPipeLegs(
+            net.edgeById(id)!, headEdge, sizing[id], sizing[head]))) {
       out.add(chain.edgeIds);
     }
   }

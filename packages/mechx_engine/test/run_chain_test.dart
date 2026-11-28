@@ -279,6 +279,52 @@ void main() {
       expectOneLeg(p, h, ServiceType.coldWater, 5.0);
     });
 
+    test('a basement whose slab is at -1.64 m, the higher end set at an '
+        'absolute 2.0 m: the stored level reads back EXACTLY 2.0 m (round L '
+        'fix), so the level leg has no 2e-16 m vertical leg', () {
+      // Floors: basement 1.64 m (surface -1.64, ground-relative), ground 4 m.
+      //   plain subtraction: 2.0 - (-1.64) = 3.64, and -1.64 + 3.64 reads
+      //   1.9999999999999998 in IEEE doubles — one unit in the last place
+      //   short of 2.0. The rule steps the stored height until
+      //   surface + mount == 2.0 exactly.
+      const b = BuildingLevels(
+          [Floor('B1', Length(1.64)), Floor('L1', Length(4.0))],
+          groundIndex: 1);
+      expect(b.elevationOf(0).meters, -1.64);
+      expect(-1.64 + (2.0 - -1.64), isNot(2.0)); // the trap being guarded
+      const hiEnd = NetNode(
+          id: 'H',
+          sheetId: 's',
+          x: 100,
+          y: 100,
+          floorIndex: 0,
+          elevation: Length(2.0));
+      final p = _n('P', 0, 0, role: NodeRole.plant, component: NodeComponent.pump);
+      final k = bendNodeBetween(
+          id: 'k',
+          a: p,
+          b: hiEnd,
+          x: 50,
+          y: 50,
+          service: ServiceType.coldWater,
+          building: b);
+      expect(nodeElevation(k, b, _m).meters, 2.0); // exact, not closeTo
+      final split = Network(nodes: [
+        p,
+        hiEnd,
+        k
+      ], edges: [
+        _e('e', 'P', 'k'),
+        _e('e2', 'k', 'H'),
+      ]);
+      double leg(NetEdge e) =>
+          runVerticalLeg(e, split, building: b, mounting: _m).meters;
+      // The pump sits on the basement slab (-1.64 m): the whole 3.64 m rise
+      // is on the pump leg, the level leg is exactly zero.
+      expect(leg(split.edges[0]), closeTo(3.64, 1e-12));
+      expect(leg(split.edges[1]), 0.0);
+    });
+
     test('an air run AHU (casing top) to a supply fan: levelled, no leg', () {
       final a = _n('A', 0, 0, role: NodeRole.plant, component: NodeComponent.ahu);
       final f = _n('F', 100, 100,

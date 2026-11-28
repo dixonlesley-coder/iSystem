@@ -1193,7 +1193,12 @@ def round6_checks(bdir, project, pages, emit, lines):
             keyrows[pgno].append(tag)
         with pdfplumber.open(f) as doc:
             for i, pg in enumerate(doc.pages, 1):
-                ws = pg.extract_words(keep_blank_chars=True, x_tolerance=1.5)
+                # y_tolerance 1.5: rows of the BRANCHES column are ~11.6 pt
+                # apart, but with the default 3 pt a band tag at a baseline
+                # between two rows chains them into ONE text line, and the
+                # column's words come out interleaved ('U', 'ri', 'ory x2').
+                ws = pg.extract_words(keep_blank_chars=True, x_tolerance=1.5,
+                                      y_tolerance=1.5)
                 hd = [w for w in ws if w['text'].strip() == 'BRANCHES']
                 kinds = []
                 for h in hd:

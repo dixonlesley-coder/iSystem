@@ -20,6 +20,7 @@
 library;
 
 import 'dart:math' as math;
+import 'dart:typed_data';
 
 import '../geometry/building.dart';
 import '../units.dart';
@@ -425,7 +426,30 @@ NetNode bendNodeBetween({
   final hi = math.max(zA, zB);
   if ((zC - lo).abs() <= 1e-6 || (zC - hi).abs() <= 1e-6) return bare;
   final surface = building.elevationOf(a.floorIndex).meters;
-  return bare.copyWith(mountHeight: Length(hi - surface));
+  // Round L fix (2026-11-28) — the level is read back as `surface + mount`
+  // ([nodeElevation]); in floating point `surface + (hi - surface)` can miss
+  // `hi` by one unit in the last place (surface -1.64 m, end 3.64 m above
+  // it reads 1.9999999999999998, not 2.0), which would leave the LEVEL leg
+  // a 2e-16 m vertical leg and a second vertical-leg elbow. The stored
+  // height is stepped by single representable values until it reads back
+  // exactly `hi` (at most a few steps; kept as computed if none does).
+  var mount = hi - surface;
+  for (var i = 0; i < 4 && surface + mount != hi; i++) {
+    mount = _stepToward(mount, up: surface + mount < hi);
+  }
+  if (surface + mount != hi) mount = hi - surface;
+  return bare.copyWith(mountHeight: Length(mount));
+}
+
+/// The next representable double after [v], upward or downward. Pure.
+double _stepToward(double v, {required bool up}) {
+  if (v.isNaN || v.isInfinite) return v;
+  if (v == 0) return up ? double.minPositive : -double.minPositive;
+  final d = ByteData(8)..setFloat64(0, v);
+  final bits = d.getInt64(0);
+  // Away from zero adds one to the magnitude bits, toward zero subtracts.
+  d.setInt64(0, (v > 0) == up ? bits + 1 : bits - 1);
+  return d.getFloat64(0);
 }
 
 /// Round L-6 — a network with every BENT pipe drawn as ONE edge, for a

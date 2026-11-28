@@ -25,11 +25,26 @@ Moved out of `CLAUDE.md` (2026-11-09) so agents do not load it on every turn. Re
   (7) L-6: Straighten plans one bend per run; on the frozen diagonal house it leaves 2 of 12
   off-square runs as drawn (one below the 0.10 m minimum leg, one with no clear one-bend
   route at a four-pipe tee). A two-bend route is not offered.
-  (8) L-7: the office square redraw is blocked: on its Lantai 1 plan a pipe-key leader runs
-  along the baseline of a placed tag (the key placer gives a placed tag no margin). A hard
-  margin cures the office but leaves an unresolved key on the tower's Lantai 16 plan.
-  Still to do: that placer fix, then the office, apartment and tower redraws (L-7 second
-  half, L-8) and the off-square Review issue (L-9).
+  (8) L-7: the office square redraw was backed out: on its Lantai 1 plan a pipe-key leader
+  ran along the baseline of a placed tag. The fix round gave key leaders a 0.1 text-height
+  margin from placed tags (0.2, hard or as a soft cost, stamped the tower Lantai 30 plan);
+  the present set — house and shophouse square, the other three still diagonal —
+  pre-checks with 0 FAIL. The office redraw has not been re-tried on it.
+  Fix round (2026-11-28, two reviews of the house / shophouse set) — still open:
+  (9) the office, apartment and tower redraws (L-7 second half, L-8) and the off-square
+  Review issue (L-9): only the house and the shophouse are square.
+  (10) Identical units on one floor are detailed once EACH (three congruent windows); a
+  single TIPIKAL detail is not issued because their riser numbers differ (D-R1 / D-R2 /
+  D-R3) — it needs the level-code masking of `planDetailContentSignature` extended to riser
+  numbers and a shared bubble letter. The shophouse Lantai 2 details plot at 1:50 (three
+  windows miss one row at 1:25 by about 14 mm) and key most of their tags.
+  (11) Residual (3) stands: the recirculation dead-leg rule was NOT changed (reading the
+  dead leg through the bend chain would turn a main drawn to its last elbow into dead leg
+  and move the Round-26 pins — an owner decision). The Straighten bar now states how many
+  planned runs are hot-water branches into a fixture, before Apply.
+  (12) Residual (5) stands: the canvas riser still draws bends as junctions.
+  (13) A combined riser page (two storeys) still keys plant items directly when it clears
+  (the plant row / PLANT page rules act on a lone-floor page only).
 
 - **Workflow-friction review (2026-07-30) — `WORKFLOW-FRICTION-REVIEW.md` (root),
   a post-campaign review of HOW THE WORK IS DONE — is COMPLETE: all four waves

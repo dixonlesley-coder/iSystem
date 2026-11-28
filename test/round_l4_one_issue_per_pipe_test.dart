@@ -164,4 +164,45 @@ void main() {
     expect(issues, hasLength(1));
     expect(issues.single.locate!.edgeId, 'fj');
   });
+  test('round L fix: a leg hand-sized to another bore has its OWN laid-steeper '
+      'finding, though it is not the chain head', () {
+    // A WC drains F - K - J, bent at K. Project fall 1:100 (0.01).
+    //   head leg fk (at the fixture): auto-sized for a WC, >= DN75, whose
+    //     own minimum fall is 1:100 -> laid at the project fall, no finding;
+    //   leg kj hand-sized DN50 (<= DN65 lays at 1:50 = 0.02 > 0.01) -> laid
+    //     steeper than the project fall: its own finding, on kj.
+    final c = ProviderContainer();
+    addTearDown(c.dispose);
+    c.read(projectControllerProvider.notifier)
+      ..setFloors(const [Floor('L0', Length(3.5))])
+      ..setCalibration('s1', const ScaleCalibration(0.01));
+    c.read(drainageSlopeProvider.notifier).set(0.01);
+    c.read(networkControllerProvider.notifier).loadNetwork(Network(nodes: [
+          _n('F', 0, 0,
+              role: NodeRole.fixture, fixture: PlumbingFixture.waterClosetFlushTank),
+          _n('K', 0, 100),
+          _n('J', 200, 100),
+          _n('J2', 400, 100),
+          _n('F2', 400, 0,
+              role: NodeRole.fixture, fixture: PlumbingFixture.waterClosetFlushTank),
+        ], edges: [
+          _e('fk', 'F', 'K', ServiceType.drainage),
+          const NetEdge(
+              id: 'kj',
+              fromId: 'K',
+              toId: 'J',
+              service: ServiceType.drainage,
+              sizeOverride: Diameter(0.05)),
+          _e('jj', 'J', 'J2', ServiceType.drainage),
+          _e('f2', 'F2', 'J2', ServiceType.drainage),
+        ]));
+    final sizing = c.read(sizingProvider);
+    expect(sizing['fk']!.diameter.inMillimeters, greaterThanOrEqualTo(75));
+    expect(sizing['kj']!.diameter.inMillimeters, closeTo(50, 1e-9));
+    final steeper = [
+      for (final a in c.read(drainageAdvisoryProvider))
+        if (a.kind == DrainageAdvisoryKind.laidSteeperThanProject) a.edgeId,
+    ];
+    expect(steeper, ['kj']);
+  });
 }

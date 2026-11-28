@@ -576,7 +576,18 @@ final drainageAdvisoryProvider = Provider<List<DrainageAdvisory>>((ref) {
     // Round 33 r2 — a typed project fall flatter than this run's own floor
     // was overridden by the drawing: say so (the min-slope check above can
     // no longer fire for a drainage run, by construction).
-    if ((chainHead[e.id] ?? e.id) != e.id) continue;
+    // Round L fix — only a leg that is the SAME pipe as the head (the same
+    // sized bore and hand size) is silent: the laid fall depends on the
+    // leg's own bore, so a leg hand-sized to another DN has its own finding.
+    final headId = chainHead[e.id] ?? e.id;
+    if (headId != e.id) {
+      final head = net.edgeById(headId);
+      if (head != null &&
+          head.sizeOverride == e.sizeOverride &&
+          sizing[headId]?.diameter.inMillimeters == d) {
+        continue;
+      }
+    }
     final steeper =
         laidSteeperAdvisory(edge: e, projectSlope: slope, diameterMm: d);
     if (steeper != null) out.add(steeper);

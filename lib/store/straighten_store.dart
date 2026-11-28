@@ -51,11 +51,19 @@ class StraightenSummary {
   /// Off-square runs in the scope that stay as drawn.
   final int leftAsDrawn;
 
+  /// Round L fix — planned runs that are a HOT-WATER branch into a fixture.
+  /// The recirculation's dead leg is the last drawn edge into a fixture
+  /// (kept, see `docs/PROJECT-HISTORY.md` Round L residual 3), so a bend on
+  /// such a branch adds the leg before the bend to the circulated length
+  /// (more heat loss and recirculation flow): the bar says so before Apply.
+  final int hotBranches;
+
   const StraightenSummary({
     required this.runs,
     required this.addedMetres,
     required this.knees,
     required this.leftAsDrawn,
+    this.hotBranches = 0,
   });
 }
 
@@ -63,8 +71,9 @@ class StraightenSummary {
 /// per-sheet calibration lookup. Pure.
 StraightenSummary summarizeStraighten(
   StraightenPlan plan,
-  ScaleCalibration? Function(String sheetId) calibrationFor,
-) {
+  ScaleCalibration? Function(String sheetId) calibrationFor, {
+  Network? network,
+}) {
   double? metres = 0;
   for (final e in plan.addedPixelsBySheet.entries) {
     final cal = calibrationFor(e.key);
@@ -79,6 +88,16 @@ StraightenSummary summarizeStraighten(
     addedMetres: metres,
     knees: plan.knee45Count,
     leftAsDrawn: plan.skipped.length,
+    hotBranches: network == null
+        ? 0
+        : [
+            for (final r in plan.runs)
+              if (network.edgeById(r.edgeId) case final NetEdge e
+                  when e.service == ServiceType.hotWater &&
+                      (network.nodeById(e.fromId)?.role == NodeRole.fixture ||
+                          network.nodeById(e.toId)?.role == NodeRole.fixture))
+                e
+          ].length,
   );
 }
 
@@ -200,5 +219,6 @@ final straightenPreviewSummaryProvider = Provider<StraightenSummary?>((ref) {
   final plan = ref.watch(straightenPreviewPlanProvider);
   if (plan == null) return null;
   final project = ref.watch(projectControllerProvider);
-  return summarizeStraighten(plan, project.calibrationFor);
+  return summarizeStraighten(plan, project.calibrationFor,
+      network: ref.watch(networkControllerProvider.select((s) => s.network)));
 });

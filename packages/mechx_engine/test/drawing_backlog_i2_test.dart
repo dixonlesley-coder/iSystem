@@ -99,10 +99,43 @@ void main() {
         NetEdge(id: 'c', fromId: 'p2', toId: 'j', service: ServiceType.coldWater),
       ]);
       expect(riserPlantGroup(n, n.nodes), {'p1', 'v', 'p2'});
-      // The trunk chain lays out adjacent, left to right.
+      // The trunk chain p1 - v - p2 lays out adjacent IN PIPE ORDER (round L
+      // fix): the walk starts at the leftmost END of the chain (p2 at 0.5;
+      // v at 0.1 is the MIDDLE of the chain, and starting there laid the
+      // row out v, p2, p1 — the pipe p1 - v drawn back through p2).
       expect(riserPlantOrder(n, {'p1', 'v', 'p2'}, {'p1': 0.9, 'v': 0.1, 'p2': 0.5}),
-          ['v', 'p2', 'p1']);
+          ['p2', 'v', 'p1']);
     });
+  });
+
+  test('round L fix: a trunk component that fits a row is not broken across '
+      'two rows', () {
+    // Members 100 wide, band 0..350. Components: {a, b} and {c, d}.
+    //   plain packing: a, b, c on row 1 (300 <= 350), d alone on row 2 —
+    //   the trunk c - d would run between the rows.
+    //   by component: c + d = 200 does not fit after a, b (200 + 200 > 350)
+    //   and fits a whole row, so both wrap together.
+    String comp(String id) => id == 'a' || id == 'b' ? 'a' : 'c';
+    final plain =
+        riserPlantRows(['a', 'b', 'c', 'd'], (id) => 100, lo: 0, hi: 350);
+    expect([for (final r in plain) [for (final m in r) m.id]], [
+      ['a', 'b', 'c'],
+      ['d']
+    ]);
+    final rows = riserPlantRows(['a', 'b', 'c', 'd'], (id) => 100,
+        lo: 0, hi: 350, componentOf: comp);
+    expect([for (final r in rows) [for (final m in r) m.id]], [
+      ['a', 'b'],
+      ['c', 'd']
+    ]);
+    expect([for (final m in rows[1]) m.x], [50, 150]);
+    // A component wider than a whole row still wraps member by member.
+    final wide = riserPlantRows(['a', 'b', 'c', 'd'], (id) => 100,
+        lo: 0, hi: 250, componentOf: (_) => 'one');
+    expect([for (final r in wide) [for (final m in r) m.id]], [
+      ['a', 'b'],
+      ['c', 'd']
+    ]);
   });
 
   test('the plant row packs left to right and wraps at the band edge', () {

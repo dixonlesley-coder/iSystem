@@ -628,6 +628,8 @@ Map<String, double> coincidentSpreadDx({
   required Map<String, double> x,
   required Map<String, int> floorOf,
   required double step,
+  Map<String, Set<String>> runNeighbours = const {},
+  Set<String> riserEndIds = const {},
 }) {
   final groups = <String, List<String>>{};
   for (final e in x.entries) {
@@ -636,14 +638,107 @@ Map<String, double> coincidentSpreadDx({
     (groups['$f:${e.value.round()}'] ??= <String>[]).add(e.key);
   }
   final out = <String, double>{};
-  for (final g in groups.values) {
-    if (g.length < 2) continue;
-    g.sort();
+  for (final g0 in groups.values) {
+    if (g0.length < 2) continue;
+    g0.sort();
+    // Round L fix (2026-11-28) — members joined by a run ([runNeighbours])
+    // stay ADJACENT, in pipe order: a meter, tank, pump and riser base drawn
+    // on one plan line (a square plant layout) used to spread by id, so the
+    // meter feed was drawn through the pump and the riser. Each run-connected
+    // component is walked from its least-id END (a member with at most one
+    // in-group neighbour; else its least id), neighbours by id; components
+    // follow by least id. No run inside the group ⇒ the plain id order.
+    final inGroup = g0.toSet();
+    List<String> nb(String id) => [
+          for (final m in runNeighbours[id] ?? const <String>{})
+            if (m != id && inGroup.contains(m)) m
+        ]..sort();
+    final g = <String>[];
+    final seen = <String>{};
+    for (final seed in g0) {
+      if (seen.contains(seed)) continue;
+      // The seed's component.
+      final comp = <String>{};
+      final q = [seed];
+      while (q.isNotEmpty) {
+        final id = q.removeLast();
+        if (comp.add(id)) q.addAll(nb(id));
+      }
+      final ends = [
+        for (final id in g0)
+          if (comp.contains(id) && nb(id).length <= 1) id
+      ];
+      final stack = [ends.isNotEmpty ? ends.first : seed];
+      while (stack.isNotEmpty) {
+        final id = stack.removeLast();
+        if (!seen.add(id)) continue;
+        g.add(id);
+        stack.addAll(nb(id).where((m) => !seen.contains(m)).toList().reversed);
+      }
+    }
     final baseX = x[g.first]!;
+    // Round L fix — a group holding exactly ONE riser end ([riserEndIds])
+    // spreads AWAY from it: that node keeps the column x, so its riser stays
+    // one straight line (no jog back through the group's other symbols).
+    final ends = [
+      for (var i = 0; i < g.length; i++)
+        if (riserEndIds.contains(g[i])) i
+    ];
+    // With the riser end at one END of the order the whole group lies to
+    // one side of it: the side holding fewer of the floor's other nodes
+    // inside the group's span (a neighbouring riser column must not land
+    // between the pump and its tank); a tie keeps the right.
+    if (ends.length == 1 && (ends.single == 0 || ends.single == g.length - 1)) {
+      final f = floorOf[g.first];
+      final span = (g.length - 1) * step + step / 2;
+      int foreign(double lo, double hi) => [
+            for (final e in x.entries)
+              if (!inGroup.contains(e.key) &&
+                  floorOf[e.key] == f &&
+                  e.value > lo &&
+                  e.value < hi)
+                e.key
+          ].length;
+      final right = foreign(baseX, baseX + span);
+      final left = foreign(baseX - span, baseX);
+      final goLeft = left < right;
+      if (goLeft != (ends.single == g.length - 1)) {
+        final r = g.reversed.toList();
+        g
+          ..clear()
+          ..addAll(r);
+        ends[0] = g.length - 1 - ends.single;
+      }
+    }
+    final origin = ends.length == 1 ? ends.single.toDouble() : (g.length - 1) / 2;
     for (var i = 0; i < g.length; i++) {
-      final target = baseX + (i - (g.length - 1) / 2) * step;
+      final target = baseX + (i - origin) * step;
       out[g[i]] = target - x[g[i]]!;
     }
+  }
+  return out;
+}
+
+/// Round L fix (2026-11-28) — the ends of the riser edges ([focus] one
+/// service): the node of a coincident group [coincidentSpreadDx] keeps on
+/// the column. Pure.
+Set<String> riserEndNodeIds(Network net, {ServiceType? focus}) => {
+      for (final e in net.edges)
+        if (e.kind == EdgeKind.riser && (focus == null || e.service == focus))
+          ...[e.fromId, e.toId],
+    };
+
+/// Round L fix (2026-11-28) — each node's RUN neighbours (same-floor pipe
+/// runs; [focus] one service), the adjacency [coincidentSpreadDx] keeps
+/// together. Pure.
+Map<String, Set<String>> riserRunNeighbours(Network net,
+    {ServiceType? focus}) {
+  final out = <String, Set<String>>{};
+  for (final e in net.edges) {
+    if (e.kind != EdgeKind.run) continue;
+    if (focus != null && e.service != focus) continue;
+    (out[e.fromId] ??= <String>{}).add(e.toId);
+    (out[e.toId] ??= <String>{}).add(e.fromId);
   }
   return out;
 }

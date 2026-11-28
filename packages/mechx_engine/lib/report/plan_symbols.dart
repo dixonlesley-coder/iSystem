@@ -1582,12 +1582,27 @@ LeaderedLabelPlacement? _placePlanLabel({
     ];
     // The collision footprint keeps a small gap around the text.
     final g = _kLabelGapFactor * ts;
+    // Round L fix (2026-11-28) — a POINT feature's tag (a fixture code, an
+    // equipment / riser tag) keeps a full text height from a placed tag
+    // along its baseline: at the ordinary label gap (less than a word
+    // space) 'WC' read as the first word of the run tag beside it.
+    // Only against placed TAGS: against glyph / mark boxes (its own symbol
+    // among them) the ordinary gap stands.
+    final gs = anchorPoint == null ? g : _kPointTagSideGapFactor * ts;
     final padded = [
       world(cx, cy, -maxW / 2 - g, v0 - g / 2),
       world(cx, cy, maxW / 2 + g, v0 - g / 2),
       world(cx, cy, maxW / 2 + g, v1 + g / 2),
       world(cx, cy, -maxW / 2 - g, v1 + g / 2),
     ];
+    final paddedTags = anchorPoint == null
+        ? null
+        : [
+            world(cx, cy, -maxW / 2 - gs, v0 - g / 2),
+            world(cx, cy, maxW / 2 + gs, v0 - g / 2),
+            world(cx, cy, maxW / 2 + gs, v1 + g / 2),
+            world(cx, cy, -maxW / 2 - gs, v1 + g / 2),
+          ];
     // Consultant-draft round F — a point feature's tag (equipment, fixture)
     // keeps a wider gap above and below from a ROTATED placed tag only, so
     // its baseline never sits on the end of a rotated run tag (P-02 on the
@@ -1596,13 +1611,13 @@ LeaderedLabelPlacement? _placePlanLabel({
     final paddedRot = anchorPoint == null
         ? null
         : [
-            world(cx, cy, -maxW / 2 - g, v0 - gr),
-            world(cx, cy, maxW / 2 + g, v0 - gr),
-            world(cx, cy, maxW / 2 + g, v1 + gr),
-            world(cx, cy, -maxW / 2 - g, v1 + gr),
+            world(cx, cy, -maxW / 2 - gs, v0 - gr),
+            world(cx, cy, maxW / 2 + gs, v0 - gr),
+            world(cx, cy, maxW / 2 + gs, v1 + gr),
+            world(cx, cy, -maxW / 2 - gs, v1 + gr),
           ];
     return _Block(quad, padded, lines, cx, cy, v0, v1, maxW / 2,
-        paddedRot: paddedRot);
+        paddedRot: paddedRot, paddedTags: paddedTags);
   }
 
   // Does an oriented block come within the run clearance of another run's
@@ -1629,7 +1644,7 @@ LeaderedLabelPlacement? _placePlanLabel({
   }
 
   bool hitsPlaced(List<(double, double)> quad,
-      [List<(double, double)>? rotQuad]) {
+      [List<(double, double)>? rotQuad, List<(double, double)>? tagQuad]) {
     final bounds = _quadBounds(quad);
     for (final o in layout.boxes) {
       if (_boxesOverlap(o, bounds) && _quadsOverlap(_boxQuad(o), quad)) {
@@ -1637,7 +1652,9 @@ LeaderedLabelPlacement? _placePlanLabel({
       }
     }
     for (final l in layout._labels) {
-      final q = rotQuad != null && !_quadHorizontal(l) ? rotQuad : quad;
+      final q = rotQuad != null && !_quadHorizontal(l)
+          ? rotQuad
+          : (tagQuad ?? quad);
       if (_quadsOverlap(l, q)) return true;
     }
     return false;
@@ -1767,20 +1784,29 @@ LeaderedLabelPlacement? _placePlanLabel({
   // line is the fallback before any escape (R6).
   final attach = kPlanAnchorAttachFactor * ts;
   _Block? gridFallback;
-  for (final beyond in const [false, true]) {
-    for (final form in forms) {
-      for (final (cx, cy, side, d) in slots(form, du, beyond: beyond)) {
-        final b = block(form, cx, cy, side, d);
-        if (hitsPlaced(b.padded, b.paddedRot)) continue;
-        if (runHits(b) > 0) continue;
-        if (anchorPoint != null && anchorGap(b) > attach + eps) continue;
-        if (gridHits(b) == 0) return commit(b);
-        gridFallback ??= b;
+  // Round L fix (2026-11-28) — a POINT tag first looks for a beside slot a
+  // full text height clear of every placed tag along its baseline
+  // ([_kPointTagSideGapFactor]); only when no such slot exists does it take
+  // one at the ordinary label gap (as before the fix), so the wider gap
+  // never turns a tag that had a place into a leader or a key.
+  for (final wide in anchorPoint == null ? const [false] : const [true, false]) {
+    for (final beyond in const [false, true]) {
+      for (final form in forms) {
+        for (final (cx, cy, side, d) in slots(form, du, beyond: beyond)) {
+          final b = block(form, cx, cy, side, d);
+          if (hitsPlaced(b.padded, b.paddedRot, wide ? b.paddedTags : null)) {
+            continue;
+          }
+          if (runHits(b) > 0) continue;
+          if (anchorPoint != null && anchorGap(b) > attach + eps) continue;
+          if (gridHits(b) == 0) return commit(b);
+          gridFallback ??= b;
+        }
       }
+      // A beside slot that only crosses a grid line still beats moving past
+      // the run end (and any escape).
+      if (gridFallback != null) return commit(gridFallback);
     }
-    // A beside slot that only crosses a grid line still beats moving past
-    // the run end (and any escape).
-    if (gridFallback != null) return commit(gridFallback);
   }
 
   // 3. Escape row by row, still parallel + opposite a station, leader capped.
@@ -1952,17 +1978,23 @@ class _Block {
   final List<(double, double)> quad;
   final List<(double, double)> padded;
   final List<(double, double)>? paddedRot;
+  final List<(double, double)>? paddedTags;
   final List<PlacedLabelLine> lines;
   final double cx, cy, v0, v1, halfW;
   const _Block(this.quad, this.padded, this.lines, this.cx, this.cy, this.v0,
       this.v1, this.halfW,
-      {this.paddedRot});
+      {this.paddedRot, this.paddedTags});
 }
 
 /// Consultant-draft round F — the gap (text heights) a point feature's tag
 /// keeps above and below from a ROTATED (non-horizontal) placed tag (the ordinary label gap
 /// is 0.1 there).
 const double _kPointTagRotatedGapFactor = 0.3;
+
+/// Round L fix (2026-11-28) — the gap (text heights) a point feature's tag
+/// keeps from a placed tag ALONG its baseline (the ordinary label gap,
+/// [_kLabelGapFactor], is less than a word space).
+const double _kPointTagSideGapFactor = 1.0;
 
 /// Does quad [q] read HORIZONTALLY (its first edge, the text baseline
 /// direction of a placed label, is horizontal)? A vertical or sloped tag
@@ -2063,8 +2095,18 @@ LeaderedLabelPlacement _placeKeyTag({
             }
           }
           final seg = [(anchor.x, anchor.y), (ex, ey)];
+          // Round L fix (2026-11-28) — a placed tag's quad ends exactly at
+          // its last glyph: the leader keeps a hairline
+          // ([kPlanKeyLeaderTagClearFactor] text heights) from it, so it
+          // never passes 0.3 pt off the end of a rotated run tag (printed
+          // through its last letter). Deliberately small: the 0.2 text
+          // heights a leader keeps from a text BOX, applied to tags, left
+          // other sheets with unresolved keys.
           for (final l in layout._labels) {
-            if (_quadsOverlap(l, seg)) cost += 1;
+            if (_quadsOverlap(
+                _inflatedQuad(l, kPlanKeyLeaderTagClearFactor * ts), seg)) {
+              cost += 1;
+            }
           }
           // Fix round 4 (R1, 2026-11-13) — the leader must also miss every
           // TEXT registered as a box (a detail bubble + its caption, an UP/DN
@@ -2120,6 +2162,30 @@ LeaderedLabelPlacement _placeKeyTag({
     lines: [line],
     keyCircle: (x: b.x, y: b.y, r: r),
   );
+}
+
+/// Round L fix — the clear distance (text heights) a key leader keeps
+/// from a placed tag's quad.
+const double kPlanKeyLeaderTagClearFactor = 0.1;
+
+/// The rectangle quad [q] (corners in order) grown by [m] on every side.
+List<(double, double)> _inflatedQuad(List<(double, double)> q, double m) {
+  if (q.length != 4) return q;
+  final (x0, y0) = q[0];
+  final (x1, y1) = q[1];
+  final (x2, y2) = q[2];
+  final (x3, y3) = q[3];
+  final ul = math.sqrt((x1 - x0) * (x1 - x0) + (y1 - y0) * (y1 - y0));
+  final vl = math.sqrt((x3 - x0) * (x3 - x0) + (y3 - y0) * (y3 - y0));
+  if (ul <= 0 || vl <= 0) return q;
+  final ux = (x1 - x0) / ul * m, uy = (y1 - y0) / ul * m;
+  final vx = (x3 - x0) / vl * m, vy = (y3 - y0) / vl * m;
+  return [
+    (x0 - ux - vx, y0 - uy - vy),
+    (x1 + ux - vx, y1 + uy - vy),
+    (x2 + ux + vx, y2 + uy + vy),
+    (x3 - ux + vx, y3 - uy + vy),
+  ];
 }
 
 /// Distance from (px, py) to the segment [s]. Pure.

@@ -593,6 +593,33 @@ List<PlanDetailCallout> planSheetDetails({
       dateString: dateString,
       chrome: chrome,
       paper: paper);
+  final floorRunsPx = <({double x1, double y1, double x2, double y2})>[
+    for (final e in net.edges)
+      if (e.kind == EdgeKind.run)
+        if ((net.nodeById(e.fromId), net.nodeById(e.toId))
+            case (final NetNode a, final NetNode c)
+            when a.sheetId == sheetId &&
+                c.sheetId == sheetId &&
+                a.floorIndex == floorIndex &&
+                c.floorIndex == floorIndex)
+          (x1: a.x, y1: a.y, x2: c.x, y2: c.y),
+  ];
+  // Round L fix — a riser marker is a drawn symbol too (never cut).
+  final riserEndIds = <String>{
+    for (final e in net.edges)
+      if (e.kind != EdgeKind.run) ...[e.fromId, e.toId],
+  };
+  // Round L fix — identical units on one floor get identical windows.
+  final floorNodeKeys = <({double x, double y, String key})>[
+    for (final nd in net.nodes)
+      if (nd.sheetId == sheetId && nd.floorIndex == floorIndex)
+        (
+          x: nd.x,
+          y: nd.y,
+          key: '${nd.role.name}|${nd.fixture?.name}|${nd.customFixtureId}|'
+              '${nd.component?.name}'
+        ),
+  ];
   ({List<PlanDetailCallout> d, int mainOverlap}) run(List<double> factors) {
     var details = <PlanDetailCallout>[];
     for (var pass = 0; pass < 6; pass++) {
@@ -634,7 +661,7 @@ List<PlanDetailCallout> planSheetDetails({
       List<LabelBox>? rects;
       var bestN = 0;
       for (final f in factors) {
-        final r = planDetailClusterRects(
+        final r = planDetailCongruentRects(planDetailClusterRects(
           seeds: seeds,
           elements: ann.elementAnchorsPx,
           linkPx: kPlanDetailLinkMm * pxPerMm * f,
@@ -646,12 +673,17 @@ List<PlanDetailCallout> planSheetDetails({
             for (final nd in net.nodes)
               if (nd.sheetId == sheetId &&
                   nd.floorIndex == floorIndex &&
-                  (nd.component == NodeComponent.pump ||
-                      nd.component == NodeComponent.boosterSet))
+                  (nd.component != null ||
+                      nd.fixture != null ||
+                      nd.customFixtureId != null ||
+                      riserEndIds.contains(nd.id)))
                 (x: nd.x, y: nd.y),
           ],
           nodeRadiusPx: kPlanGlyphClearMm * pxPerMm,
-        );
+          // Round L fix — no boundary rides on a parallel run.
+          runsPx: floorRunsPx,
+          runClearPx: kPlanDetailRunClearMm * pxPerMm,
+        ), nodes: floorNodeKeys);
         final n = planDetailPack(sizesM: [
           for (final b in r)
             (
@@ -724,33 +756,6 @@ List<PlanDetailCallout> planSheetDetails({
   // Each candidate link schedule is laid out to the end; the one whose plan
   // AND detail sheet place the most labels clear wins (then the larger
   // detail scale, then the earlier schedule) — deterministic.
-  ({List<PlanDetailCallout> d, int cost, int n, int main})? best;
-  for (final factors in const [
-    [1.0, 0.5, 0.25],
-    [1.0],
-    [0.5],
-    [0.25],
-  ]) {
-    final r = run(factors);
-    if (r.d.isEmpty) return r.d;
-    final main = r.mainOverlap < 0 ? 1 << 20 : r.mainOverlap;
-    final e = detailEval(r.d);
-    final cost = main + e.overlap;
-    if (best == null || cost < best.cost || (cost == best.cost && e.n < best.n)) {
-      best = (d: r.d, cost: cost, n: e.n, main: main);
-    }
-    if (cost == 0) break;
-  }
-  final b = best!;
-  if (detailSheetRefOf == null) return b.d;
-
-  // Drawing backlog I-3 — the plan's details, each at the scale it was laid
-  // out and checked at: (a) a cluster whose detail would not plot at least
-  // twice as large as the plan is KEYED on the plan instead (no detail
-  // sheet) when the plan then overprints no more; (b) the rest are packed
-  // as many to a sheet as fit at their own scales (largest first), a sheet
-  // whose packed details would overprint splitting back into one per
-  // detail; letters, drawing numbers and match lines follow.
   final base = _planPdfBuild(
     inlineServiceCodes: inlineServiceCodes,
     net: net,
@@ -773,6 +778,51 @@ List<PlanDetailCallout> planSheetDetails({
     gravitySlope: gravitySlope,
     layoutOnly: true,
   );
+  // Round L fix (2026-11-28) — a SPARSE window (at most
+  // [kPlanDetailSparseElementMax] annotated elements: one symbol and its
+  // stubs) is not worth an enlargement; a schedule that boxes any ranks
+  // behind one that boxes none at the same overlap cost.
+  int sparseCount(List<PlanDetailCallout> ds) => [
+        for (final d in ds)
+          if ([
+                for (final a in base.ann.elementAnchorsPx)
+                  if (d.containsPx(a.x, a.y)) a
+              ].length <=
+              kPlanDetailSparseElementMax)
+            d
+      ].length;
+  ({List<PlanDetailCallout> d, int cost, int sparse, int n, int main})? best;
+  for (final factors in const [
+    [1.0, 0.5, 0.25],
+    [1.0],
+    [0.5],
+    [0.25],
+  ]) {
+    final r = run(factors);
+    if (r.d.isEmpty) return r.d;
+    final main = r.mainOverlap < 0 ? 1 << 20 : r.mainOverlap;
+    final e = detailEval(r.d);
+    final cost = main + e.overlap;
+    final sparse = sparseCount(r.d);
+    if (best == null ||
+        cost < best.cost ||
+        (cost == best.cost &&
+            (sparse < best.sparse ||
+                (sparse == best.sparse && e.n < best.n)))) {
+      best = (d: r.d, cost: cost, sparse: sparse, n: e.n, main: main);
+    }
+    if (cost == 0 && sparse == 0) break;
+  }
+  final b = best!;
+  if (detailSheetRefOf == null) return b.d;
+
+  // Drawing backlog I-3 — the plan's details, each at the scale it was laid
+  // out and checked at: (a) a cluster whose detail would not plot at least
+  // twice as large as the plan is KEYED on the plan instead (no detail
+  // sheet) when the plan then overprints no more; (b) the rest are packed
+  // as many to a sheet as fit at their own scales (largest first), a sheet
+  // whose packed details would overprint splitting back into one per
+  // detail; letters, drawing numbers and match lines follow.
   final planN = base.scaleDenominator;
   int mainOverlap(List<PlanDetailCallout> ds) => _planPdfBuild(
     inlineServiceCodes: inlineServiceCodes,

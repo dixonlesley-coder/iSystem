@@ -25,6 +25,18 @@ import 'drawing_strings.dart';
 /// (the pick takes the first that fits).
 const List<int> kDetailScaleLadder = [10, 20, 25, 50];
 
+/// Round L fix (2026-11-28) — a detail window holding at most this many
+/// annotated elements (a single symbol with its two stubs) is SPARSE: an
+/// enlargement of it shows nothing the plan does not, so a cluster-link
+/// schedule that produces one ranks behind every schedule that does not
+/// ([planSheetDetails]).
+const int kPlanDetailSparseElementMax = 3;
+
+/// Round L fix (2026-11-28) — the clear distance (paper mm) a detail
+/// boundary keeps from a run drawn PARALLEL to it: closer, the dashed edge
+/// and the pipe print as one line.
+const double kPlanDetailRunClearMm = 1.5;
+
 /// One detail callout on a plan: its [letter] (`A`, `B`…), the boxed area in
 /// SHEET PIXELS (y-down) and the drawing number of the detail sheet that
 /// draws it ([sheetRef], e.g. `M-504`).
@@ -296,6 +308,8 @@ List<LabelBox> planDetailClusterRects({
   List<LabelBox> existing = const [],
   List<({double x, double y})> nodesPx = const [],
   double nodeRadiusPx = 0,
+  List<({double x1, double y1, double x2, double y2})> runsPx = const [],
+  double runClearPx = 0,
 }) {
   final n = seeds.length;
   final parent = List<int>.generate(n, (i) => i);
@@ -384,9 +398,51 @@ List<LabelBox> planDetailClusterRects({
     return grew;
   }
 
+  // Round L fix (2026-11-28) — and push a boundary edge OUTWARD off any
+  // axis-parallel run ([runsPx]) lying within [runClearPx] of it along a
+  // shared span (the run ends up inside the window, [runClearPx] clear), so
+  // a dashed edge never rides on a pipe.
+  bool growOffRuns() {
+    if (runClearPx <= 0) return false;
+    var grew = false;
+    final tol = 1e-9 * (1 + runClearPx);
+    for (var i = 0; i < rects.length; i++) {
+      var b = rects[i];
+      for (final r in runsPx) {
+        if ((r.x1 - r.x2).abs() <= tol) {
+          // A vertical run against the left / right edge.
+          final lo = math.min(r.y1, r.y2), hi = math.max(r.y1, r.y2);
+          if (math.min(hi, b.maxY) - math.max(lo, b.minY) <= tol) continue;
+          if ((r.x1 - b.minX).abs() < runClearPx - tol) {
+            b = (minX: r.x1 - runClearPx, minY: b.minY, maxX: b.maxX, maxY: b.maxY);
+            grew = true;
+          }
+          if ((r.x1 - b.maxX).abs() < runClearPx - tol) {
+            b = (minX: b.minX, minY: b.minY, maxX: r.x1 + runClearPx, maxY: b.maxY);
+            grew = true;
+          }
+        } else if ((r.y1 - r.y2).abs() <= tol) {
+          final lo = math.min(r.x1, r.x2), hi = math.max(r.x1, r.x2);
+          if (math.min(hi, b.maxX) - math.max(lo, b.minX) <= tol) continue;
+          if ((r.y1 - b.minY).abs() < runClearPx - tol) {
+            b = (minX: b.minX, minY: r.y1 - runClearPx, maxX: b.maxX, maxY: b.maxY);
+            grew = true;
+          }
+          if ((r.y1 - b.maxY).abs() < runClearPx - tol) {
+            b = (minX: b.minX, minY: b.minY, maxX: b.maxX, maxY: r.y1 + runClearPx);
+            grew = true;
+          }
+        }
+      }
+      rects[i] = b;
+    }
+    return grew;
+  }
+
   var merged = true;
   while (merged) {
     merged = growToNodes() && nodeRadiusPx > 0;
+    if (growOffRuns()) merged = true;
     outer:
     for (var i = 0; i < rects.length; i++) {
       for (var j = i + 1; j < rects.length; j++) {
@@ -410,6 +466,126 @@ List<LabelBox> planDetailClusterRects({
     return d != 0 ? d : p.minX.compareTo(q.minX);
   });
   return rects;
+}
+
+/// Round L fix (2026-11-28) — CONGRUENT windows: where the drawn nodes in
+/// and around two detail boxes are a pure translation of each other (three
+/// identical shop units on one floor), both boxes take the union of their
+/// shapes under that translation, so identical units are boxed — and so
+/// tagged on their detail — identically. [nodes] are the floor's drawn
+/// nodes with a descriptor [key] (role / fixture / component); two boxes
+/// match under an offset when every node inside either box (carried to the
+/// other by the offset) has a same-key node at the carried position, within
+/// [tolPx], and each box holds at least two nodes. Boxes that then overlap
+/// merge. Returned sorted top-to-bottom, left-to-right. Pure, deterministic.
+List<LabelBox> planDetailCongruentRects(
+  List<LabelBox> rects, {
+  required List<({double x, double y, String key})> nodes,
+  double tolPx = 1e-6,
+}) {
+  if (rects.length < 2 || nodes.isEmpty) return rects;
+  final out = [...rects];
+  bool has(double x, double y, String key) {
+    for (final n in nodes) {
+      if (n.key == key && (n.x - x).abs() <= tolPx && (n.y - y).abs() <= tolPx) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  List<({double x, double y, String key})> inside(LabelBox b) => [
+        for (final n in nodes)
+          if (n.x >= b.minX && n.x <= b.maxX && n.y >= b.minY && n.y <= b.maxY)
+            n
+      ];
+  LabelBox shift(LabelBox b, double dx, double dy) => (
+        minX: b.minX + dx,
+        minY: b.minY + dy,
+        maxX: b.maxX + dx,
+        maxY: b.maxY + dy
+      );
+  LabelBox union(LabelBox p, LabelBox q) => (
+        minX: math.min(p.minX, q.minX),
+        minY: math.min(p.minY, q.minY),
+        maxX: math.max(p.maxX, q.maxX),
+        maxY: math.max(p.maxY, q.maxY)
+      );
+  bool same(LabelBox p, LabelBox q) =>
+      (p.minX - q.minX).abs() <= tolPx &&
+      (p.minY - q.minY).abs() <= tolPx &&
+      (p.maxX - q.maxX).abs() <= tolPx &&
+      (p.maxY - q.maxY).abs() <= tolPx;
+  // The offset carrying box i's surroundings onto box j's, if any: tried
+  // from each same-key node pair, smallest offset first (deterministic).
+  ({double dx, double dy})? offsetOf(int i, int j) {
+    final a = inside(out[i]), b = inside(out[j]);
+    if (a.length < 2 || b.length < 2) return null;
+    final cands = <({double dx, double dy})>[
+      for (final p in a)
+        for (final q in b)
+          if (p.key == q.key) (dx: q.x - p.x, dy: q.y - p.y),
+    ]..sort((p, q) {
+        final d = (p.dx * p.dx + p.dy * p.dy)
+            .compareTo(q.dx * q.dx + q.dy * q.dy);
+        if (d != 0) return d;
+        final e = p.dx.compareTo(q.dx);
+        return e != 0 ? e : p.dy.compareTo(q.dy);
+      });
+    for (final t in cands) {
+      if (t.dx.abs() <= tolPx && t.dy.abs() <= tolPx) continue;
+      // Both boxes' union shape, at i and carried to j.
+      final ui = union(out[i], shift(out[j], -t.dx, -t.dy));
+      final uj = shift(ui, t.dx, t.dy);
+      final ni = inside(ui), nj = inside(uj);
+      if (ni.length != nj.length) continue;
+      if (ni.every((n) => has(n.x + t.dx, n.y + t.dy, n.key)) &&
+          nj.every((n) => has(n.x - t.dx, n.y - t.dy, n.key))) {
+        return t;
+      }
+    }
+    return null;
+  }
+
+  var changed = true;
+  var guard = 0;
+  while (changed && guard++ < 64) {
+    changed = false;
+    for (var i = 0; i < out.length; i++) {
+      for (var j = i + 1; j < out.length; j++) {
+        final t = offsetOf(i, j);
+        if (t == null) continue;
+        final ui = union(out[i], shift(out[j], -t.dx, -t.dy));
+        final uj = shift(ui, t.dx, t.dy);
+        if (!same(ui, out[i]) || !same(uj, out[j])) {
+          out[i] = ui;
+          out[j] = uj;
+          changed = true;
+        }
+      }
+    }
+  }
+  // Boxes that now overlap merge (as in [planDetailClusterRects]).
+  var merged = true;
+  while (merged) {
+    merged = false;
+    outer:
+    for (var i = 0; i < out.length; i++) {
+      for (var j = i + 1; j < out.length; j++) {
+        if (_overlap(out[i], out[j])) {
+          out[i] = union(out[i], out[j]);
+          out.removeAt(j);
+          merged = true;
+          break outer;
+        }
+      }
+    }
+  }
+  out.sort((p, q) {
+    final d = p.minY.compareTo(q.minY);
+    return d != 0 ? d : p.minX.compareTo(q.minX);
+  });
+  return out;
 }
 
 /// The detail sheet's packing: every detail of [sizesM] (real metres) plotted

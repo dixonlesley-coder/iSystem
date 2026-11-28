@@ -557,6 +557,7 @@ enum StringKey {
   straightenBarElbows, // {n} {k}
   straightenBarElbowOne, // {k}
   straightenBarLeft, // {k}
+  straightenBarHotBranches, // {k}
   straightenAllow45,
   straightenApply,
   straightenCancel,
@@ -2044,6 +2045,8 @@ const Map<StringKey, String> _en = {
   StringKey.straightenBarElbows: '+{n} elbows ({k} at 45 degrees)',
   StringKey.straightenBarElbowOne: '+1 elbow ({k} at 45 degrees)',
   StringKey.straightenBarLeft: '{k} left as drawn',
+  StringKey.straightenBarHotBranches:
+      '{k} hot-water branch(es): recirculated length grows',
   StringKey.straightenAllow45: 'Allow 45',
   StringKey.straightenApply: 'Apply',
   StringKey.straightenCancel: 'Cancel',
@@ -3831,6 +3834,8 @@ const Map<StringKey, String> _id = {
   StringKey.straightenBarElbows: '+{n} siku ({k} pada 45 derajat)',
   StringKey.straightenBarElbowOne: '+1 siku ({k} pada 45 derajat)',
   StringKey.straightenBarLeft: '{k} dibiarkan apa adanya',
+  StringKey.straightenBarHotBranches:
+      '{k} cabang air panas: panjang sirkulasi bertambah',
   StringKey.straightenAllow45: 'Izinkan 45',
   StringKey.straightenApply: 'Terapkan',
   StringKey.straightenCancel: 'Batal',

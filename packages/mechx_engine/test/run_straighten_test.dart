@@ -417,4 +417,52 @@ void main() {
       expect(plan.skipped, isEmpty);
     });
   });
+  group('round L fix: two floors on ONE sheet', () {
+    // A (0,0) -> B (100,40) on floor 0, off-square. Alone its route is
+    // horizontal first, bend at (100, 0) (the 'alone' case above).
+    // Floor 1 shares the sheet and has a node N exactly at (100, 0) and a
+    // same-service run through (50, -20)-(50, 60), which crosses both
+    // one-bend routes of A-B. Neither is on floor 0's plan.
+    Network net() => Network(nodes: [
+          _n('A', 0, 0),
+          _n('B', 100, 40),
+          _n('N', 100, 0, floor: 1),
+          _n('P', 50, -20, floor: 1),
+          _n('Q', 50, 60, floor: 1),
+        ], edges: [
+          _e('ab', 'A', 'B'),
+          _e('pq', 'P', 'Q'),
+        ]);
+
+    test('the other floor neither blocks a route nor counts as a crossing',
+        () {
+      final plan = planStraightenRuns(net(), edgeIds: {'ab'});
+      expect(plan.skipped, isEmpty);
+      final r = plan.runs.single;
+      expect(r.kind, StraightenRoute.horizontalFirst);
+      expect((r.bendX, r.bendY), (100.0, 0.0));
+    });
+
+    test('the same obstacles on the run\'s OWN floor do block it', () {
+      final same = Network(nodes: [
+        for (final n in net().nodes)
+          NetNode(id: n.id, sheetId: n.sheetId, x: n.x, y: n.y, floorIndex: 0),
+      ], edges: net().edges);
+      final plan = planStraightenRuns(same, edgeIds: {'ab'});
+      expect(plan.runs, isEmpty);
+      expect(plan.skipped['ab'], StraightenSkip.noClearRoute);
+    });
+
+    test('Flip elbow reads only its own floor too', () {
+      expect(
+          straightenRouteIsClear(net(),
+              fromId: 'A',
+              toId: 'B',
+              service: ServiceType.coldWater,
+              bendX: 100,
+              bendY: 0,
+              ignoreEdgeIds: {'ab'}),
+          isTrue);
+    });
+  });
 }

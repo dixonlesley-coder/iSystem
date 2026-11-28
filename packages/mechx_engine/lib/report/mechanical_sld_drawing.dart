@@ -20,7 +20,7 @@ import '../geometry/building.dart' show BuildingLevels;
 import '../network/network.dart';
 import '../network/run_chain.dart' show contractBendChains;
 import '../sizing/fire_zones.dart' show kFireBreakTankLabel;
-import '../sizing/network_sizing.dart' show EdgeSizing;
+import '../sizing/network_sizing.dart' show EdgeSizing, sameBentPipeLegs;
 import '../standards/pipe_products.dart' show PipeProduct;
 import '../standards/sni.dart' show PlumbingFixture;
 import '../units.dart' show Length;
@@ -369,15 +369,10 @@ SldSheet buildMechanicalRiserSld({
   // length and the head leg's sizing with its flow direction re-ended on
   // the chain. A bend-free network is untouched (byte-identical).
   // Legs that differ in sized bore are different pipes on paper.
-  final contracted = contractBendChains(network, samePipe: (l, h) {
-    final a = sizing[l.id], b = sizing[h.id];
-    return l.pipeProduct == h.pipeProduct &&
-        l.ductProduct == h.ductProduct &&
-        l.sizeOverride == h.sizeOverride &&
-        a?.diameter.inMillimeters == b?.diameter.inMillimeters &&
-        a?.width?.inMillimeters == b?.width?.inMillimeters &&
-        a?.height?.inMillimeters == b?.height?.inMillimeters;
-  });
+  // Round L fix — the ONE same-pipe test the plan uses too
+  // ([sameBentPipeLegs]).
+  final contracted = contractBendChains(network,
+      samePipe: (l, h) => sameBentPipeLegs(l, h, sizing[l.id], sizing[h.id]));
   if (contracted.legsByEdge.isNotEmpty) {
     network = contracted.network;
     final legIds = {
@@ -583,8 +578,24 @@ List<String> riserPlantOrder(
   }
   final out = <String>[];
   final seen = <String>{};
-  for (final start in group.toList()..sort(cmp)) {
-    if (seen.contains(start)) continue;
+  final sorted = group.toList()..sort(cmp);
+  for (final first in sorted) {
+    if (seen.contains(first)) continue;
+    // Round L fix (2026-11-28) — the walk starts at an END of the trunk
+    // component (its leftmost member with at most one trunk neighbour), so
+    // a chain meter - tank - pump is laid out in pipe order: starting in
+    // the middle (the tank, when all three share a plan x) drew the meter
+    // feed back through the pump. A component with no end (a loop) or whose
+    // leftmost member is an end starts where it always did.
+    final comp = <String>{};
+    final q = [first];
+    while (q.isNotEmpty) {
+      final id = q.removeLast();
+      if (comp.add(id)) q.addAll(nbrs[id] ?? const <String>{});
+    }
+    final start = sorted.firstWhere(
+        (id) => comp.contains(id) && (nbrs[id]?.length ?? 0) <= 1,
+        orElse: () => first);
     // Depth-first walk, neighbours in layout order.
     final stack = [start];
     while (stack.isNotEmpty) {
@@ -606,14 +617,36 @@ List<String> riserPlantOrder(
 /// gap), wrapping to a further row below when the next would pass [hi]. Each
 /// member's x is its SYMBOL centre, in the middle of its slot (its tag is
 /// centred under it, a trunk tag over the pipe beside it). Pure.
+///
+/// Round L fix (2026-11-28) — [componentOf] (a member's trunk component):
+/// a component that fits a whole row is never broken across two rows (its
+/// trunk would run between the rows through other symbols); it wraps to
+/// the next row as one when it would pass [hi].
 List<List<({String id, double x})>> riserPlantRows(
     List<String> order, double Function(String id) widthOf,
-    {required double lo, required double hi}) {
+    {required double lo,
+    required double hi,
+    Object? Function(String id)? componentOf}) {
   final rows = <List<({String id, double x})>>[[]];
   var x = lo;
-  for (final id in order) {
+  for (var i = 0; i < order.length; i++) {
+    final id = order[i];
     final w = widthOf(id);
-    if (rows.last.isNotEmpty && x + w > hi) {
+    var wrap = rows.last.isNotEmpty && x + w > hi;
+    if (!wrap &&
+        componentOf != null &&
+        rows.last.isNotEmpty &&
+        (i == 0 || componentOf(order[i - 1]) != componentOf(id))) {
+      // The start of a component: its whole width.
+      var cw = 0.0;
+      for (var j = i;
+          j < order.length && componentOf(order[j]) == componentOf(id);
+          j++) {
+        cw += widthOf(order[j]);
+      }
+      wrap = x + cw > hi && lo + cw <= hi;
+    }
+    if (wrap) {
       rows.add([]);
       x = lo;
     }
@@ -621,6 +654,32 @@ List<List<({String id, double x})>> riserPlantRows(
     x += w;
   }
   return rows.where((r) => r.isNotEmpty).toList();
+}
+
+/// Round L fix — the trunk component of each plant-group member (the least
+/// member id of its run-connected component inside [group]). Pure.
+Map<String, String> riserPlantComponents(Network network, Set<String> group,
+    {ServiceType? focus}) {
+  final nbrs = <String, Set<String>>{};
+  for (final e in network.edges) {
+    if (e.kind != EdgeKind.run) continue;
+    if (focus != null && e.service != focus) continue;
+    if (!group.contains(e.fromId) || !group.contains(e.toId)) continue;
+    (nbrs[e.fromId] ??= <String>{}).add(e.toId);
+    (nbrs[e.toId] ??= <String>{}).add(e.fromId);
+  }
+  final out = <String, String>{};
+  for (final first in group.toList()..sort()) {
+    if (out.containsKey(first)) continue;
+    final q = [first];
+    while (q.isNotEmpty) {
+      final id = q.removeLast();
+      if (out.containsKey(id)) continue;
+      out[id] = first;
+      q.addAll(nbrs[id] ?? const <String>{});
+    }
+  }
+  return out;
 }
 
 /// Drawing backlog I-2 — the plant row's per-row pitch and its margin above
@@ -1034,6 +1093,9 @@ SldSheet _buildMechanicalRiserSld({
   final plantPage = plantSplit && split != null && columnPart == 2;
   final rowPlant =
       (plantRow && split == null || plantPage) && plantIds.isNotEmpty;
+  final plantComponents = !rowPlant
+      ? const <String, String>{}
+      : riserPlantComponents(network, plantIds, focus: focus);
   final plantRows = !rowPlant
       ? const <List<({String id, double x})>>[]
       : riserPlantRows(
@@ -1061,6 +1123,7 @@ SldSheet _buildMechanicalRiserSld({
           },
           lo: _gutterW + _sidePad,
           hi: _gutterW + _drawW - _sidePad,
+          componentOf: plantComponents.isEmpty ? null : (id) => plantComponents[id],
         );
   // The row pitch grows with the escalation's band step, so a crowded row
   // gets room above / below its pipes for the tags.
@@ -1110,6 +1173,8 @@ SldSheet _buildMechanicalRiserSld({
     x: {for (final n in nodes) n.id: posById[n.id]!.dx},
     floorOf: {for (final n in nodes) n.id: n.floorIndex},
     step: _kSpreadStep,
+    runNeighbours: riserRunNeighbours(network, focus: focus),
+    riserEndIds: riserEndNodeIds(network, focus: focus),
   );
   for (final e in spread.entries) {
     final p = posById[e.key]!;
@@ -1585,8 +1650,26 @@ SldSheet _buildMechanicalRiserSld({
       placer
         ..reserveLine(p.dx, p.dy, p.dx, stubTop)
         ..reserveLine(p.dx - 4, stubTop, p.dx + 4, stubTop);
-      placer
-          .reserve(SldLabel(p.dx + 6, stubTop + 6, 'VTR', size: 8, bold: true));
+      // Round L fix (2026-11-28) — beside the stub on its RIGHT; where that
+      // slot meets other ink (the next unit's stack 0.6 pt off the 'R'), on
+      // its left instead, the same text clearance either way.
+      const vtrSize = 8.0;
+      final vtrY = stubTop + 6;
+      final rightX = p.dx + 6;
+      final leftX = p.dx - 6 - _labelWidth('VTR', vtrSize);
+      // A vertical pipe leg is always drawn on a node column: a slot whose
+      // text span (plus the tag clearance) holds another node's column may
+      // be struck by a leg routed after this mark (a roof-line gravity main).
+      final vtrW = _labelWidth('VTR', vtrSize);
+      const clr = kMechRiserLabelClearance * vtrSize + _kInkHalfThickness;
+      bool free(double x) =>
+          placer.isClear(x, vtrY, 'VTR', vtrSize) &&
+          !posById.entries.any((e) =>
+              e.key != id &&
+              e.value.dx > x - clr &&
+              e.value.dx < x + vtrW + clr);
+      final vtrX = free(rightX) || !free(leftX) ? rightX : leftX;
+      placer.reserve(SldLabel(vtrX, vtrY, 'VTR', size: vtrSize, bold: true));
     }
   }
   if (focus == null ||
@@ -1947,6 +2030,27 @@ SldSheet _buildMechanicalRiserSld({
     }
   }
 
+  // Round L fix (2026-11-28) — FIXTURE NAMES FIRST: a fixture terminal's
+  // short name ('WC', 'Lavatory') has one natural place, beside its
+  // terminal; placed after the pipe tags it found that place taken and was
+  // keyed on a long leader across the branch lanes (a 'WC / -' key-table
+  // row). The pipe tags, which have a ladder of slots and a meaningful key
+  // row, are placed after and divert around the names.
+  final earlyNamed = <String>{};
+  for (final n in nodes) {
+    if (n.component != null || n.role != NodeRole.fixture) continue;
+    final label = nodeLabelText(n);
+    if (label == null || (rowPlant && plantIds.contains(n.id))) continue;
+    final p = posById[n.id]!;
+    earlyNamed.add(n.id);
+    placer.place(p.dx + _nodeBox / 2 + 4, p.dy + 3, label,
+        size: 8,
+        role: _nodeRole(n),
+        anchorX: p.dx,
+        anchorY: p.dy,
+        candidates: _nodeLadder(label));
+  }
+
   // ── Edges: runs + risers with the SIZE-SERVICE-MATERIAL[-FUNCTION] tag ───────
   // B4: every pipe run is MEDIUM weight (vs the thin datum), carries its
   // service code as the CAD layer, and the vent service draws DASHED.
@@ -2067,7 +2171,9 @@ SldSheet _buildMechanicalRiserSld({
     // B1 equipment-detail suffix (capacity / duty) — only when the app
     // supplied a real datum for this node ([nodeLabelText]).
     final label = nodeLabelText(n);
-    if (label != null && !(rowPlant && plantIds.contains(n.id))) {
+    if (label != null &&
+        !earlyNamed.contains(n.id) &&
+        !(rowPlant && plantIds.contains(n.id))) {
       if (plantIds.contains(n.id)) plantTexts.add(label);
       placer.place(p.dx + labelInset + 4, p.dy + 3, label,
           size: 8,
@@ -3428,6 +3534,13 @@ class _LabelPlacer {
     return total;
   }
 
+  /// Round L fix — is a FIXED label's box at ([x], [y]) clear of every
+  /// placed label, reserved ink, leader and hard box (with the placer's
+  /// usual text clearance)?
+  bool isClear(double x, double y, String text, double size) =>
+      _costAt(x, y, text, size, anchorX: x, anchorY: y, withLeader: false) ==
+      0;
+
   /// Round 20 (drafting-visual-4-2) — the SECONDARY cost of the leader a slot
   /// at ([x], [y]) would need: how far it runs ALONG a reserved pipe strip
   /// (beyond the strip's own thickness — the square exit), plus a text height
@@ -3501,6 +3614,38 @@ class _LabelPlacer {
   /// short leader for the outer ring), its text recorded for the key table
   /// (identical texts share one key). A tag that cannot even fit its circle
   /// clear is counted in [unresolvedCount] — the honest overlap stamp.
+  /// Round L fix (2026-11-28) — the placed labels a KEY leader
+  /// (ax, ay)-(ex, ey) strikes ([hard]: through the label box, as always)
+  /// and those it only GRAZES ([graze]: within a hair of the box — a label
+  /// box starts exactly at its first glyph, so a leader passing its left
+  /// edge ran through the 'L' of 'Lavatory'). A graze is a SOFT preference:
+  /// it orders the clear slots (a slot that grazes nothing wins) but never
+  /// leaves a key without a slot.
+  ({int hard, int graze}) _keyLeaderLabelHits(
+      double ax, double ay, double ex, double ey) {
+    const m = 2.0;
+    var hard = 0, graze = 0;
+    for (final p in _labels.near(math.min(ax, ex) - m, math.min(ay, ey) - m,
+        math.max(ax, ex) + m, math.max(ay, ey) + m)) {
+      // A label box starts exactly AT its first glyph and the strike test
+      // insets it by 0.5: one unit more on the left keeps a leader off the
+      // first letter itself (a strike, not a graze).
+      if (_segmentHitsRect(ax, ay, ex, ey,
+          _LabelRect(p.minX - 1.0, p.minY, p.maxX, p.maxY))) {
+        hard++;
+      } else if (_segmentHitsRect(
+          ax,
+          ay,
+          ex,
+          ey,
+          _LabelRect(
+              p.minX - m, p.minY - m / 2, p.maxX + m / 2, p.maxY + m / 2))) {
+        graze++;
+      }
+    }
+    return (hard: hard, graze: graze);
+  }
+
   void _placeKey(String text,
       {required double size,
       required SldRole role,
@@ -3601,6 +3746,7 @@ class _LabelPlacer {
       final far = d - r > 6;
       var c = rectCost(q);
       var soft = 0;
+      var graze = 0;
       if (far) {
         // Its leader must cross no other leader and no placed label.
         final ex = cx - dx / d * r, ey = cy - dy / d * r;
@@ -3610,9 +3756,9 @@ class _LabelPlacer {
             c += size;
           }
         }
-        for (final p in _labels.nearSeg(anchorX, anchorY, ex, ey)) {
-          if (_segmentHitsRect(anchorX, anchorY, ex, ey, p)) c += size;
-        }
+        final lh = _keyLeaderLabelHits(anchorX, anchorY, ex, ey);
+        c += lh.hard * size;
+        graze = lh.graze;
         // … and preferably no pipe / glyph it does not name (a SOFT
         // preference: it orders the clear slots, never blocks the key).
         for (final p in _ink.nearSeg(anchorX, anchorY, ex, ey)) {
@@ -3623,6 +3769,8 @@ class _LabelPlacer {
           if (!own && _segmentHitsRect(anchorX, anchorY, ex, ey, p)) soft++;
         }
       }
+      // A graze orders slots only AFTER the pipes the leader passes.
+      soft = soft * 1024 + graze;
       final hardOk = c <= tol;
       if (best == null ||
           (hardOk && bestCost > tol) ||
@@ -3711,9 +3859,8 @@ class _LabelPlacer {
                 c += size;
               }
             }
-            for (final p in _labels.nearSeg(anchorX, anchorY, ex, ey)) {
-              if (_segmentHitsRect(anchorX, anchorY, ex, ey, p)) c += size;
-            }
+            final lh = _keyLeaderLabelHits(anchorX, anchorY, ex, ey);
+            c += lh.hard * size;
             if (c > tol) continue;
             var soft = 0;
             for (final p in _ink.nearSeg(anchorX, anchorY, ex, ey)) {
@@ -3723,6 +3870,7 @@ class _LabelPlacer {
                   anchorY <= p.maxY + 0.01;
               if (!own && _segmentHitsRect(anchorX, anchorY, ex, ey, p)) soft++;
             }
+            soft = soft * 1024 + lh.graze;
             if (soft < rbSoft || (soft == rbSoft && d < rbD)) {
               rb = (cx, cy);
               rbSoft = soft;

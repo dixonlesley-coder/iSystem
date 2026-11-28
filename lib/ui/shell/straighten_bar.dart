@@ -18,6 +18,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../store/electrical_store.dart'
     show WorkspaceView, workspaceViewProvider;
 import '../../store/straighten_store.dart';
+import '../canvas/text_entry_guard.dart' show isTextEntryFocused;
 import '../strings/app_strings.dart';
 import '../theme/design_tokens.dart';
 import '../theme/mechx_theme.dart';
@@ -41,6 +42,9 @@ String straightenBarText(MechXStringsData s, StraightenSummary summary) {
             {'n': summary.runs, 'k': summary.knees}),
     if (summary.leftAsDrawn > 0)
       s.format(StringKey.straightenBarLeft, {'k': summary.leftAsDrawn}),
+    if (summary.hotBranches > 0)
+      s.format(
+          StringKey.straightenBarHotBranches, {'k': summary.hotBranches}),
   ];
   return parts.join(' · ');
 }
@@ -206,7 +210,26 @@ class _ClaimFocusState extends State<_ClaimFocus> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _node.requestFocus();
     });
+    // Round L fix (2026-11-28) — the bar HOLDS primary focus while it is
+    // open: a click on the canvas behind the preview used to take focus
+    // away, after which Enter / Esc (and every tool key) went to the canvas
+    // with the preview still showing. Focus that leaves is claimed back on
+    // the next frame — except for a text field (the command palette's
+    // filter, an inspector field), which keeps its own typing.
+    _node.addListener(_reclaim);
   }
+
+  void _reclaim() {
+    if (_node.hasFocus || _reclaimQueued) return;
+    _reclaimQueued = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _reclaimQueued = false;
+      if (!mounted || _node.hasFocus || isTextEntryFocused()) return;
+      _node.requestFocus();
+    });
+  }
+
+  bool _reclaimQueued = false;
 
   @override
   void dispose() {
@@ -214,6 +237,7 @@ class _ClaimFocusState extends State<_ClaimFocus> {
     if (previous != null && previous.context != null && previous.canRequestFocus) {
       previous.requestFocus();
     }
+    _node.removeListener(_reclaim);
     _node.dispose();
     super.dispose();
   }

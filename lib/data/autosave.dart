@@ -27,6 +27,7 @@ import '../store/project_store.dart';
 import '../store/reference_line_store.dart';
 import '../store/schematic_layout_store.dart';
 import '../store/sheets_store.dart';
+import '../store/straighten_store.dart';
 import '../ui/canvas/underlay_snap_service.dart';
 import 'project_document.dart';
 import 'recovery.dart';
@@ -341,6 +342,9 @@ void applyDocument(ProviderReader read, ProjectDocument doc) {
   // target survives (the next imported plan used to open straight into a
   // calibration the user never started).
   read(reportExportedProvider.notifier).reset();
+  // Round L fix — an open Straighten preview holds edge ids of the PREVIOUS
+  // project: it closes with it (the bar used to stay up over the new one).
+  read(straightenPreviewProvider.notifier).cancel();
   // Round 17 follow-up — nor does the previous project's Building visit tick
   // the Floors stage of this one.
   read(buildingVisitedProvider.notifier).reset();

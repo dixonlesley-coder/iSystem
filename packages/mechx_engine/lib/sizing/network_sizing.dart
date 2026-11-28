@@ -229,6 +229,24 @@ void _floorZeroBalancedLoopEdges({
   }
 }
 
+/// Round L fix (2026-11-28) — the ONE test for "these two legs of a bend
+/// chain are the same PIPE on paper": the same pipe / duct product, the
+/// same hand size and the same sized bore (round) or section (W x H). The
+/// issued riser (`buildMechanicalRiserSld` -> `contractBendChains`) and
+/// the plan (`planUniformBentPipes`) both merge a bent pipe's legs on this
+/// test, so a chain is one pipe on M-201 exactly when its legs are
+/// physically one pipe on M-10x. (The plan also needs every leg to carry
+/// the same user element tag and a known length before it prints ONE tag:
+/// that is a rule about the plan's printed tag text, which the riser — with
+/// its own SIZE-SERVICE-MATERIAL tag — does not print.)
+bool sameBentPipeLegs(NetEdge a, NetEdge b, EdgeSizing? sa, EdgeSizing? sb) =>
+    a.pipeProduct == b.pipeProduct &&
+    a.ductProduct == b.ductProduct &&
+    a.sizeOverride == b.sizeOverride &&
+    sa?.diameter.inMillimeters == sb?.diameter.inMillimeters &&
+    sa?.width?.inMillimeters == sb?.width?.inMillimeters &&
+    sa?.height?.inMillimeters == sb?.height?.inMillimeters;
+
 /// Sizing outcome for one edge.
 ///
 /// [diameter] is the circular size, or the circular-equivalent for a

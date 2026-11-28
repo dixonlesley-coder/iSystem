@@ -8,6 +8,8 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mechx/app.dart';
+import 'package:mechx/data/autosave.dart';
+import 'package:mechx/data/project_document.dart';
 import 'package:mechx/store/app_state.dart';
 import 'package:mechx/store/command_store.dart';
 import 'package:mechx/store/electrical_store.dart';
@@ -22,9 +24,11 @@ import 'package:mechx/ui/shell/nav_rail.dart';
 import 'package:mechx/ui/shell/shell_shortcuts.dart';
 import 'package:mechx/ui/shell/straighten_bar.dart';
 import 'package:mechx/ui/strings/app_strings.dart';
+import 'package:mechx_engine/geometry/building.dart';
 import 'package:mechx_engine/geometry/run_straighten.dart';
 import 'package:mechx_engine/geometry/scale_calibration.dart';
 import 'package:mechx_engine/network/network.dart';
+import 'package:mechx_engine/units.dart';
 
 import 'test_util.dart';
 
@@ -128,6 +132,37 @@ void main() {
           '1 left as drawn');
     });
 
+    test('round L fix: a planned hot-water branch into a fixture is stated '
+        '(its bend lengthens the recirculated pipework)', () {
+      // Run a: hot water, tee T -> shower S (a branch into a fixture).
+      // Run b: hot water, main to main (no fixture end) - not counted.
+      const net = Network(nodes: [
+        NetNode(id: 'T', sheetId: 's1', x: 0, y: 0, floorIndex: 0),
+        NetNode(
+            id: 'S',
+            sheetId: 's1',
+            x: 10,
+            y: 20,
+            floorIndex: 0,
+            role: NodeRole.fixture),
+        NetNode(id: 'U', sheetId: 's2', x: 30, y: 50, floorIndex: 0),
+      ], edges: [
+        NetEdge(id: 'a', fromId: 'T', toId: 'S', service: ServiceType.hotWater),
+        NetEdge(id: 'b', fromId: 'T', toId: 'U', service: ServiceType.hotWater),
+      ]);
+      final sum = summarizeStraighten(plan, (_) => const ScaleCalibration(0.02),
+          network: net);
+      expect(sum.hotBranches, 1);
+      // 50 px x 0.02 = 1.0 m.
+      expect(straightenBarText(s, sum),
+          'Straighten 2 runs · +1.0 m · +2 elbows (1 at 45 degrees) · '
+          '1 left as drawn · 1 hot-water branch(es): recirculated length '
+          'grows');
+      // Without the network (or with no such branch) the bar is unchanged.
+      expect(summarizeStraighten(plan, (_) => const ScaleCalibration(0.02))
+          .hotBranches, 0);
+    });
+
     test('an uncalibrated sheet prints "uncalibrated", never a metre figure',
         () {
       final sum = summarizeStraighten(plan,
@@ -226,6 +261,47 @@ void main() {
     expect(identical(c.read(networkControllerProvider).network, before),
         isTrue);
     expect(c.read(networkControllerProvider.notifier).canUndo, isFalse);
+  });
+
+  testWidgets('round L fix: a click on the canvas does not take the keys '
+      'from the bar - Esc still cancels the preview', (tester) async {
+    final c = await _boot(tester);
+    final sheet = c.read(sheetsControllerProvider).current!.id;
+    c.read(networkControllerProvider.notifier).loadNetwork(_net(sheet));
+    await tester.pump();
+    c
+        .read(straightenPreviewProvider.notifier)
+        .start(StraightenScope.selectionOrSheet);
+    await tester.pump();
+    await tester.pump();
+    expect(find.byKey(const ValueKey('straighten-bar')), findsOneWidget);
+    // Focus is taken away, as a click on the canvas behind the preview does.
+    FocusManager.instance.primaryFocus?.unfocus();
+    await tester.pump();
+    await tester.pump(); // the bar claims it back on the next frame
+    expect(FocusManager.instance.primaryFocus?.debugLabel, 'straighten-bar');
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pump();
+    expect(c.read(straightenPreviewProvider), isNull);
+  });
+
+  test('round L fix: loading a document closes an open preview (its edge '
+      'ids belong to the previous project)', () {
+    final c = ProviderContainer();
+    addTearDown(c.dispose);
+    c.read(networkControllerProvider.notifier).loadNetwork(_net('s1'));
+    c.read(straightenPreviewProvider.notifier).start(StraightenScope.all);
+    expect(c.read(straightenPreviewProvider), isNotNull);
+    applyDocument(
+        c.read,
+        const ProjectDocument(
+          projectName: 'B',
+          floors: [Floor('G', Length(3.0))],
+          calibrations: {},
+          sheets: [],
+          network: Network(nodes: [], edges: []),
+        ));
+    expect(c.read(straightenPreviewProvider), isNull);
   });
 
   testWidgets('Allow 45: a crowded junction needs a knee; without it the run '

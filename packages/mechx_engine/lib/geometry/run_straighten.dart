@@ -404,8 +404,11 @@ StraightenPlan planStraightenRuns(
   double Function(String sheetId)? minLegPxOf,
 }) {
   final skipped = <String, StraightenSkip>{};
-  // Sheet -> the runs to plan.
-  final toPlan = <String, List<NetEdge>>{};
+  // (Sheet, floor) -> the runs to plan. Round L fix (2026-11-28): a sheet
+  // may hold the nodes of several floors (a floor duplicated onto a shared
+  // sheet, older files); runs of ANOTHER floor are not on this floor's
+  // plan, so they neither block a route nor count as crossings.
+  final toPlan = <(String, int), List<NetEdge>>{};
   final planning = <String>{};
   for (final e in net.edges) {
     if (!edgeIds.contains(e.id)) continue;
@@ -414,13 +417,14 @@ StraightenPlan planStraightenRuns(
       skipped[e.id] = StraightenSkip.locked;
       continue;
     }
-    final sheet = net.nodeById(e.fromId)!.sheetId;
+    final from = net.nodeById(e.fromId)!;
+    final sheet = from.sheetId;
     final minLeg = minLegPxOf?.call(sheet) ?? kStraightenMinLegPx;
     if (_shorterOffset(e, net) < minLeg) {
       skipped[e.id] = StraightenSkip.tooShallow;
       continue;
     }
-    (toPlan[sheet] ??= []).add(e);
+    (toPlan[(sheet, from.floorIndex)] ??= []).add(e);
   }
   // Duplicates: equal geometric key among a sheet's candidates.
   for (final list in toPlan.values) {
@@ -455,10 +459,18 @@ StraightenPlan planStraightenRuns(
   final added = <String, double>{};
   var knees = 0;
 
-  for (final sheetId in toPlan.keys.toList()..sort()) {
+  final groups = toPlan.keys.toList()
+    ..sort((p, q) {
+      final c = p.$1.compareTo(q.$1);
+      return c != 0 ? c : p.$2.compareTo(q.$2);
+    });
+  for (final group in groups) {
+    final (sheetId, floor) = group;
     final state = _Sheet(net);
     for (final n in net.nodes) {
-      if (n.sheetId == sheetId) state.points.add(_Point(n.x, n.y, n.id));
+      if (n.sheetId == sheetId && n.floorIndex == floor) {
+        state.points.add(_Point(n.x, n.y, n.id));
+      }
     }
     for (final e in net.edges) {
       if (e.kind != EdgeKind.run || planning.contains(e.id)) continue;
@@ -466,6 +478,7 @@ StraightenPlan planStraightenRuns(
       final b = net.nodeById(e.toId);
       if (a == null || b == null) continue;
       if (a.sheetId != sheetId || b.sheetId != sheetId) continue;
+      if (a.floorIndex != floor || b.floorIndex != floor) continue;
       state.addSeg(_Seg(a.x, a.y, b.x, b.y, e.service, aId: a.id, bId: b.id));
     }
     final minLeg = minLegPxOf?.call(sheetId) ?? kStraightenMinLegPx;
@@ -540,7 +553,7 @@ StraightenPlan planStraightenRuns(
       return 0;
     }
 
-    final remaining = [...toPlan[sheetId]!]; // sorted geometrically
+    final remaining = [...toPlan[group]!]; // sorted geometrically
     while (remaining.isNotEmpty) {
       // The most constrained run: fewest feasible routes; the list is in
       // geometric order, so the first minimum is the geometric tie-break.
@@ -625,6 +638,7 @@ bool straightenRouteIsClear(
   final state = _Sheet(net);
   for (final n in net.nodes) {
     if (n.sheetId != a.sheetId || ignoreNodeIds.contains(n.id)) continue;
+    if (n.floorIndex != a.floorIndex) continue; // another floor's plan
     if (n.id == fromId || n.id == toId) continue;
     state.points.add(_Point(n.x, n.y, n.id));
   }
@@ -634,6 +648,7 @@ bool straightenRouteIsClear(
     final q = net.nodeById(e.toId);
     if (p == null || q == null) continue;
     if (p.sheetId != a.sheetId || q.sheetId != a.sheetId) continue;
+    if (p.floorIndex != a.floorIndex || q.floorIndex != a.floorIndex) continue;
     state.addSeg(_Seg(p.x, p.y, q.x, q.y, e.service, aId: p.id, bId: q.id));
   }
   final legP = _Seg(a.x, a.y, bendX, bendY, service, aId: a.id);
