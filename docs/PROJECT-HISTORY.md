@@ -3,6 +3,19 @@
 Moved out of `CLAUDE.md` (2026-11-09) so agents do not load it on every turn. Read the part you need; `CLAUDE.md` keeps the guardrails and conventions.
 
 
+- **Round L — straighten runs (2026-11-28, in progress) — recorded residuals**: (1) a
+  LEVELLED bend (`bendNodeBetween`, between two below-ceiling ends) stores its level as an
+  ordinary mounting height; it does not follow a later edit of the ends' mounting heights, so a
+  small vertical leg can appear after such an edit (visible and editable on the node).
+  (2) A 45-degree knee is counted and priced as an ordinary elbow in the fittings take-off —
+  there is no separate 45-degree elbow fitting type yet.
+  (3) The hot-water recirculation loop is NOT bend-invariant: its dead leg is the last drawn
+  edge into a fixture, so a bend on a hot branch to a fixture (drawn, auto-elbowed or
+  straightened) adds the leg before the bend to the circulated length (more heat loss and
+  recirculation flow — the conservative direction). Making it invariant means reading the dead
+  leg back to the last tee, which changes five existing pins (a main ending at one fixture
+  becomes all dead leg); left for an owner decision.
+
 - **Workflow-friction review (2026-07-30) — `WORKFLOW-FRICTION-REVIEW.md` (root),
   a post-campaign review of HOW THE WORK IS DONE — is COMPLETE: all four waves
   LANDED 2026-07-31** (three ultracode batches, 11 agents + orchestrator seams —

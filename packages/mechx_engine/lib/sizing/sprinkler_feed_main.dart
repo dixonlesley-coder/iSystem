@@ -14,7 +14,9 @@
 /// The FEED MAIN is every sprinkler-service pipe of the system that carries
 /// the full remote-area demand and touches no sprinkler head: the risers and
 /// the runs joining the pump / header to the remote branch, never the branch
-/// line with heads. A pipe with a hand-picked size, a parallel standby leg
+/// line with heads. "Touches a head" is read on the PIPE — a run's bend
+/// chain ends (`pipeEndsByEdge`, Round L) — so a bend drawn on the pipe to
+/// the first head does not turn half of it into feed main. A pipe with a hand-picked size, a parallel standby leg
 /// and a pipe already at or above the cap are left as they are.
 ///
 /// While the sprinkler point head exceeds the standpipe point head, every
@@ -36,6 +38,7 @@ library;
 import '../geometry/building.dart';
 import '../hydraulics.dart' show velocityFromFlow;
 import '../network/network.dart';
+import '../network/run_chain.dart' show pipeEndsByEdge;
 import '../units.dart';
 import 'fire_index_friction.dart';
 import 'fire_sprinkler_hydraulic.dart'
@@ -65,6 +68,7 @@ SprinklerFeedEnlargement enlargeCombinedSprinklerFeedMains({
 }) {
   final systems = fireRatingSystems(net);
   if (systems.isEmpty) return (sizing: sizing, enlarged: const <String>{});
+  final pipeEnds = pipeEndsByEdge(net);
   Map<String, EdgeSizing>? out;
   final enlarged = <String>{};
   final demand = remote.remoteAreaDemand.cubicMetersPerSecond;
@@ -152,8 +156,8 @@ SprinklerFeedEnlargement enlargeCombinedSprinklerFeedMains({
         if (e.service == ServiceType.fireSprinkler &&
             !overridden.contains(e.id) &&
             !parallelLegEdgeIds.contains(e.id) &&
-            !isHead(e.fromId) &&
-            !isHead(e.toId) &&
+            !isHead(pipeEnds[e.id]?.$1 ?? e.fromId) &&
+            !isHead(pipeEnds[e.id]?.$2 ?? e.toId) &&
             (cur[e.id]?.flow.cubicMetersPerSecond ?? 0) >=
                 demand * (1 - 1e-9) &&
             demand > 0)
