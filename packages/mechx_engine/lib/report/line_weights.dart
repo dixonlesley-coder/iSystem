@@ -21,6 +21,7 @@ library;
 import 'dart:math' as math;
 
 import '../network/network.dart';
+import '../network/run_chain.dart' show pipeEndsOf;
 import '../sizing/network_sizing.dart';
 import 'drawing_chrome.dart';
 import 'plan_symbols.dart' show kDxfLayerGrid;
@@ -105,20 +106,25 @@ bool planNodeIsTerminal(NetNode? n) => n != null && n.role == NodeRole.fixture;
 /// A plant node (pump, tank, air unit …).
 bool planNodeIsPlant(NetNode? n) => n != null && n.role == NodeRole.plant;
 
-/// The [PlanLineClass] of [edge] in [network] — LOCAL (its own kind, its two
-/// end nodes and its own size) and therefore order-independent; it never
-/// reads a flow:
+/// The [PlanLineClass] of [edge] in [network] — LOCAL (its own kind, the two
+/// end nodes of its PIPE and its own size) and therefore order-independent;
+/// it never reads a flow:
 ///
 /// 1. a riser → main;
 /// 2. either end a fixture / terminal node → connection;
 /// 3. either end a plant node → main;
 /// 4. a sized run in band ≥ 1 (DN > 50, duct > 250 mm) → main;
 /// 5. otherwise (incl. unsized) → branch.
+///
+/// Round L-4 — the ends are those of the bent pipe the run belongs to
+/// (`pipeEndsOf`: through its bend nodes), so every leg of one pipe strokes
+/// on ONE pen; a bend-free run reads its own two ends, as before.
 PlanLineClass planLineClassFor(
     NetEdge edge, Network network, Map<String, EdgeSizing> sizing) {
   if (edge.kind == EdgeKind.riser) return PlanLineClass.main;
-  final a = network.nodeById(edge.fromId);
-  final b = network.nodeById(edge.toId);
+  final ends = pipeEndsOf(network, edge);
+  final a = network.nodeById(ends.$1);
+  final b = network.nodeById(ends.$2);
   if (planNodeIsTerminal(a) || planNodeIsTerminal(b)) {
     return PlanLineClass.connection;
   }

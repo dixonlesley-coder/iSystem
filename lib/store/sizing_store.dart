@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mechx_engine/network/network.dart';
+import 'package:mechx_engine/network/run_chain.dart' show chainHeadByEdge;
 import 'package:mechx_engine/sizing/fire_index_friction.dart' show fireRatingSystems;
 import 'package:mechx_engine/sizing/fire_pump_rating.dart'
     show kJockeyFlowFraction;
@@ -557,6 +558,9 @@ final drainageAdvisoryProvider = Provider<List<DrainageAdvisory>>((ref) {
         mounting: project.mounting,
       ).meters;
   final out = <DrainageAdvisory>[];
+  // Round L-4 — a bent pipe is ONE pipe: its laid-steeper advisory is raised
+  // once, on the chain's head edge (`chainHeadByEdge`), not once per leg.
+  final chainHead = chainHeadByEdge(net);
   for (final e in net.edges) {
     if (e.service != ServiceType.drainage) continue;
     if (e.kind == EdgeKind.riser) continue; // slope is a horizontal-branch rule
@@ -572,6 +576,7 @@ final drainageAdvisoryProvider = Provider<List<DrainageAdvisory>>((ref) {
     // Round 33 r2 — a typed project fall flatter than this run's own floor
     // was overridden by the drawing: say so (the min-slope check above can
     // no longer fire for a drainage run, by construction).
+    if ((chainHead[e.id] ?? e.id) != e.id) continue;
     final steeper =
         laidSteeperAdvisory(edge: e, projectSlope: slope, diameterMm: d);
     if (steeper != null) out.add(steeper);

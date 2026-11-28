@@ -282,6 +282,59 @@ Map<String, String> chainHeadByEdge(Network net,
   return out;
 }
 
+/// The [RunChain] run [e] belongs to, found by a LOCAL walk through the bend
+/// nodes at its two ends (no whole-network pass): the same chain, with the
+/// same geometric orientation, [runBendChains] returns for it. A riser (or a
+/// run with a missing end) is a chain of itself.
+RunChain runChainOf(Network net, NetEdge e) {
+  if (e.kind != EdgeKind.run ||
+      net.nodeById(e.fromId) == null ||
+      net.nodeById(e.toId) == null) {
+    return RunChain(edgeIds: [e.id], nodeIds: [e.fromId, e.toId]);
+  }
+  // Walk from [at] (reached over [edge]) through bends; returns the legs and
+  // nodes beyond [at], in walking order.
+  (List<String>, List<String>) walk(String at, NetEdge edge, String stop) {
+    final edges = <String>[];
+    final nodes = <String>[];
+    final seen = <String>{stop, at};
+    while (isBendNode(net, at)) {
+      final next = net.edgesAt(at).firstWhere((x) => x.id != edge.id);
+      final far = next.fromId == at ? next.toId : next.fromId;
+      edges.add(next.id);
+      nodes.add(far);
+      if (!seen.add(far)) break; // a closed loop of bends
+      edge = next;
+      at = far;
+    }
+    return (edges, nodes);
+  }
+
+  final (fwdE, fwdN) = walk(e.toId, e, e.fromId);
+  // A closed loop was walked all the way round forward.
+  final closed = fwdN.isNotEmpty && fwdN.last == e.fromId;
+  final (backE, backN) =
+      closed ? (const <String>[], const <String>[]) : walk(e.fromId, e, e.toId);
+  final edges = [...backE.reversed, e.id, ...fwdE];
+  final nodes = [...backN.reversed, e.fromId, e.toId, ...fwdN];
+  final a = net.nodeById(nodes.first);
+  final b = net.nodeById(nodes.last);
+  final flip = a != null &&
+      b != null &&
+      (_cmpNum(a.x, b.x) > 0 || (a.x == b.x && a.y > b.y));
+  return flip
+      ? RunChain(
+          edgeIds: edges.reversed.toList(), nodeIds: nodes.reversed.toList())
+      : RunChain(edgeIds: edges, nodeIds: nodes);
+}
+
+/// The two END node ids of the pipe run [e] belongs to ([runChainOf]) — its
+/// own ends for a bend-free run or a riser.
+(String, String) pipeEndsOf(Network net, NetEdge e) {
+  final c = runChainOf(net, e);
+  return (c.endA, c.endB);
+}
+
 /// Edge id -> the two END nodes of the pipe it belongs to: its bend chain's
 /// ends for a run ([runBendChains]), its own ends for a riser. A rule that
 /// asks "what does this pipe connect" (does it end at a sprinkler head, at a

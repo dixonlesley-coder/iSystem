@@ -16,6 +16,7 @@ import 'package:mechx_engine/electrical/connectivity.dart';
 import 'package:mechx_engine/electrical/panel_results.dart';
 import 'package:mechx_engine/network/connectivity.dart';
 import 'package:mechx_engine/network/network.dart';
+import 'package:mechx_engine/network/run_chain.dart' show chainHeadByEdge;
 import 'package:mechx_engine/report/plan_symbols.dart' show equipmentNodeTags;
 import 'package:mechx_engine/report/riser_tags.dart'
     show drainageStackBasesLackingCleanout;
@@ -2197,8 +2198,62 @@ final designIssuesProvider = Provider<List<DesignIssue>>((ref) {
     }
   }
 
-  return [...criticals, ...warnings, ...infos];
+  return collapseIssuesPerPipe(net, [...criticals, ...warnings, ...infos]);
 });
+
+/// Round L-4 — ONE issue per bent pipe. A run drawn with a bend is several
+/// edges of one pipe (a bend chain, `chainHeadByEdge`), and every per-edge
+/// judge (duct / water velocity, unsized duct, gravity below the code
+/// minimum, demand curve extrapolated, self-cleansing, over capacity…) raises
+/// its finding once per LEG. Issues located on edges of one chain that agree
+/// in severity, kind family (the kind with a trailing `:<edgeId>` dropped),
+/// title and message are the SAME finding: they collapse to one — the issue
+/// on the chain's head edge when it has one, else the first in list order.
+/// The survivor is unchanged (kind, severity, wording, location); issues on
+/// a bend-free run, on a node, or with no location are untouched, so a
+/// bend-free project's list is identical.
+List<DesignIssue> collapseIssuesPerPipe(Network net, List<DesignIssue> issues) {
+  final head = chainHeadByEdge(net);
+  // Only edges on a chain of two or more legs can collapse.
+  final legs = <String, int>{};
+  for (final h in head.values) {
+    legs[h] = (legs[h] ?? 0) + 1;
+  }
+  String? keyOf(DesignIssue i) {
+    final edgeId = i.locate?.edgeId;
+    if (edgeId == null) return null;
+    final h = head[edgeId];
+    if (h == null || (legs[h] ?? 0) < 2) return null;
+    final suffix = ':$edgeId';
+    final family = i.kind.endsWith(suffix)
+        ? i.kind.substring(0, i.kind.length - suffix.length)
+        : i.kind;
+    return '${i.severity.name}|$family|$h|${i.title}|${i.message}';
+  }
+
+  // The survivor of each group: the one on the head edge, else the first.
+  final survivor = <String, DesignIssue>{};
+  for (final i in issues) {
+    final k = keyOf(i);
+    if (k == null) continue;
+    final cur = survivor[k];
+    if (cur == null ||
+        (i.locate!.edgeId == head[i.locate!.edgeId] &&
+            cur.locate!.edgeId != head[cur.locate!.edgeId])) {
+      survivor[k] = i;
+    }
+  }
+  if (survivor.isEmpty) return issues;
+  bool kept(DesignIssue i) {
+    final k = keyOf(i);
+    return k == null || identical(survivor[k], i);
+  }
+
+  return [
+    for (final i in issues)
+      if (kept(i)) i,
+  ];
+}
 
 /// Total number of aggregated design issues (for a count badge / summary).
 final designIssueCountProvider =

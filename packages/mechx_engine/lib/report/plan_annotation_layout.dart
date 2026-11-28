@@ -22,6 +22,8 @@ library;
 import 'dart:math' as math;
 
 import '../network/network.dart';
+import '../network/run_chain.dart'
+    show compareRunsGeometrically, isBendNode, runChainOf;
 import '../sizing/drainage_advisory.dart' show laidGravitySlope;
 import '../sizing/network_sizing.dart' show EdgeSizing;
 import '../units.dart' show Length;
@@ -662,6 +664,65 @@ Map<String, PlanEdgeLabelText> composePlanEdgeLabels({
 /// marker and takes the first clear of runs, marks and grid lines — R6), the
 /// tie dimensions, then the run tags, equipment tags and riser tags. Two risers
 /// that print the IDENTICAL tag (or mark) at the same marker print it ONCE.
+/// Round L-4 — the run legs whose plan tag is NOT printed because the bent
+/// pipe they belong to is tagged once: for every bend chain (`runChainOf`)
+/// with two or more legs, all on the floor ([onFloor] both ends) and all
+/// carrying the IDENTICAL tag text in [edgeLabels], every leg but the
+/// LONGEST on plan (ties: the geometrically smallest,
+/// `compareRunsGeometrically` — never an id) is returned. A chain whose legs
+/// differ (a hand-sized leg, a leg off the floor, an untagged leg) keeps
+/// every tag. Empty for a floor without bend nodes, so a bend-free drawing
+/// is byte-identical.
+Set<String> planChainSilencedTagIds({
+  required Network net,
+  required Map<String, PlanEdgeLabelText> edgeLabels,
+  required bool Function(NetNode n) onFloor,
+}) {
+  final out = <String>{};
+  final seen = <String>{};
+  for (final n in net.nodes) {
+    if (!onFloor(n) || !isBendNode(net, n.id)) continue;
+    final first = net.edgesAt(n.id).first;
+    if (seen.contains(first.id)) continue;
+    final chain = runChainOf(net, first);
+    seen.addAll(chain.edgeIds);
+    String? text;
+    var same = true;
+    NetEdge? keep;
+    var keepLen = -1.0;
+    for (final id in chain.edgeIds) {
+      final e = net.edgeById(id);
+      final l = edgeLabels[id];
+      final a = e == null ? null : net.nodeById(e.fromId);
+      final b = e == null ? null : net.nodeById(e.toId);
+      if (e == null ||
+          l == null ||
+          a == null ||
+          b == null ||
+          !onFloor(a) ||
+          !onFloor(b) ||
+          (text != null && l.text != text)) {
+        same = false;
+        break;
+      }
+      text = l.text;
+      final len = runPixelLength(e, net);
+      final tie = keep != null && (len - keepLen).abs() <= 1e-9 * keepLen;
+      if (keep == null ||
+          (!tie && len > keepLen) ||
+          (tie && compareRunsGeometrically(e, keep, net) < 0)) {
+        keep = e;
+        keepLen = len;
+      }
+    }
+    if (!same || keep == null) continue;
+    for (final id in chain.edgeIds) {
+      if (id != keep.id) out.add(id);
+    }
+  }
+  return out;
+}
+
 PlanAnnotations layoutPlanAnnotations({
   required Network net,
   required String sheetId,
@@ -1195,11 +1256,16 @@ PlanAnnotations layoutPlanAnnotations({
   }
 
   // ── Tags: runs, then equipment, then risers ────────────────────────────────
+  // Round L-4 — ONE tag per bent pipe: the legs of a bend chain that would
+  // all print the identical tag are tagged once, on the longest leg.
+  final chainSilenced = planChainSilencedTagIds(
+      net: net, edgeLabels: edgeLabels, onFloor: onFloor);
   final labels = <PlanPlacedLabel>[];
   for (final e in net.edges) {
     if (e.kind != EdgeKind.run) continue;
     final l = edgeLabels[e.id];
     if (l == null) continue;
+    if (chainSilenced.contains(e.id)) continue;
     final a = net.nodeById(e.fromId);
     final c = net.nodeById(e.toId);
     if (a == null || c == null || !onFloor(a) || !onFloor(c)) continue;
@@ -1324,6 +1390,7 @@ PlanAnnotations layoutPlanAnnotations({
       if (e.kind != EdgeKind.run || !optionalLabelIds.contains(e.id)) continue;
       final l = edgeLabels[e.id];
       if (l == null) continue;
+      if (chainSilenced.contains(e.id)) continue;
       final a = net.nodeById(e.fromId);
       final c = net.nodeById(e.toId);
       if (a == null || c == null || !onFloor(a) || !onFloor(c)) continue;
