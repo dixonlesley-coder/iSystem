@@ -445,7 +445,7 @@ void main() {
     );
     // The KETERANGAN system-notes block echoes the live feed strategy.
     expect(labels, contains('KETERANGAN'));
-    expect(labels, contains('Feed:'));
+    expect(labels, contains('Suplai:'));
     // The G7-gated H101 detail callouts ride the export when the devices exist.
     expect(labels, contains('DETAIL WATER METER'));
     expect(labels, contains('DETAIL PRV SET'));

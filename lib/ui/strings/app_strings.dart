@@ -356,6 +356,10 @@ enum StringKey {
   inspectorConsultant,
   inspectorProjectAddress,
   inspectorIssueStatus,
+  inspectorDrawingLanguage,
+  drawingLanguageIndonesian,
+  drawingLanguageEnglish,
+  drawingLanguageBilingual,
   inspectorRevisionRevHint,
 
   // Inspector — Equipment schedule model/spec editor (N23).
@@ -1778,6 +1782,10 @@ const Map<StringKey, String> _en = {
   StringKey.inspectorConsultant: 'Consultant',
   StringKey.inspectorProjectAddress: 'Project address',
   StringKey.inspectorIssueStatus: 'Issue status',
+  StringKey.inspectorDrawingLanguage: 'Drawing language',
+  StringKey.drawingLanguageIndonesian: 'Indonesian',
+  StringKey.drawingLanguageEnglish: 'English',
+  StringKey.drawingLanguageBilingual: 'Bilingual (ID / EN)',
   StringKey.inspectorRevisionRevHint: 'Rev',
 
   // Inspector — Equipment schedule model/spec editor (N23).
@@ -3535,6 +3543,10 @@ const Map<StringKey, String> _id = {
   StringKey.inspectorConsultant: 'Konsultan',
   StringKey.inspectorProjectAddress: 'Alamat proyek',
   StringKey.inspectorIssueStatus: 'Status penerbitan',
+  StringKey.inspectorDrawingLanguage: 'Bahasa gambar',
+  StringKey.drawingLanguageIndonesian: 'Indonesia',
+  StringKey.drawingLanguageEnglish: 'Inggris',
+  StringKey.drawingLanguageBilingual: 'Dwibahasa (ID / EN)',
   StringKey.inspectorRevisionRevHint: 'Rev',
 
   // Inspector — Equipment schedule model/spec editor (N23).

@@ -1,6 +1,8 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:mechx_engine/report/drawing_strings.dart' show DrawingLanguage;
+
 import '../../store/document_control_store.dart';
 import '../../store/equipment_spec_store.dart';
 
@@ -131,6 +133,37 @@ class _DocumentControlCardState extends ConsumerState<DocumentControlCard> {
                     ctrl.setIssueStatus(status);
                     setState(() => _statusEpoch++);
                   },
+                ),
+            ],
+          ),
+        ),
+        // Consultant-draft round G — the language every issued drawing
+        // prints in (one undo step per change).
+        Text(
+          context.strings(StringKey.inspectorDrawingLanguage),
+          style: type.caption.copyWith(color: colors.textMuted),
+        ),
+        const SizedBox(height: MechXSpacing.xs),
+        Padding(
+          padding: const EdgeInsets.only(bottom: MechXSpacing.sm),
+          child: Wrap(
+            spacing: MechXSpacing.xs,
+            runSpacing: MechXSpacing.xs,
+            children: [
+              for (final (lang, key) in const [
+                (DrawingLanguage.bilingual, StringKey.drawingLanguageBilingual),
+                (
+                  DrawingLanguage.indonesian,
+                  StringKey.drawingLanguageIndonesian,
+                ),
+                (DrawingLanguage.english, StringKey.drawingLanguageEnglish),
+              ])
+                MechXButton(
+                  key: ValueKey('doc-drawing-language-${lang.storageName}'),
+                  label: context.strings(key),
+                  primary: doc.drawingLanguage == lang,
+                  tertiary: doc.drawingLanguage != lang,
+                  onPressed: () => ctrl.setDrawingLanguage(lang),
                 ),
             ],
           ),

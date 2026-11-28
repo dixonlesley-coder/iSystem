@@ -209,7 +209,7 @@ void main() {
       expect(pdf, isNot(contains('PERHATIAN')));
       expect(pdf, contains('(DETAIL A)'));
       expect(pdf, matches(RegExp(r'\(SKALA 1 : (10|20|25|50)\)')));
-      expect(pdf, contains('(AS SHOWN)'));
+      expect(pdf, contains('(SESUAI GAMBAR / AS SHOWN)'));
       final dxf = planDetailSheetToDxf(
           net: net,
           sizing: const {},
@@ -259,7 +259,7 @@ void main() {
       expect(
           drawingSeriesTitle(DrawingSeries.mechanicalDetail,
               sheetName: 'Lantai 4'),
-          'DETAIL - Lantai 4');
+          'DETAIL - LANTAI 4');
     });
   });
 

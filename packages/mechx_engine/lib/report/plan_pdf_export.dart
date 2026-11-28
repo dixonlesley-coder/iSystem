@@ -97,6 +97,10 @@ const double _kGridBubblePad = 2 * _kGridBubbleR + 2;
   double offX,
   double offY,
   List<LabelBox> occupied,
+  bool strip,
+  ({double x, double y}) legendOrigin,
+  ({double x, double y}) scaleBarAt,
+  LabelBox? keyStrip,
 }) _planSheetFit({
   required Network net,
   required String sheetId,
@@ -118,7 +122,16 @@ const double _kGridBubblePad = 2 * _kGridBubbleR + 2;
   const margin = 48.0;
 
   // ── Bounds of everything we'll draw, in screen pixels (A1: incl. underlay) ──
-  final fit = planFitBounds(net, sheetId, floorIndex, underlay);
+  // Consultant-draft round H — an issued sheet ([DrawingChrome.issuedLayout])
+  // fits a vector background by its DRAWN extent.
+  // A DETAIL sheet (fixed paper fit) keeps its historical layout: its windows
+  // need the full frame width (with the strip they split into more sheets).
+  final strip = chrome != null &&
+      !chrome.isEmpty &&
+      chrome.issuedLayout &&
+      fixedFit == null;
+  final fit = planFitBounds(net, sheetId, floorIndex, underlay,
+      underlayDrawnExtent: strip);
   var minX = fit.minX, minY = fit.minY, maxX = fit.maxX, maxY = fit.maxY;
   final hasContent = fit.hasContent;
   // N4 grid fit (audit 2026-10 drawing-output-3): a setting-out grid normally
@@ -169,27 +182,63 @@ const double _kGridBubblePad = 2 * _kGridBubbleR + 2;
   final northBox = hasChrome
       ? pdfNorthArrowBox(cx: pageW - margin - 18, cy: pageH - margin - 40)
       : null;
+  // Consultant-draft round H — on an issued sheet the legend, its notes and
+  // the scale bar stack in the right-hand strip above the title block
+  // (bottom up: title block, scale bar, legend); the drawing viewport takes
+  // the frame left of the strip, full height.
+  final stripX0 = pageW - margin - kSheetStripW;
+  const stripScaleBarH = 30.0;
+  final scaleBarAt = strip
+      ? (x: stripX0 + kSheetStripW / 2 - 10, y: margin + blockH + 18)
+      : (x: pageW / 2, y: hasChrome ? margin + kScaleBarFrameInset : margin);
+  final legendOrigin = strip
+      ? (
+          x: stripX0 + kLegendFrameInset,
+          y: margin + blockH + stripScaleBarH + 10,
+        )
+      : (x: margin + kLegendFrameInset, y: margin + 28);
   final legendBox = hasChrome
       ? pdfLegendBox(chrome,
-          originX: margin + kLegendFrameInset,
-          originY: margin + 28,
+          originX: legendOrigin.x,
+          originY: legendOrigin.y,
           inlineCodes: inlineServiceCodes)
       : null;
   final northReserveW =
       northBox != null ? (pageW - margin) - northBox.minX + 2 : 0.0;
-  final bandH = hasChrome
-      ? math.max(blockH, legendBox == null ? 0.0 : legendBox.maxY - margin + 2)
-      : 24.0;
-  final availW = pageW - 2 * margin - gridPad - northReserveW;
+  final bandH = strip
+      ? 0.0
+      : hasChrome
+          ? math.max(
+              blockH, legendBox == null ? 0.0 : legendBox.maxY - margin + 2)
+          : 24.0;
+  final availW = strip
+      ? stripX0 - kSheetStripGap - margin - gridPad
+      : pageW - 2 * margin - gridPad - northReserveW;
   // Reserve the title-block strip (chrome) or a little headroom for the
   // legacy two-line top-left title (and the grid bubbles' strip on top).
   final availH = pageH - 2 * margin - bandH - gridPad;
+  // Round H — the strip room between the legend's top and the north arrow
+  // a pipe-key table may take (null when there is none to speak of).
+  final keyTop = (northBox?.minY ?? pageH - margin) - 6;
+  final keyBottom = (legendBox?.maxY ?? margin + blockH) + 8;
+  final keyStrip = strip && keyTop - keyBottom > 40
+      ? (
+          minX: stripX0,
+          minY: keyBottom,
+          maxX: pageW - margin - 2,
+          maxY: keyTop,
+        )
+      : null;
   var scale = 1.0;
   if (spanX > 0 || spanY > 0) {
     final sx = spanX > 0 ? availW / spanX : double.infinity;
     final sy = spanY > 0 ? availH / spanY : double.infinity;
     scale = math.min(sx, sy);
     if (!scale.isFinite || scale <= 0) scale = 1.0;
+  } else if (strip && hasContent && metersPerPixel != null) {
+    // Round H — a single drawn point has no extent: it prints at the
+    // largest issued rung (1 : 50), never at an arbitrary 1-to-1 fit.
+    scale = double.maxFinite;
   }
 
   // ── A3 true plotted scale: snap the raw auto-fit to a standard scale, the
@@ -199,16 +248,18 @@ const double _kGridBubblePad = 2 * _kGridBubbleR + 2;
       metersPerPixel: metersPerPixel,
       hasContent: hasContent,
       paperLabel: paper.label,
-      minDenominator: minScaleDenominator);
+      minDenominator: minScaleDenominator,
+      ladder: strip ? kIssuedPlanScaleLadder : kPlanScaleLadder);
   scale = fixedFit != null ? 1 / kPlanPaperMmPerPt : snap.scale;
-  final scaleRow = fixedFit?.scaleRow ?? snap.scaleRow;
+  final scaleRow = fixedFit?.scaleRowIn(chrome?.language ?? kDefaultDrawingLanguage) ??
+      snap.scaleRow;
   final pointsPerMeter = fixedFit != null ? null : snap.pointsPerMeter;
   final scaleBarBox = pointsPerMeter == null
       ? null
       : pdfScaleBarBox(
           pointsPerMeter: pointsPerMeter,
-          centerX: pageW / 2,
-          baseY: hasChrome ? margin + kScaleBarFrameInset : margin);
+          centerX: scaleBarAt.x,
+          baseY: scaleBarAt.y);
 
   return (
     pageW: pageW,
@@ -259,6 +310,15 @@ const double _kGridBubblePad = 2 * _kGridBubbleR + 2;
       if (northBox != null) northBox,
       if (legendBox != null) legendBox,
       if (scaleBarBox != null) scaleBarBox,
+      // Round H — the whole right-hand strip (and its gap) is chrome: no
+      // drawing tag takes a slot there.
+      if (strip)
+        (
+          minX: stripX0 - kSheetStripGap,
+          minY: margin,
+          maxX: pageW - margin,
+          maxY: pageH - margin,
+        ),
       // Drawing-review D5 — the top-left line the overlap stamp prints on
       // (when it prints) is kept free, so a key table never lands under it.
       (
@@ -268,6 +328,10 @@ const double _kGridBubblePad = 2 * _kGridBubbleR + 2;
         maxY: pageH - margin,
       ),
     ],
+    strip: strip,
+    legendOrigin: legendOrigin,
+    scaleBarAt: scaleBarAt,
+    keyStrip: keyStrip,
   );
 }
 
@@ -344,6 +408,7 @@ PlanSheetPlot? planSheetPlot({
       pageH: f.pageH,
       pointsPerMeter: f.pointsPerMeter,
       extent: (minX: f.minX, minY: f.minY, maxX: f.maxX, maxY: f.maxY),
+      keyStripPt: f.keyStrip,
       occupiedPt: [
         ...f.occupied,
         // The same mapping `_planPdfBuild` gives its extraOccupiedPx.
@@ -622,7 +687,8 @@ List<PlanDetailCallout> planSheetDetails({
         details: ds,
         areaMm: area,
         edgeTags: edgeTags,
-        edgeElevationLabels: edgeElevationLabels);
+        edgeElevationLabels: edgeElevationLabels,
+        language: chrome?.language ?? kDefaultDrawingLanguage);
     final overlap = _planPdfBuild(
     inlineServiceCodes: inlineServiceCodes,
       net: plot.net,
@@ -764,7 +830,8 @@ List<PlanDetailCallout> planSheetDetails({
         sizesM: [for (final d in kept) sizeOf(d)],
         scales: [for (final d in kept) d.scale!],
         area: area,
-        captionMm: planDetailCaptionMm(kept));
+        captionMm: planDetailCaptionMm(kept,
+            language: chrome?.language ?? kDefaultDrawingLanguage));
     bins = [
       for (final bin in bins)
         if (bin.length > 1 &&
@@ -1127,6 +1194,8 @@ const double kPlanDetailMarginMm = 4;
     // legend reserve still follows [inlineServiceCodes] (`_planSheetFit`).
     inlineServiceCodes: inlineServiceCodes && !layoutOnly,
     inlineCodesOnePerChain: inlineCodesOnePerChain,
+    language: chrome?.language ?? kDefaultDrawingLanguage,
+    keyTableStrip: fit0.keyStrip,
   );
   final scaleDenominator = (pointsPerMeter == null || metersPerPixel == null)
       ? null
@@ -1375,8 +1444,8 @@ const double kPlanDetailMarginMm = 4;
             dateTextOverride: blockDate)
         .ops);
     cs.write(pdfLegend(chrome,
-        originX: margin + kLegendFrameInset,
-        originY: margin + 28,
+        originX: fit0.legendOrigin.x,
+        originY: fit0.legendOrigin.y,
         inlineCodes: inlineServiceCodes));
     cs.write(pdfNorthArrow(chrome,
         cx: pageW - margin - 18, cy: pageH - margin - 40));
@@ -1388,8 +1457,8 @@ const double kPlanDetailMarginMm = 4;
     // above the frame line so its figures print INSIDE the frame.
     cs.write(pdfScaleBarReal(
         pointsPerMeter: pointsPerMeter,
-        centerX: pageW / 2,
-        baseY: hasChrome ? margin + kScaleBarFrameInset : margin));
+        centerX: fit0.scaleBarAt.x,
+        baseY: fit0.scaleBarAt.y));
   }
 
   // ── Object assembly with a byte-accurate cross-reference table ──────────────

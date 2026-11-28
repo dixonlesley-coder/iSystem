@@ -268,7 +268,7 @@ void main() {
       final deep = pages.where((p) => _boards(p).contains('DB-8')).single;
       expect(_boards(deep), contains('DB-2'));
       expect(_boards(deep), isNot(contains('DB-1')));
-      expect(_texts(deep), contains('DARI (lembar lain):'));
+      expect(_texts(deep), contains('DARI (LEMBAR LAIN):'));
       expect(_texts(deep), contains('DB-1 > DB-2'));
     });
   });
@@ -321,7 +321,7 @@ void main() {
               if (boards.contains('DB-$k') || typical.contains('B$k')) continue;
               final ok = floorOf['B$k'] != floorOf['B$i']
                   ? texts.any((t) => t.startsWith('LANJUT KE'))
-                  : texts.contains('LANJUT (lembar lain):');
+                  : texts.contains('LANJUT (LEMBAR LAIN):');
               expect(ok, isTrue,
                   reason: 'seed $seed: DB-$i drawn, DB-$k neither drawn, cut '
                       'nor named on $boards');

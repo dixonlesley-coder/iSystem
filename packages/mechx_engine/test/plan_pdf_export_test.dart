@@ -130,7 +130,7 @@ void main() {
     expect(s, contains('(M-101) Tj'));
     expect(s, contains('(Rev. C) Tj'));
     expect(s, contains('(3 of 8) Tj')); // the SHEET row value
-    expect(s, contains('(LEGEND) Tj'));
+    expect(s, contains('(LEGENDA / LEGEND) Tj'));
     expect(s, contains('(N) Tj'));
     expect(s, isNot(contains('Sheet 3 of 8'))); // the old loose title line
     // A3: uncalibrated ⇒ the SCALE row reads NTS and NO divided bar prints —

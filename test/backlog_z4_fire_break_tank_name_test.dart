@@ -93,6 +93,9 @@ void main() {
           fireBreakTankComponents: legend.fireBreakTankComponents))
         for (final e in s.entries) '${e.code} ${e.meaning}',
     ];
-    expect(legendRows, containsAll(['RT Roof tank', 'BT Fire break tank']));
+    expect(legendRows, containsAll([
+      'RT Tangki atap / Roof tank',
+      'BT Tangki antara / Fire break tank',
+    ]));
   });
 }

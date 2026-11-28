@@ -185,9 +185,9 @@ void main() {
         .toList();
     // Round 17 (drafting-visual-3-4) — no roof tank, no pump ⇒ the supply
     // note AND the KETERANGAN say direct mains, never 'gravity downfeed'.
-    expect(labels, contains('Feed: direct mains'));
+    expect(labels, contains('Suplai: langsung dari PDAM'));
     expect(labels.any((t) => t.contains('gravity downfeed')), isFalse);
-    expect(labels.any((t) => t.contains('(roof tank)')), isFalse);
+    expect(labels.any((t) => t.contains('(tangki atap)')), isFalse);
 
     // With a real roofTank node the honest suffix returns.
     container
@@ -199,7 +199,7 @@ void main() {
         .whereType<SldLabel>()
         .map((l) => l.text)
         .toList();
-    expect(labels, contains('Feed: gravity downfeed (roof tank)'));
+    expect(labels, contains('Suplai: downfeed gravitasi (tangki atap)'));
   });
 
   testWidgets(
@@ -228,7 +228,7 @@ void main() {
         .whereType<SldLabel>()
         .map((l) => l.text)
         .toList();
-    expect(labels, contains('Peak design flow: 2.1 L/s'));
-    expect(labels.any((t) => t.contains('Peak design flow: 0.5')), isFalse);
+    expect(labels, contains('Debit puncak rencana: 2.1 L/s'));
+    expect(labels.any((t) => t.contains('Debit puncak rencana: 0.5')), isFalse);
   });
 }

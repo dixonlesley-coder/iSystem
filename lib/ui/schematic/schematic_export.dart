@@ -75,7 +75,9 @@ String riserDiagramTitle(ServiceType? focus) {
 
 /// A short title-block supply note from the live feed strategy + the tanks
 /// actually present (honest — only mentions a tank/pump the network has).
-String _supplyNote(Network net, FeedStrategy feed) {
+String _supplyNote(Network net, FeedStrategy feed, DrawingLanguage lang) {
+  // Consultant-draft round G — a note: Indonesian when bilingual.
+  String n(String id, String en) => lang == DrawingLanguage.english ? en : id;
   // Round 30 — water-network equipment only (a fire pump is not a booster).
   final eq = drawnWaterFeedEquipment(net);
   final hasRoofTank = eq.hasRoofTank;
@@ -88,11 +90,12 @@ String _supplyNote(Network net, FeedStrategy feed) {
       downfeed: feed == FeedStrategy.downfeed,
       hasRoofTank: hasRoofTank,
       hasPump: hasPump,
+      language: lang,
     ),
   ];
-  if (hasRoofTank) parts.add('roof tank');
-  if (hasGroundTank) parts.add('ground tank');
-  if (hasPump) parts.add('pump');
+  if (hasRoofTank) parts.add(n('tangki atap', 'roof tank'));
+  if (hasGroundTank) parts.add(n('tangki bawah', 'ground tank'));
+  if (hasPump) parts.add(n('pompa', 'pump'));
   return parts.join(' - ');
 }
 
@@ -105,6 +108,10 @@ List<String> _systemNotes(WidgetRef ref, Network net) {
   final feed = ref.read(feedStrategyProvider);
   final occupancy = ref.read(occupancyProvider);
   final peakFlow = ref.read(supplyPeakFlowProvider);
+  // Consultant-draft round G — the KETERANGAN notes print in the drawing
+  // language (Indonesian when bilingual, as every note).
+  final lang = ref.read(documentControlProvider).drawingLanguage;
+  String n(String id, String en) => lang == DrawingLanguage.english ? en : id;
 
   // Capacity of the first node with [component] carrying a stored capacity —
   // the shared engine `equipmentDetail` ('237 m3'), so the note matches the
@@ -130,20 +137,30 @@ List<String> _systemNotes(WidgetRef ref, Network net) {
       hasPump: eq.hasPump,
       hasWaterMeter: eq.hasWaterMeter,
       detailed: true,
+      language: lang,
     ),
   ];
   final roofM3 = tankM3(NodeComponent.roofTank);
-  if (roofM3 != null) lines.add('Roof tank: $roofM3');
+  if (roofM3 != null) lines.add('${n('Tangki atap', 'Roof tank')}: $roofM3');
   final groundM3 = tankM3(NodeComponent.groundTank);
-  if (groundM3 != null) lines.add('Ground tank: $groundM3');
+  if (groundM3 != null) {
+    lines.add('${n('Tangki bawah', 'Ground tank')}: $groundM3');
+  }
   // Backlog T-2 — explain the '(auto)' capacity mark once.
-  if (net.nodes.any((n) => n.tankCapacityAuto)) {
-    lines.add('(auto) = sized by the app from daily demand; not entered');
+  if (net.nodes.any((node) => node.tankCapacityAuto)) {
+    lines.add(
+      n(
+        '(auto) = dihitung aplikasi dari kebutuhan harian; bukan input',
+        '(auto) = sized by the app from daily demand; not entered',
+      ),
+    );
   }
   // Round 29 (ui-journeys-3-occupancy-two-vocabularies) — the Building
   // input's own label in the active locale (was the hard-coded English enum
   // name 'Private', unlike the 'Residential' the engineer picked).
-  final str = MechXStringsData(ref.read(localeProvider));
+  final str = MechXStringsData(
+    lang == DrawingLanguage.english ? AppLocale.en : AppLocale.id,
+  );
   lines.add(
     str.format(StringKey.schematicNotesOccupancy, {
       'label': str(occupancyLabelKey(occupancy)),
@@ -155,7 +172,7 @@ List<String> _systemNotes(WidgetRef ref, Network net) {
   // fabricate a m3/day figure when no pump flow exists.
   if (peakFlow != null) {
     lines.add(
-      'Peak design flow: '
+      '${n('Debit puncak rencana', 'Peak design flow')}: '
       '${peakFlow.inLitersPerSecond.toStringAsFixed(1)} L/s',
     );
   }
@@ -210,7 +227,11 @@ SldSheet buildLiveRiserSheet(
     building: building,
     focus: focus,
     downfeed: feed == FeedStrategy.downfeed,
-    supplyNote: _supplyNote(network, feed),
+    supplyNote: _supplyNote(
+      network,
+      feed,
+      ref.read(documentControlProvider).drawingLanguage,
+    ),
     equipmentDetailByNodeId: detailByNode,
     edgeLengths: edgeLengths,
     notes: _systemNotes(ref, network),
@@ -229,6 +250,7 @@ SldSheet buildLiveRiserSheet(
     extras: extras,
     columnPart: columnPart,
     plant: plant,
+    language: ref.read(documentControlProvider).drawingLanguage,
   );
 }
 

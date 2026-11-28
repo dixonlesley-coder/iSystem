@@ -567,20 +567,20 @@ void main() {
               hasPump: false,
               hasWaterMeter: true,
               detailed: true),
-          'Feed: direct mains (water meter)');
+          'Suplai: langsung dari PDAM (meter air)');
       expect(riserFeedNote(downfeed: true, hasRoofTank: false, hasPump: false),
-          'Feed: direct mains');
+          'Suplai: langsung dari PDAM');
       expect(
           riserFeedNote(
               downfeed: true,
               hasRoofTank: true,
               hasPump: false,
               detailed: true),
-          'Feed: gravity downfeed (roof tank)');
+          'Suplai: downfeed gravitasi (tangki atap)');
       expect(riserFeedNote(downfeed: true, hasRoofTank: false, hasPump: true),
-          'Feed: booster pump');
+          'Suplai: pompa booster');
       expect(riserFeedNote(downfeed: false, hasRoofTank: false, hasPump: false),
-          'Feed: upfeed / booster');
+          'Suplai: upfeed / booster');
       // Never 'gravity downfeed' without a roof tank.
       for (final pump in [false, true]) {
         for (final wm in [false, true]) {

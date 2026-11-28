@@ -6,6 +6,8 @@ import 'package:mechx_engine/geometry/building.dart';
 import 'package:mechx_engine/geometry/dxf_drawing.dart' show DxfBounds;
 import 'package:mechx_engine/geometry/scale_calibration.dart';
 import 'package:mechx_engine/network/network.dart';
+import 'package:mechx_engine/report/drawing_strings.dart'
+    show DrawingLanguage, kDefaultDrawingLanguage;
 import 'package:mechx_engine/sizing/fire_sprinkler.dart';
 import 'package:mechx_engine/sizing/network_sizing.dart';
 import 'package:mechx_engine/standards/custom_fixture.dart';
@@ -268,6 +270,11 @@ class DesignSettings {
   final String? projectAddress;
   final String? issueStatus;
 
+  /// Consultant-draft round G (2026-11-28) — the issued drawings' language.
+  /// Additive: written only when not the default (bilingual); an unknown or
+  /// missing token reads as the default.
+  final DrawingLanguage drawingLanguage;
+
   /// The revision history (date + description), reusing the engine's own
   /// `Revision` value object (`standards/sni.dart`) so this is the one revision
   /// table type in the app, not a duplicate. Defaults to empty — an untouched
@@ -346,6 +353,7 @@ class DesignSettings {
     this.consultantName,
     this.projectAddress,
     this.issueStatus,
+    this.drawingLanguage = kDefaultDrawingLanguage,
     this.revisions = const [],
     this.savedAssemblies = const [],
     this.acknowledgedIssues = const [],
@@ -411,6 +419,9 @@ class DesignSettings {
           'projectAddress': projectAddress,
         if (issueStatus != null && issueStatus!.isNotEmpty)
           'issueStatus': issueStatus,
+        // Consultant-draft round G — additive, written only when not default.
+        if (drawingLanguage != kDefaultDrawingLanguage)
+          'drawingLanguage': drawingLanguage.storageName,
         if (revisions.isNotEmpty)
           'revisions': [
             for (final r in revisions)
@@ -534,6 +545,7 @@ class DesignSettings {
             : null,
         issueStatus:
             json['issueStatus'] is String ? json['issueStatus'] as String : null,
+        drawingLanguage: DrawingLanguage.parse(json['drawingLanguage']),
         revisions: _revisionsFromJson(json['revisions']),
         savedAssemblies: _savedAssembliesFromJson(json['savedAssemblies']),
         acknowledgedIssues: _acknowledgedIssuesFromJson(json),

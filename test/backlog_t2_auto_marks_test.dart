@@ -44,6 +44,11 @@ List<String> _riserTexts(WidgetRef ref) => [
 
 const _note = '(auto) = sized by the app from daily demand; not entered';
 
+// Consultant-draft round G — the riser KETERANGAN note prints in the drawing
+// language (Indonesian on the default bilingual set, as every note).
+const _riserNote =
+    '(auto) = dihitung aplikasi dari kebutuhan harian; bukan input';
+
 void main() {
   // Backlog W-7 — the one capacity formatter: whole litres below 1 m3, m3 to
   // 3 decimals trimmed above (was one-decimal m3: 650 L printed '0.7 m3',
@@ -55,7 +60,7 @@ void main() {
   final cases = <String, ({Map<String, String> schedule, Set<String> riser})>{
     'house': (
       schedule: {'TK-01': '650 L (auto)'},
-      riser: {'TK-01 Roof tank · 650 L (auto)', 'Roof tank: 650 L (auto)'},
+      riser: {'TK-01 Roof tank · 650 L (auto)', 'Tangki atap: 650 L (auto)'},
     ),
     'shophouse': (
       schedule: {
@@ -70,7 +75,7 @@ void main() {
     ),
     'office': (
       schedule: {'TK-01': '10 m3 (auto)', 'TK-02': 'capacity not set'},
-      riser: {'TK-01 Ground tank · 10 m3 (auto)', 'Ground tank: 10 m3 (auto)'},
+      riser: {'TK-01 Ground tank · 10 m3 (auto)', 'Tangki bawah: 10 m3 (auto)'},
     ),
   };
   for (final MapEntry(:key, :value) in cases.entries) {
@@ -93,7 +98,7 @@ void main() {
       for (final t in value.riser) {
         expect(texts, contains(t), reason: t);
       }
-      expect(texts, contains(_note));
+      expect(texts, contains(_riserNote));
     });
   }
 }

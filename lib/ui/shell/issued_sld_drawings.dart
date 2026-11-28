@@ -76,7 +76,8 @@ IssuedSldDrawing issuedMechanicalRiser(
   final name = ref.read(projectControllerProvider).name.trim();
   final projectName = name.isEmpty ? null : name;
   final heading = focus == null
-      ? drawingSeriesTitle(DrawingSeries.mechanicalRiser)
+      ? drawingSeriesTitle(DrawingSeries.mechanicalRiser,
+            language: ref.read(documentControlProvider).drawingLanguage)
       : riserDiagramTitle(focus);
   final chrome =
       issuedSldChrome(ref, DrawingSeries.mechanicalRiser, index: index);
@@ -96,7 +97,8 @@ IssuedSldDrawing issuedMechanicalRiser(
 IssuedSldDrawing issuedElectricalSld(WidgetRef ref) {
   final chrome = issuedSldChrome(ref, DrawingSeries.electricalDetail);
   final projectName = electricalSheetProjectName(ref);
-  final heading = drawingSeriesTitle(DrawingSeries.electricalDetail);
+  final heading = drawingSeriesTitle(DrawingSeries.electricalDetail,
+            language: ref.read(documentControlProvider).drawingLanguage);
   return IssuedSldDrawing(
     pages: electricalSldDetailSheets(
       project: ref.read(electricalProjectProvider),
@@ -121,7 +123,8 @@ IssuedSldDrawing issuedElectricalSld(WidgetRef ref) {
 IssuedSldDrawing issuedElectricalOverview(WidgetRef ref) {
   final chrome = issuedSldChrome(ref, DrawingSeries.electricalOverview);
   final projectName = electricalSheetProjectName(ref);
-  final heading = drawingSeriesTitle(DrawingSeries.electricalOverview);
+  final heading = drawingSeriesTitle(DrawingSeries.electricalOverview,
+            language: ref.read(documentControlProvider).drawingLanguage);
   return IssuedSldDrawing(
     pages: paginatedElectricalOverviewSheets(
       project: ref.read(electricalProjectProvider),
@@ -143,7 +146,8 @@ IssuedSldDrawing issuedElectricalOverview(WidgetRef ref) {
 IssuedSldDrawing issuedElectricalRiser(WidgetRef ref) {
   final chrome = issuedSldChrome(ref, DrawingSeries.electricalRiser);
   final projectName = electricalSheetProjectName(ref);
-  final heading = drawingSeriesTitle(DrawingSeries.electricalRiser);
+  final heading = drawingSeriesTitle(DrawingSeries.electricalRiser,
+            language: ref.read(documentControlProvider).drawingLanguage);
   return IssuedSldDrawing(
     pages: paginatedElectricalRiserSheets(
       project: ref.read(electricalProjectProvider),
@@ -166,7 +170,8 @@ IssuedSldDrawing issuedElectricalRiser(WidgetRef ref) {
 IssuedSldDrawing? issuedPowerOneLine(WidgetRef ref) {
   final oneLine = ref.read(electricalAdvancedProvider).powerOneLine;
   if (oneLine == null || oneLine.nodes.isEmpty) return null;
-  final heading = drawingSeriesTitle(DrawingSeries.electricalPowerOneLine);
+  final heading = drawingSeriesTitle(DrawingSeries.electricalPowerOneLine,
+            language: ref.read(documentControlProvider).drawingLanguage);
   return IssuedSldDrawing(
     pages: [buildPowerOneLineSheet(oneLine)],
     title: 'iSystem power one-line',
@@ -185,7 +190,8 @@ Uint8List issuedPanelSchedulesPdf(WidgetRef ref) =>
       title: 'iSystem electrical panel schedules',
       // Drawing-review D3 — its own drawing: JADWAL PANEL / PANEL SCHEDULES,
       // number E-601 (never the SLD's E-201).
-      diagramTitle: drawingSeriesTitle(DrawingSeries.panelSchedule),
+      diagramTitle: drawingSeriesTitle(DrawingSeries.panelSchedule,
+            language: ref.read(documentControlProvider).drawingLanguage),
       projectName: electricalSheetProjectName(ref),
       chrome: issuedSldChrome(ref, DrawingSeries.panelSchedule),
       breakerIcuKaByPanelId: breakerIcuKaByPanel(ref),

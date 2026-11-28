@@ -111,7 +111,7 @@ void main() {
     expect(s, contains('(M-101) Tj'));
     expect(s, contains('(Rev. A) Tj'));
     expect(s, contains('(1 of 4) Tj')); // the SHEET row value
-    expect(s, contains('(LEGEND) Tj'));
+    expect(s, contains('(LEGENDA / LEGEND) Tj'));
     expect(s, contains('(N) Tj'));
     // A3: uncalibrated ⇒ the SCALE row reads NTS and NO divided bar prints —
     // a bar at an arbitrary auto-fit ratio is a bar an engineer could scale

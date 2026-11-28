@@ -683,6 +683,7 @@ String _professionalDxf({
       gridExtentPx: frame.extent,
       metersPerPixel: metersPerPixel,
       occupied: frame.occupiedPt,
+      keyTableStrip: frame.keyStripPt,
       details: details,
       extraMarks: extraMarks,
       unlabelledIds: unlabelledIds,
@@ -690,6 +691,7 @@ String _professionalDxf({
       keyTableAvoidPx: keyTableAvoidPx,
       inlineServiceCodes: inlineServiceCodes,
       inlineCodesOnePerChain: inlineCodesOnePerChain,
+      language: chrome?.language ?? kDefaultDrawingLanguage,
     );
     // Page point → sheet px → model mm (y-up): X = (x − offX) / scale ·
     // mmPerPx + minX · mmPerPx; Y = (y − (pageH − offY)) / scale · mmPerPx −
@@ -741,6 +743,7 @@ String _professionalDxf({
       keyTableAvoidPx: keyTableAvoidPx,
       inlineServiceCodes: inlineServiceCodes,
       inlineCodesOnePerChain: inlineCodesOnePerChain,
+      language: chrome?.language ?? kDefaultDrawingLanguage,
     );
   }
 

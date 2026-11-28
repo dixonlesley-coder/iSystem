@@ -48,6 +48,42 @@ TB_LABELS = ['PROJECT', 'TITLE', 'DWG NO', 'REV', 'SCALE', 'DATE', 'DRAWN',
 # Consultant-draft round A — the OPTIONAL identity rows a title block prints
 # only when set (between PROJECT and TITLE, and STATUS after REV).
 TB_OPTIONAL = ['ADDRESS', 'OWNER', 'CLIENT', 'CONSULTANT', 'STATUS']
+
+# Consultant-draft round G — the legend service names (Indonesian, English)
+# of the engine's drawing string table (`kDrawingServiceNames`).
+SERVICE_NAMES = {
+    ('Air bersih', 'Cold water'): 'CW', ('Air panas', 'Hot water'): 'HW',
+    ('Air kotor & bekas', 'Drainage'): 'D', ('Ven', 'Vent'): 'V',
+    ('Air hujan', 'Rainwater'): 'RW', ('Udara pasok', 'Supply air'): 'SA',
+    ('Udara balik', 'Return air'): 'RA', ('Udara buang', 'Exhaust air'): 'EA',
+    ('Sprinkler', 'Sprinkler'): 'SP', ('Hidran', 'Hydrant'): 'FH',
+}
+
+# Round G — the header pairs (Indonesian, English) TX1 checks: a header
+# prints `ID / EN` on a bilingual set, one side on a one-language set.
+TX1_HEADERS = [
+    ('LEGENDA', 'LEGEND'), ('KETERANGAN PIPA', 'PIPE KEY'),
+    ('SKALA', 'SCALE'), ('DAFTAR GAMBAR', 'DRAWING LIST'),
+    ('DIAGRAM RISER MEKANIKAL', 'MECHANICAL RISER SLD'),
+    ('DENAH INSTALASI LISTRIK', 'ELECTRICAL LAYOUT'),
+    ('JADWAL PERALATAN', 'EQUIPMENT SCHEDULE'),
+]
+# Round G — callout / note phrases (Indonesian, English): a bilingual set
+# prints the Indonesian side only.
+TX1_CALLOUTS = [
+    ('LANJUT KE', 'CONTINUED TO'), ('LANJUTAN DARI', 'CONTINUED FROM'),
+    ('GARIS SAMBUNG', 'MATCH LINE'), ('TAG SAMA = KUNCI SAMA',
+                                      'SAME TAG = SAME KEY'),
+]
+# Round H — sheet fill (SF1): the right-hand strip's width + gap (points,
+# `kSheetStripW` / `kSheetStripGap`) and the least viewport fill accepted.
+SF1_STRIP_W = 190.0
+SF1_STRIP_GAP = 8.0
+SF1_MIN_FILL = 0.45
+
+# Units / tags that stay as written in an upper-case title.
+TX1_UNIT_TOKENS = {'mm', 'm', 'cm', 'L', 'l', 'L/s', 'kPa', 'Pa', 'kW', 'W',
+                   'kVA', 'V', 'A', 'kA', 'h', 's', 'min', 'pt', 'of'}
 # Consultant-draft round B — the five named pens in points (mm x 72 / 25.4).
 LW_LADDER_PT = [round(mm * 72 / 25.4, 2) for mm in (0.50, 0.35, 0.25, 0.18, 0.13)]
 # A wrapped value's continuation line joins its row (TITLE, ADDRESS).
@@ -93,6 +129,12 @@ def title_block(text):
             if l == k or l.startswith(k + ' '):
                 hit = k
                 break
+        # Round G — a wrapped TITLE value's second line may itself read
+        # 'SHEET' ('SAMPUL / COVER' + 'SHEET'): the SHEET row always
+        # carries 'i of n'.
+        if hit == 'SHEET' and cur == 'TITLE' and \
+                not re.search(r'\d+\s+of\s+\d+', l):
+            hit = None
         if hit:
             cur = hit
             v = l[len(hit):].strip()
@@ -325,9 +367,12 @@ def plan_signature(text, floor_name):
     i = t.rfind('PROJECT')
     if i > 0:
         t = t[:i]
-    t = t.replace(floor_name, '<FLOOR>') if floor_name else t
+    if floor_name:
+        # Round G — titles / callouts print the floor name upper-case.
+        t = t.replace(floor_name, '<FLOOR>').replace(floor_name.upper(),
+                                                     '<FLOOR>')
     f = nows(t)
-    f = re.sub(r'Lantai\d+', 'Lantai#', f)
+    f = re.sub(r'(?i)Lantai\d+', 'Lantai#', f)
     f = re.sub(r'-(L\d+|GF|B\d+|RF)', '-L#', f)
     f = re.sub(r'[+-]\d+\.\d{2}', '+#', f)
     f = re.sub(r'[A-Z]-\d{3}', 'X-NNN', f)
@@ -1175,8 +1220,10 @@ def round6_checks(bdir, project, pages, emit, lines):
                         miss.append(f'p{i} "{k}"')
                 # Key-table TAG cells (a keyed mark is listed in the table,
                 # one row under the other by design) are not drawn marks.
+                # (Round G: the TAG column header reads 'TAG'.)
                 tagx = [w['x0'] for w in ws
-                        if w['text'].startswith('SIZE-SERVICE')]
+                        if w['text'].startswith('SIZE-SERVICE') or
+                        w['text'].strip() == 'TAG']
                 marks = [w for w in ws
                          if w['text'].strip().startswith(('LANJUT KE',
                                                           'LANJUTAN DARI'))
@@ -1340,7 +1387,8 @@ def round6_checks(bdir, project, pages, emit, lines):
         if f.endswith(REPORT_SUFFIXES):
             continue
         t = pdftext(f)
-        if 'KETERANGAN PIPA' in t and 'same tag = same key' not in t:
+        if 'KETERANGAN PIPA' in t and not re.search(
+                r'(?i)same tag = same key|tag sama = kunci sama', t):
             badA.append(short(stem_of(f), project))
     emit('A', 'FAIL' if badA else 'PASS', 'pipe-key table rule',
          'title without the rule: ' + ', '.join(sorted(badA)[:6]) if badA
@@ -2072,7 +2120,7 @@ def run_building(root, b):
                 k += 1
             bad = []
             for i, l in enumerate(tl):
-                if not l.startswith('DARI (lembar lain)'):
+                if not l.upper().startswith('DARI (LEMBAR LAIN)'):
                     continue
                 for k in range(i + 1, min(i + 10, len(tl))):
                     if ' > ' not in tl[k]:
@@ -2086,7 +2134,7 @@ def run_building(root, b):
             if bad:
                 emit(20, 'FAIL', lab, 'off-sheet feeder(s) without cable · '
                      'device · length: ' + ', '.join(bad))
-            elif any(l.startswith('DARI (lembar lain)') for l in tl):
+            elif any(l.upper().startswith('DARI (LEMBAR LAIN)') for l in tl):
                 emit(20, 'PASS', lab, 'off-sheet feeder(s) carry their tag')
         roots = 1
         emit(20, 'PASS' if tags >= boards - roots else 'FAIL',
@@ -2160,7 +2208,7 @@ def run_building(root, b):
                 emit(22, 'PASS' if ok else 'FAIL', 'E-301 p1',
                      f'E-501 transfers via {sw.group(1)}; E-301 '
                      + ('draws it' if ok else 'does not draw it'))
-        chunk = [q for q in sp if re.search(r'LANJUT: .*\(lembar lain\)',
+        chunk = [q for q in sp if re.search(r'(?i)LANJUT: .*\(lembar lain\)',
                                             q['text'])]
         if len(chunk) > 1:
             # Boards drawn: one per rating line, a TIPIKAL xN node counting
@@ -2463,10 +2511,13 @@ def run_building(root, b):
     # tags and marks print black, the legend's own code is 7 pt black).
     lines += ['', '## L1 - every legend service carries an inline code in '
               'the plan set']
-    label_code = {'Cold water': 'CW', 'Hot water': 'HW', 'Drainage': 'D',
-                  'Vent': 'V', 'Rainwater': 'RW', 'Supply air': 'SA',
-                  'Return air': 'RA', 'Exhaust': 'EA', 'Sprinkler': 'SP',
-                  'Hydrant': 'FH'}
+    # Round G — a legend row names its service in the drawing language:
+    # 'Air bersih / Cold water' (bilingual), 'Air bersih' or 'Cold water'.
+    label_code = {}
+    for (idn, en), code in SERVICE_NAMES.items():
+        for nm in (f'{idn} / {en}', idn, en):
+            label_code[nm] = code
+    label_code['Exhaust'] = 'EA'
     plan_pdfs = sorted(f for f in pdfs
                        if re.search(r'-plan-\d+-', os.path.basename(f))
                        and '-elec-plan-' not in os.path.basename(f))
@@ -2483,8 +2534,9 @@ def run_building(root, b):
     keyed, inline = set(), Counter()
     for pdf in plan_pdfs:
         for l in pdftext(pdf).splitlines():
-            m = re.fullmatch(r'(?:[A-Z]{1,2} )?(' + '|'.join(label_code) +
-                             r')', l.strip())
+            m = re.fullmatch(r'(?:[A-Z]{1,2} )?(' + '|'.join(
+                re.escape(k) for k in sorted(label_code, key=len,
+                                             reverse=True)) + r')', l.strip())
             if m:
                 keyed.add(label_code[m.group(1)])
         with pdfplumber.open(pdf) as doc:
@@ -2548,6 +2600,149 @@ def run_building(root, b):
         else:
             emit('L1', 'FAIL', code, 'keyed in a plan legend but no run in '
                  'the plan set prints it inline')
+
+    # TX1 (consultant-draft round G) — the set speaks ONE drawing language:
+    # the language is read off the set (a bilingual header 'ID / EN' ⇒
+    # bilingual, else the side printed); every known header prints in that
+    # form (no 'LEGEND' on an Indonesian set, no bare 'PIPE KEY' on a
+    # bilingual one), a bilingual set's callouts print Indonesian, every
+    # legend service row is in the set's form, and every title-block TITLE
+    # is upper-case (unit tokens kept).
+    lines += ['', '## TX1 - one drawing language; titles and headers '
+              'upper-case']
+    sheet_text = {}
+    for pg in pages:
+        sheet_text.setdefault(pg['stem'], []).append(pg['text'])
+    alltext = '\n'.join('\n'.join(v) for v in sheet_text.values())
+    if any(f'{i} / {e}' in alltext for i, e in TX1_HEADERS):
+        lang = 'bilingual'
+    elif re.search(r'\bLEGENDA\b|KETERANGAN PIPA', alltext):
+        lang = 'id'
+    else:
+        lang = 'en'
+    emit('TX1', 'PASS', 'language', f'set language read as {lang}')
+
+    def upper_ok(t):
+        toks = [w.strip('(),;:.') for w in t.split()]
+        return all(not re.search(r'[a-z]', w) for w in toks
+                   if w and w not in TX1_UNIT_TOKENS and
+                   not re.search(r'\d|\u00d8', w))
+
+    for st in sorted(sheet_text):
+        lab = short(st, project)
+        # A header wrapped after its ' / ' (a long title in the title-block
+        # cell) reads as one line.
+        t = '\n'.join(sheet_text[st])
+        t = re.sub(r'\s*\n\s*(?=[/&] )', ' ', t)
+        t = re.sub(r'(?<=[/&])\s*\n\s*', ' ', t)
+        bad = []
+        def word(w, ln):
+            m = re.search(r'(?<![A-Z])' + re.escape(w) + r'(?![A-Z])', ln)
+            return m.start() if m else -1
+
+        for i, e in TX1_HEADERS:
+            for ln in t.splitlines():
+                # The title-block field labels are the row keys (English on
+                # a bilingual set, by design) — not headers.
+                if re.match(r'^(SCALE|PROJECT|TITLE|DATE)\b', ln):
+                    continue
+                pi, pe = word(i, ln), word(e, ln)
+                if lang == 'bilingual' and pe >= 0 and not (
+                        0 <= pi < pe and ' / ' in ln[pi:pe]):
+                    bad.append(f'"{e}" without "{i} / "')
+                elif lang == 'id' and pe >= 0 and pi < 0:
+                    bad.append(f'English header "{e}"')
+                elif lang == 'en' and pi >= 0 and pe < 0:
+                    bad.append(f'Indonesian header "{i}"')
+        for i, e in TX1_CALLOUTS:
+            if lang in ('bilingual', 'id') and e in t.upper():
+                bad.append(f'callout "{e}" on a {lang} set')
+            if lang == 'en' and i in t.upper():
+                bad.append(f'callout "{i}" on an English set')
+        for ln in t.splitlines():
+            m = re.fullmatch(r'(?:[A-Z]{1,2} )?(.+)', ln.strip())
+            if not m:
+                continue
+            for (idn, en), _ in SERVICE_NAMES.items():
+                if idn == en:
+                    continue
+                v = m.group(1)
+                if lang == 'bilingual' and v in (idn, en):
+                    bad.append(f'legend row "{v}" in one language')
+        titles = [p['tb'].get('TITLE') for p in pages
+                  if p['stem'] == st and p['tb'] and p['tb'].get('TITLE')]
+        for ttl in titles:
+            if not upper_ok(ttl):
+                bad.append(f'title "{ttl}" not upper-case')
+        if bad:
+            emit('TX1', 'FAIL', lab, '; '.join(sorted(set(bad))[:4]))
+        else:
+            emit('TX1', 'PASS', lab, f'{lang}; titles upper-case')
+
+    # SF1 (consultant-draft round H) — sheet fill: on every issued plan and
+    # electrical layout the drawing's stroked extent fills at least
+    # SF1_MIN_FILL of the viewport (the frame left of the right-hand strip)
+    # along its binding axis, or the plan is already at 1 : 50 (the largest
+    # plan scale). A 2x scale ladder leaves a fitted drawing between 1/2
+    # and 1 of the viewport; the margin below 1/2 is the extent measure's.
+    lines += ['', f'## SF1 - the drawing fills >= {SF1_MIN_FILL:.2f} of '
+              'its viewport, or prints at 1 : 50']
+    sf_pdfs = sorted(f for f in pdfs
+                     if re.search(r'-(elec-)?plan-\d+-[^/]*$',
+                                  os.path.basename(f))
+                     and not os.path.basename(f).endswith('-detail.pdf')
+                     and '-detail-' not in os.path.basename(f))
+    for pdf in sf_pdfs:
+        lab = short(stem_of(pdf), project)
+        with pdfplumber.open(pdf) as doc:
+            pg = doc.pages[0]
+            W, H = float(pg.width), float(pg.height)
+            segs = _page_lines(pg)
+            heavy = [sg for sg in segs if sg[4] >= 1.3 and
+                     max(abs(sg[2] - sg[0]), abs(sg[3] - sg[1])) >
+                     0.5 * min(W, H)]
+            if not heavy:
+                emit('SF1', 'N-A', lab, 'no sheet frame')
+                continue
+            fx0 = min(min(sg[0], sg[2]) for sg in heavy)
+            fx1 = max(max(sg[0], sg[2]) for sg in heavy)
+            fy0 = min(min(sg[1], sg[3]) for sg in heavy)
+            fy1 = max(max(sg[1], sg[3]) for sg in heavy)
+            vx1 = fx1 - SF1_STRIP_W - SF1_STRIP_GAP
+            pts = []
+            for (x1, y1, x2, y2, w, col) in segs:
+                # The drawing's own strokes: pipework / glyphs (>= the
+                # connection pen) and the grey background / grid — never the
+                # annotation pen (leaders, key-table rules, break marks).
+                grey = (isinstance(col, (list, tuple)) and len(col) == 3 and
+                        max(col) - min(col) < 0.02 and 0.5 < col[0] < 0.8)
+                if w < 0.6 and not grey:
+                    continue
+                if (max(x1, x2) < vx1 - 0.5 and
+                             min(x1, x2) > fx0 + 0.5 and
+                             min(y1, y2) > fy0 + 0.5 and
+                        max(y1, y2) < fy1 - 0.5):
+                    pts += [(x1, y1), (x2, y2)]
+            for cv in pg.curves:
+                if (cv.get('linewidth') or 0) < 0.6:
+                    continue
+                if cv['x1'] < vx1 - 0.5 and cv['x0'] > fx0 + 0.5:
+                    pts += [(cv['x0'], cv['top']), (cv['x1'], cv['bottom'])]
+            tb = title_block(pdftext(pdf, 1)) or {}
+            m = re.match(r'1\s*:\s*(\d+)', tb.get('SCALE') or '')
+            n = int(m.group(1)) if m else None
+            if not pts:
+                emit('SF1', 'N-A', lab, 'nothing drawn')
+                continue
+            ew = max(p[0] for p in pts) - min(p[0] for p in pts)
+            eh = max(p[1] for p in pts) - min(p[1] for p in pts)
+            fill = max(ew / (vx1 - fx0), eh / (fy1 - fy0))
+            if fill >= SF1_MIN_FILL:
+                emit('SF1', 'PASS', lab, f'fill {fill:.2f} at 1 : {n}')
+            elif n == 50:
+                emit('SF1', 'PASS', lab, f'1 : 50 (fill {fill:.2f})')
+            else:
+                emit('SF1', 'FAIL', lab, f'fill {fill:.2f} at 1 : {n}')
 
     # U1 (consultant-draft round E) — no issued sheet prints a placement
     # to-do list: an unplaced panel / load is a typed design issue

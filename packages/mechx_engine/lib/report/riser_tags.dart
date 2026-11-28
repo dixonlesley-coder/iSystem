@@ -17,6 +17,7 @@ library;
 import 'package:mechx_engine/geometry/building.dart' show BuildingLevels, Floor;
 import 'package:mechx_engine/network/connectivity.dart' show isSelfContainedAcUnit;
 import 'package:mechx_engine/network/network.dart';
+import 'package:mechx_engine/report/drawing_strings.dart';
 import 'package:mechx_engine/report/number_format.dart'
     show formatPumpHead, formatTankCapacity, kAutoMark, signedElevationText;
 import 'package:mechx_engine/units.dart' show FlowRate, Head, Power;
@@ -817,21 +818,25 @@ String riserFeedNote({
   required bool hasPump,
   bool hasWaterMeter = false,
   bool detailed = false,
+  DrawingLanguage language = kDefaultDrawingLanguage,
 }) {
+  // Consultant-draft round G — the note comes from the ONE drawing string
+  // table (Indonesian when bilingual, as every note).
+  final t = DrawingStrings(language);
   if (!downfeed) {
-    return detailed ? 'Feed: upfeed / booster pump' : 'Feed: upfeed / booster';
+    return t.note(detailed ? DwgText.feedUpfeedDetailed : DwgText.feedUpfeed);
   }
   if (hasRoofTank) {
-    return detailed
-        ? 'Feed: gravity downfeed (roof tank)'
-        : 'Feed: gravity downfeed';
+    return t.note(
+        detailed ? DwgText.feedDownfeedDetailed : DwgText.feedDownfeed);
   }
   if (hasPump) {
-    return detailed ? 'Feed: booster pump (no roof tank)' : 'Feed: booster pump';
+    return t
+        .note(detailed ? DwgText.feedBoosterDetailed : DwgText.feedBooster);
   }
-  return detailed && hasWaterMeter
-      ? 'Feed: direct mains (water meter)'
-      : 'Feed: direct mains';
+  return t.note(detailed && hasWaterMeter
+      ? DwgText.feedMainsDetailed
+      : DwgText.feedMains);
 }
 
 /// One grouped entry in a floor's fan-out: a fixture TYPE label and how many of

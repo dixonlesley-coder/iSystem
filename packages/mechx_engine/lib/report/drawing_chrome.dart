@@ -19,10 +19,15 @@ import 'dart:typed_data';
 
 import '../geometry/dxf_drawing.dart';
 import '../network/network.dart';
+import 'drawing_strings.dart';
+import 'lettering.dart';
 import 'line_weights.dart';
 import 'plan_symbols.dart' show planComponentPrims;
 import 'riser_tags.dart' show riserServiceCode;
 import 'sld_sheet.dart';
+
+export 'drawing_strings.dart';
+export 'lettering.dart';
 
 /// Consultant-draft round A (2026-11-28) — one row of a drawing's REVISION
 /// table: the revision tag ([rev], `''` for a legacy row recorded without one
@@ -83,6 +88,30 @@ class DrawingChrome {
           ? legendSymbolNames![i]
           : legendSymbols[i].label;
 
+  /// Consultant-draft round G — the PRINTED legend text of symbol row [i]
+  /// in this chrome's [language] ([DrawingStrings.componentName]).
+  String legendSymbolText(int i) =>
+      strings.componentName(legendSymbols[i], en: legendSymbolName(i));
+
+  /// The printed legend name of service [s] ([DrawingStrings.serviceName]).
+  String legendServiceText(ServiceType s) => strings.serviceName(s);
+
+  /// Consultant-draft round H — the legend NOTE lines as printed: on an
+  /// [issuedLayout] sheet each note word-wraps to the right-hand strip
+  /// ([kSheetStripW] less the legend insets) at the 7 pt note size; else the
+  /// notes verbatim. The PDF and DXF legends print these same lines.
+  List<String> get printedLegendNotes {
+    if (!issuedLayout) return legendNotes;
+    const w = kSheetStripW - 2 * kLegendFrameInset;
+    return [
+      for (final n in legendNotes)
+        ..._wrapCapped(n, w, kLetterNotePt, 1 << 20),
+    ];
+  }
+
+  /// The printed legend heading (`LEGENDA / LEGEND`).
+  String get legendHeading => strings.header(DwgText.legend);
+
   /// Optional human label under the scale bar (e.g. `1 : 100` or `5 m`). The
   /// engine never computes a real-world scale (it has no calibration here); the
   /// caller passes a label when it can, else the bar is a graphic-only marker.
@@ -138,6 +167,22 @@ class DrawingChrome {
   /// above the title block.
   final List<ChromeRevision> revisions;
 
+  /// Consultant-draft round G — the language every language-bearing string
+  /// of the sheet prints in ([DrawingStrings]); bilingual by default.
+  final DrawingLanguage language;
+
+  /// Consultant-draft round H (2026-11-28) — the ISSUED sheet layout of a
+  /// plan / detail / electrical-layout sheet: legend, notes, scale bar and
+  /// (when it fits) the pipe-key table stack in a right-hand strip above the
+  /// title block ([kSheetStripW]); the drawing viewport takes the rest of the
+  /// frame; the plotted scale is the largest of [kIssuedPlanScaleLadder] that
+  /// fits the viewport; a vector background joins the fit by its DRAWN
+  /// extent. False ⇒ the historical layout, byte-identical.
+  final bool issuedLayout;
+
+  /// The drawing string table of this chrome's [language].
+  DrawingStrings get strings => DrawingStrings(language);
+
   const DrawingChrome({
     this.drawingNumber,
     this.revisionNumber,
@@ -161,6 +206,8 @@ class DrawingChrome {
     this.projectAddress,
     this.issueStatus,
     this.revisions = const [],
+    this.language = kDefaultDrawingLanguage,
+    this.issuedLayout = false,
   });
 
   /// True when nothing would be drawn — lets a caller skip chrome entirely and
@@ -213,6 +260,8 @@ class DrawingChrome {
     Object? projectAddress = _keep,
     Object? issueStatus = _keep,
     List<ChromeRevision>? revisions,
+    DrawingLanguage? language,
+    bool? issuedLayout,
   }) =>
       DrawingChrome(
         drawingNumber: identical(drawingNumber, _keep)
@@ -252,7 +301,19 @@ class DrawingChrome {
             ? this.issueStatus
             : issueStatus as String?,
         revisions: revisions ?? this.revisions,
+        language: language ?? this.language,
+        issuedLayout: issuedLayout ?? this.issuedLayout,
       );
+
+  /// Consultant-draft round H — a copy laid out as an issued sheet
+  /// ([issuedLayout]); every other field kept.
+  DrawingChrome withIssuedLayout([bool on = true]) =>
+      on == issuedLayout ? this : _copy(issuedLayout: on);
+
+  /// Consultant-draft round G — a copy printing in [language] (every other
+  /// field kept).
+  DrawingChrome withLanguage(DrawingLanguage language) =>
+      language == this.language ? this : _copy(language: language);
 
   /// A copy with the TITLE row overridden (every other field kept) — Round 14:
   /// a submittal plan stamps its register title ([drawingSeriesTitle]).
@@ -331,6 +392,7 @@ class DrawingChrome {
     String? projectAddress,
     String? issueStatus,
     List<ChromeRevision> revisions = const [],
+    DrawingLanguage? language,
   }) {
     String? clean(String? v) =>
         (v == null || v.trim().isEmpty) ? null : v.trim();
@@ -340,6 +402,7 @@ class DrawingChrome {
       projectAddress: clean(projectAddress),
       issueStatus: clean(issueStatus),
       revisions: revisions,
+      language: language,
     );
   }
 }
@@ -390,25 +453,35 @@ enum DrawingSeries {
 /// ('ELECTRICAL SINGLE-LINE DIAGRAM' on three different sheets, 'MECHANICAL
 /// SINGLE-LINE DIAGRAM' against 'DIAGRAM RISER MEKANIKAL'). Bilingual (ID / EN),
 /// ASCII-only. A plan / layout title carries its [sheetName].
-String drawingSeriesTitle(DrawingSeries series, {String? sheetName}) {
+String drawingSeriesTitle(DrawingSeries series,
+    {String? sheetName, DrawingLanguage language = kDefaultDrawingLanguage}) {
   final name = sheetName?.trim() ?? '';
-  String withName(String t) => name.isEmpty ? t : '$t - $name';
+  final t = DrawingStrings(language);
+  // Consultant-draft round G — every title comes from the ONE drawing string
+  // table, upper-case (the sheet name included; unit tokens kept).
+  String withName(DwgText k) {
+    final head = t.header(k);
+    return name.isEmpty ? head : drawingUpper('$head - $name');
+  }
+
   return switch (series) {
     // The front-matter sheet's own title IS its [sheetName] (kFrontMatter-
     // DiagramTitles), so register == title block.
-    DrawingSeries.general => name.isEmpty ? 'GENERAL' : name,
-    DrawingSeries.mechanicalPlan => withName('PLAN'),
-    DrawingSeries.mechanicalDetail => withName('DETAIL'),
-    DrawingSeries.mechanicalRiser =>
-      'DIAGRAM RISER MEKANIKAL / MECHANICAL RISER SLD',
-    DrawingSeries.electricalLayout => withName('DENAH INSTALASI LISTRIK'),
-    DrawingSeries.electricalDetail => 'DIAGRAM PANEL / ELECTRICAL SLD',
+    DrawingSeries.general =>
+      name.isEmpty ? t.header(DwgText.titleGeneral) : drawingUpper(name),
+    DrawingSeries.mechanicalPlan => withName(DwgText.titlePlan),
+    DrawingSeries.mechanicalDetail => withName(DwgText.titleDetail),
+    DrawingSeries.mechanicalRiser => t.header(DwgText.titleMechanicalRiser),
+    DrawingSeries.electricalLayout => withName(DwgText.titleElectricalLayout),
+    DrawingSeries.electricalDetail => t.header(DwgText.titleElectricalSld),
     DrawingSeries.electricalOverview =>
-      'DIAGRAM SATU GARIS GEDUNG / BUILDING SINGLE-LINE',
-    DrawingSeries.electricalRiser => 'DIAGRAM RISER LISTRIK / ELECTRICAL RISER',
-    DrawingSeries.electricalPowerOneLine => 'DIAGRAM DAYA / POWER ONE-LINE',
-    DrawingSeries.equipmentSchedule => 'JADWAL PERALATAN / EQUIPMENT SCHEDULE',
-    DrawingSeries.panelSchedule => 'JADWAL PANEL / PANEL SCHEDULES',
+      t.header(DwgText.titleBuildingSingleLine),
+    DrawingSeries.electricalRiser => t.header(DwgText.titleElectricalRiser),
+    DrawingSeries.electricalPowerOneLine =>
+      t.header(DwgText.titlePowerOneLine),
+    DrawingSeries.equipmentSchedule =>
+      t.header(DwgText.titleEquipmentSchedule),
+    DrawingSeries.panelSchedule => t.header(DwgText.titlePanelSchedules),
   };
 }
 
@@ -618,6 +691,23 @@ double legendInlineCodeGapPt(ServiceType s) =>
     helveticaTextWidth(riserServiceCode(s), kLegendInlineCodePt) +
     2 * 0.3 * kLegendInlineCodePt;
 
+/// Consultant-draft round H — the size (points) a legend ROW name prints
+/// at: 8 pt, or on an [DrawingChrome.issuedLayout] sheet as much smaller
+/// (never below the 7 pt printed minimum) as fits the right-hand strip
+/// beside its [swatchW] swatch.
+double legendRowPt(DrawingChrome chrome, String text, double swatchW) {
+  if (!chrome.issuedLayout) return kLetterLegendRowPt;
+  const avail = kSheetStripW - 2 * kLegendFrameInset;
+  final room = avail - swatchW - 6;
+  final w8 = helveticaTextWidth(text, kLetterLegendRowPt);
+  if (w8 <= room) return kLetterLegendRowPt;
+  return math.max(kLetterMinPrintedPt, kLetterLegendRowPt * room / w8);
+}
+
+/// A font size: whole numbers bare (`8`), else two decimals.
+String _fsz(double v) =>
+    (v - v.roundToDouble()).abs() < 1e-6 ? '${v.round()}' : _n(v);
+
 String pdfLegend(
   DrawingChrome chrome, {
   required double originX,
@@ -634,7 +724,7 @@ String pdfLegend(
   final swatchW = inlineCodes ? kLegendSwatchInlinePt : _kLegendSwatchPt;
   // Round 33 — the note rows sit BELOW the service rows (origin = the last
   // note row), each a 7 pt text line.
-  final notes = chrome.legendNotes;
+  final notes = chrome.printedLegendNotes;
   final baseY = originY + notes.length * _kLegendNoteRowH;
   for (var i = 0; i < notes.length; i++) {
     cs.writeln('BT /F1 7 Tf 0 0 0 rg '
@@ -666,16 +756,19 @@ String pdfLegend(
             break; // never produced by the plan-symbol library
         }
       }
-      cs.writeln('BT /F1 8 Tf 0 0 0 rg '
+      final sym = chrome.legendSymbolText(i);
+      cs.writeln('BT /F1 ${_fsz(legendRowPt(chrome, sym, swatchW))} Tf 0 0 0 rg '
           '${_n(originX + swatchW + 6)} ${_n(y)} Td '
-          '(${_pdfText(chrome.legendSymbolName(i))}) Tj ET');
+          '(${_pdfText(sym)}) Tj ET');
     }
     originY += symbols.length * _kLegendSymbolRowH;
   }
   // Title above the rows.
   final titleY = originY + chrome.legendServices.length * rowH + 4;
-  cs.writeln('BT /F1 9 Tf 0 0 0 rg '
-      '${_n(originX)} ${_n(titleY)} Td (${_pdfText('LEGEND')}) Tj ET');
+  // Consultant-draft round G — the legend heading on the lettering ladder's
+  // sub-title rung (3.5 mm; was 9 pt).
+  cs.writeln('BT /F1 ${_n(kLetterSubtitlePt)} Tf 0 0 0 rg '
+      '${_n(originX)} ${_n(titleY)} Td (${_pdfText(chrome.legendHeading)}) Tj ET');
   cs.writeln(pdfLineWidthOp(kLwBranchMm)); // round B: legend swatches
   var y = originY + (chrome.legendServices.length - 1) * rowH;
   for (final s in chrome.legendServices) {
@@ -708,9 +801,10 @@ String pdfLegend(
           '${_n(y + 3 - 0.36 * kLegendInlineCodePt)} Td '
           '(${_pdfText(code)}) Tj ET');
     }
-    cs.writeln('BT /F1 8 Tf 0 0 0 rg '
+    final svc = chrome.legendServiceText(s);
+    cs.writeln('BT /F1 ${_fsz(legendRowPt(chrome, svc, swatchW))} Tf 0 0 0 rg '
         '${_n(originX + swatchW + 6)} ${_n(y)} Td '
-        '(${_pdfText(serviceChromeLabel(s))}) Tj ET');
+        '(${_pdfText(svc)}) Tj ET');
     y -= rowH;
   }
   return cs.toString();
@@ -771,6 +865,34 @@ List<(String, String)> titleBlockRows(
           r.$2.trim().isNotEmpty || kTitleBlockSignOffRows.contains(r.$1))
       .toList();
 }
+
+/// Consultant-draft round G — the PRINTED text of title-block row key
+/// [label] (a [titleBlockRows] key) in [language]: the key itself when
+/// bilingual / English, the Indonesian label otherwise
+/// ([DrawingStrings.titleBlockLabel]). The row keys stay English so every
+/// writer and parser identifies rows the same way.
+String titleBlockLabelText(String label, DrawingLanguage language) {
+  final k = _kTitleBlockLabelKeys[label];
+  return k == null ? label : DrawingStrings(language).titleBlockLabel(k);
+}
+
+const Map<String, DwgText> _kTitleBlockLabelKeys = {
+  'PROJECT': DwgText.tbProject,
+  'ADDRESS': DwgText.tbAddress,
+  'OWNER': DwgText.tbOwner,
+  'CLIENT': DwgText.tbClient,
+  'CONSULTANT': DwgText.tbConsultant,
+  'TITLE': DwgText.tbTitle,
+  'DWG NO': DwgText.tbDwgNo,
+  'REV': DwgText.tbRev,
+  'STATUS': DwgText.tbStatus,
+  'SCALE': DwgText.tbScale,
+  'DATE': DwgText.tbDate,
+  'DRAWN': DwgText.tbDrawn,
+  'CHECKED': DwgText.tbChecked,
+  'APPROVED': DwgText.tbApproved,
+  'SHEET': DwgText.tbSheet,
+};
 
 /// The N20 sign-off rows a title block keeps as ruled blank cells.
 const kTitleBlockSignOffRows = {'DRAWN', 'CHECKED', 'APPROVED'};
@@ -904,7 +1026,11 @@ List<TitleBlockRevisionRow> titleBlockRevisionRows(DrawingChrome chrome) {
   const descW =
       kPdfTitleBlockWidth - kTitleBlockRevColW - kTitleBlockRevDateColW - 6;
   return [
-    (rev: 'REV', date: 'DATE', description: const ['DESCRIPTION']),
+    (
+      rev: chrome.strings.titleBlockLabel(DwgText.tbRev),
+      date: chrome.strings.titleBlockLabel(DwgText.tbRevDate),
+      description: [chrome.strings.titleBlockLabel(DwgText.tbRevDescription)],
+    ),
     for (final r in latest)
       (
         rev: r.rev.trim(),
@@ -990,12 +1116,15 @@ double fitTitleFontSize(String text, double cellW,
 /// single-line auto-fit (`sld_plot_fit.dart`) never lets a label plot below
 /// this when there is clear space for it, and the fixed page chrome (title-block
 /// field names, plan sub-labels) is set at this size or larger.
-const double kMinPlotLabelPt = 7.0;
+const double kMinPlotLabelPt = kLetterMinPrintedPt;
 
 /// Plotted size (points) of the drawing TITLE in the [pdfTitleBlock]. ISO 7200
 /// asks for a sheet title noticeably larger than the body text. 14 pt is about
-/// 3.5 mm, and a long title WRAPS onto extra lines instead of shrinking.
-const double kTitleBlockTitlePt = 14.0;
+/// 4.9 mm, and a long title WRAPS onto extra lines instead of shrinking.
+/// Consultant-draft round G — KEPT off the 5 mm ladder rung and named
+/// ([kLetterTitleBlockTitlePt]): at 14.17 pt 'MECHANICAL RISER' wraps to a
+/// third line and the office riser's lowest page printed at 6.94 pt.
+const double kTitleBlockTitlePt = kLetterTitleBlockTitlePt;
 
 /// The smallest size the title-block TITLE may shrink to. A title only shrinks
 /// when ONE word is too wide for the cell at [kTitleBlockTitlePt], which is
@@ -1127,7 +1256,8 @@ const double kPdfTitleBlockWidth = 190.0;
     final ty = rowTop - rowH + 3.5;
     // Muted label cell (grey), at the minimum plotted size.
     cs.writeln('BT /F1 ${_n(kMinPlotLabelPt)} Tf 0.4 0.4 0.4 rg '
-        '${_n(x0 + 3)} ${_n(ty)} Td (${_pdfText(label)}) Tj ET');
+        '${_n(x0 + 3)} ${_n(ty)} Td '
+        '(${_pdfText(titleBlockLabelText(label, chrome.language))}) Tj ET');
     // Value cell (black). A blank sign-off cell (DRAWN/CHECKED/APPROVED with no
     // name) is a ruled cell for hand completion (N20) — its rules + label stay,
     // only the (empty) value TEXT is omitted.
@@ -1229,6 +1359,21 @@ const double kScaleBarFrameInset = 16.0;
 /// so the legend title and swatches don't sit on the frame (drafting-9).
 const double kLegendFrameInset = 8.0;
 
+/// Consultant-draft round H (2026-11-28) — the width (points) of an issued
+/// sheet's right-hand strip (legend, notes, scale bar, key table, title
+/// block): the title block's own width.
+const double kSheetStripW = kPdfTitleBlockWidth;
+
+/// Round H — the clear gap (points) between the drawing viewport and the
+/// right-hand strip.
+const double kSheetStripGap = 8.0;
+
+/// Round H — the plotted scales an issued plan / electrical layout may print
+/// at: the LARGEST of 1 : 50 / 1 : 100 / 1 : 200 that fits the viewport, then
+/// the coarser rungs of [kPlanScaleLadder] (never 1 : 20 — a detail sheet
+/// owns the enlargements).
+const kIssuedPlanScaleLadder = <int>[50, 100, 200, 250, 500, 1000];
+
 /// The ladder of "nice" real scale-bar lengths, in metres, for
 /// [pdfScaleBarReal] — a drafting-office convention (not an SNI clause).
 const _pdfScaleLadderM = <double>[1, 2, 5, 10, 20, 50, 100];
@@ -1292,21 +1437,24 @@ LabelBox? pdfLegendBox(
   bool inlineCodes = false,
 }) {
   final n = chrome.legendServices.length;
-  final notes = chrome.legendNotes;
+  final notes = chrome.printedLegendNotes;
   final symbols = chrome.legendSymbols;
   if (n == 0 && notes.isEmpty && symbols.isEmpty) return null;
   // Round C — the wider swatch column with inline codes ([pdfLegend]).
   final sw = inlineCodes ? kLegendSwatchInlinePt : _kLegendSwatchPt;
-  var w = helveticaTextWidth('LEGEND', 9);
+  var w = helveticaTextWidth(chrome.legendHeading, kLetterSubtitlePt);
   for (final s in chrome.legendServices) {
-    w = math.max(w, sw + 6 + helveticaTextWidth(serviceChromeLabel(s), 8));
+    final t = chrome.legendServiceText(s);
+    w = math.max(
+        w, sw + 6 + helveticaTextWidth(t, legendRowPt(chrome, t, sw)));
   }
   for (final t in notes) {
     w = math.max(w, helveticaTextWidth(t, 7));
   }
   for (var i = 0; i < symbols.length; i++) {
+    final t = chrome.legendSymbolText(i);
     w = math.max(
-        w, sw + 6 + helveticaTextWidth(chrome.legendSymbolName(i), 8));
+        w, sw + 6 + helveticaTextWidth(t, legendRowPt(chrome, t, sw)));
   }
   return (
     minX: originX - 2,
@@ -1412,6 +1560,48 @@ String pdfNorthArrow(
   return cs.toString();
 }
 
+/// Consultant-draft round H (2026-11-28) — the DXF twin of [pdfNorthArrow]:
+/// the same shaft, filled head (an R12 SOLID) and 'N' at ([cx], [cy]) of
+/// radius [r] in a y-up world, rotated by [DrawingChrome.northAngleRad], on
+/// [layer] with the 'N' at text height [textH]. A sheet whose PDF draws the
+/// arrow writes this so its DXF carries it too.
+String dxfNorthArrowEntities(
+  DrawingChrome chrome, {
+  required double cx,
+  required double cy,
+  required double r,
+  required double textH,
+  required String layer,
+}) {
+  final a = -chrome.northAngleRad;
+  final ca = math.cos(a), sa = math.sin(a);
+  (double, double) rot(double dx, double dy) =>
+      (cx + dx * ca - dy * sa, cy + dx * sa + dy * ca);
+  final tip = rot(0, r), tail = rot(0, -r);
+  final left = rot(-r * 0.45, -r * 0.2), right = rot(r * 0.45, -r * 0.2);
+  final label = rot(0, r + 7 * r / 16);
+  final b = StringBuffer();
+  _g(b, 0, 'LINE');
+  _g(b, 8, layer);
+  _g(b, 10, tail.$1);
+  _g(b, 20, tail.$2);
+  _g(b, 11, tip.$1);
+  _g(b, 21, tip.$2);
+  _g(b, 0, 'SOLID');
+  _g(b, 8, layer);
+  for (final (k, p) in [(0, tip), (1, left), (2, right), (3, right)]) {
+    _g(b, 10 + k, p.$1);
+    _g(b, 20 + k, p.$2);
+  }
+  _g(b, 0, 'TEXT');
+  _g(b, 8, layer);
+  _g(b, 10, label.$1 - 3 * r / 16);
+  _g(b, 20, label.$2 - 3 * r / 16);
+  _g(b, 40, textH);
+  _g(b, 1, 'N');
+  return b.toString();
+}
+
 // ── DXF chrome (entity fragments, world space y-up) ─────────────────────────
 
 void _g(StringBuffer b, int code, Object value) {
@@ -1475,7 +1665,7 @@ String dxfChrome(
     _g(b, 10, minX + u * 3.6);
     _g(b, 20, ly - txt / 2);
     _g(b, 40, txt);
-    _g(b, 1, _dxfText(serviceChromeLabel(s)));
+    _g(b, 1, _dxfText(chrome.legendServiceText(s)));
     ly -= txt * 2.0;
   }
   // Round 33 — the sheet notes under the swatch rows.
@@ -1612,7 +1802,7 @@ String dxfPlanChrome(
   if (chrome.legendServices.isNotEmpty ||
       chrome.legendNotes.isNotEmpty ||
       chrome.legendSymbols.isNotEmpty) {
-    text(kDxfLayerLegend, minX, ly, txt, 'LEGEND');
+    text(kDxfLayerLegend, minX, ly, txt, chrome.legendHeading);
     ly -= 7 * u;
     for (final svc in chrome.legendServices) {
       final lt =
@@ -1637,7 +1827,8 @@ String dxfPlanChrome(
         text(kDxfLayerLegend, minX + sw / 2 - helveticaTextWidth(code, ch) / 2,
             ly + txt / 2 - 0.36 * ch, ch, code);
       }
-      text(kDxfLayerLegend, minX + 15 * u, ly, txt, serviceChromeLabel(svc));
+      text(kDxfLayerLegend, minX + 15 * u, ly, txt,
+          chrome.legendServiceText(svc));
       ly -= 6 * u;
     }
     // Round 34 — the symbol key: each glyph (the plan-symbol library, one
@@ -1663,11 +1854,11 @@ String dxfPlanChrome(
         }
       }
       text(kDxfLayerLegend, minX + 15 * u, ly, txt,
-          chrome.legendSymbolName(si));
+          chrome.legendSymbolText(si));
       ly -= 6 * u;
     }
     // Round 33 — the sheet notes under the swatch rows (PDF == DXF text).
-    for (final t in chrome.legendNotes) {
+    for (final t in chrome.printedLegendNotes) {
       text(kDxfLayerLegend, minX, ly, txt * 0.8, t);
       ly -= 5 * u;
     }
@@ -2036,7 +2227,10 @@ String dxfTitleBlock(
     final rowBot = rowTop - rowH;
     if (i > 0 && first) line(x0, rowTop, x0 + blockW, rowTop);
     final ty = rowBot + txt * 0.5;
-    if (first) text(x0 + 3 * k, ty, txt * 0.7, label);
+    if (first) {
+      text(x0 + 3 * k, ty, txt * 0.7,
+          titleBlockLabelText(label, chrome.language));
+    }
     // A blank sign-off cell (N20) stays a ruled cell — the label + rules draw,
     // the empty value TEXT is omitted.
     if (value.trim().isNotEmpty) {
@@ -2120,7 +2314,13 @@ List<(String, String)> dxfFrameTitleRows(DrawingChrome? chrome,
         ...() {
           final vl = titleBlockValueLines(label, value);
           return [
-            for (var k = 0; k < vl.length; k++) (k == 0 ? label : '', vl[k]),
+            for (var k = 0; k < vl.length; k++)
+              (
+                k == 0
+                    ? titleBlockLabelText(label, chrome.language)
+                    : '',
+                vl[k]
+              ),
           ];
         }(),
   ];
@@ -2181,6 +2381,7 @@ PlottedScale snapPlottedScale({
   required bool hasContent,
   required String paperLabel,
   int? minDenominator,
+  List<int> ladder = kPlanScaleLadder,
 }) {
   var scale = rawScale;
   if (metersPerPixel != null && metersPerPixel > 0 && hasContent) {
@@ -2193,7 +2394,7 @@ PlottedScale snapPlottedScale({
     final rawN = math.max(metersPerPixel * 1000 / (scale * mmPerPoint),
         (minDenominator ?? 0).toDouble());
     int? snappedN;
-    for (final n in kPlanScaleLadder) {
+    for (final n in ladder) {
       if (n >= rawN - 1e-9) {
         snappedN = n;
         break;
@@ -2214,7 +2415,7 @@ PlottedScale snapPlottedScale({
 /// The plotted text height (paper millimetres) a calibrated DXF plan writes
 /// its annotation at: ISO 3098's 2.5 mm minimum. A DXF TEXT height is the
 /// capital height, so this is 2.5 mm capitals on paper (drafting-6).
-const double kMinPlotTextMm = 2.5;
+const double kMinPlotTextMm = kLetterAnnotationMm;
 
 /// The paper-millimetre drawing area of an A3 plan sheet: the page less the
 /// 40 pt frame margins, and less a 160 pt strip for the title block (the
@@ -2822,6 +3023,24 @@ String dxfUnderlayEntities(
 // cross-reference assembly. They live here as pure helpers so the two stay in
 // lockstep; extraction is byte-identical (no output change).
 
+/// Consultant-draft round H — the sheet-pixel box a VECTOR [underlay]
+/// actually draws: its drawing's bounds mapped through
+/// [VectorPlanUnderlay.toSheetPx] and clamped to the sheet frame. Null for a
+/// raster underlay (it covers the whole frame) or an empty / degenerate
+/// drawing. Pure.
+LabelBox? planUnderlayDrawnBoundsPx(PlanUnderlay underlay) {
+  if (underlay is! VectorPlanUnderlay) return null;
+  final b = underlay.drawing.bounds;
+  if (!(b.width > 0 || b.height > 0)) return null;
+  final (ax, ay) = underlay.toSheetPx(b.minX, b.minY);
+  final (cx, cy) = underlay.toSheetPx(b.maxX, b.maxY);
+  final w = underlay.sheetWidthPx, h = underlay.sheetHeightPx;
+  final x0 = math.max(0.0, math.min(ax, cx)), x1 = math.min(w, math.max(ax, cx));
+  final y0 = math.max(0.0, math.min(ay, cy)), y1 = math.min(h, math.max(ay, cy));
+  if (!(x1 > x0 || y1 > y0)) return null;
+  return (minX: x0, minY: y0, maxX: x1, maxY: y1);
+}
+
 /// The screen-pixel fit bounds for the [sheetId]/[floorIndex] slice of [net]
 /// plus any [underlay] frame — the exact accumulation both plan exporters use.
 /// Runs contribute both endpoints only when both are on the floor; risers
@@ -2834,8 +3053,9 @@ String dxfUnderlayEntities(
   Network net,
   String sheetId,
   int floorIndex,
-  PlanUnderlay? underlay,
-) {
+  PlanUnderlay? underlay, {
+  bool underlayDrawnExtent = false,
+}) {
   bool onFloor(NetNode n) => n.sheetId == sheetId && n.floorIndex == floorIndex;
   var minX = double.infinity, minY = double.infinity;
   var maxX = -double.infinity, maxY = -double.infinity;
@@ -2869,10 +3089,22 @@ String dxfUnderlayEntities(
   }
 
   if (underlay != null) {
-    minX = math.min(minX, 0);
-    minY = math.min(minY, 0);
-    maxX = math.max(maxX, underlay.sheetWidthPx);
-    maxY = math.max(maxY, underlay.sheetHeightPx);
+    final drawn = underlayDrawnExtent ? planUnderlayDrawnBoundsPx(underlay) : null;
+    if (drawn != null) {
+      // Consultant-draft round H — a vector background joins the fit by
+      // what it DRAWS (clamped to its sheet frame), not by the frame: an
+      // architectural plan drawn in a corner of its sheet no longer leaves
+      // the issued drawing small in the viewport.
+      minX = math.min(minX, drawn.minX);
+      minY = math.min(minY, drawn.minY);
+      maxX = math.max(maxX, drawn.maxX);
+      maxY = math.max(maxY, drawn.maxY);
+    } else {
+      minX = math.min(minX, 0);
+      minY = math.min(minY, 0);
+      maxX = math.max(maxX, underlay.sheetWidthPx);
+      maxY = math.max(maxY, underlay.sheetHeightPx);
+    }
   }
 
   final hasContent = minX.isFinite;

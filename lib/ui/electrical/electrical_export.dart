@@ -132,10 +132,12 @@ DrawingChrome electricalLayoutChrome(WidgetRef ref, String sheetId) {
         }();
   final k = list.indexOf(sheetId) + 1;
   return electricalExportChrome(ref,
-      series: DrawingSeries.electricalLayout,
-      index: k < 1 ? 1 : k,
-      sheetIndex: k < 1 ? 1 : k,
-      sheetTotal: list.isEmpty ? 1 : list.length);
+          series: DrawingSeries.electricalLayout,
+          index: k < 1 ? 1 : k,
+          sheetIndex: k < 1 ? 1 : k,
+          sheetTotal: list.isEmpty ? 1 : list.length)
+      // Consultant-draft round H — the issued layout (right-hand strip).
+      .withIssuedLayout();
 }
 
 /// C5 — the per-panel breaking-capacity map (panel id → Icu, kA) for the SLD
@@ -380,6 +382,7 @@ Future<void> exportElectricalPlanPdf(WidgetRef ref) => runExportGuarded(
           dateString: DateTime.now().toIso8601String().split('T').first,
           chrome: electricalLayoutChrome(ref, sheet.id).withTitle(
               drawingSeriesTitle(DrawingSeries.electricalLayout,
+            language: ref.read(documentControlProvider).drawingLanguage,
                   sheetName: sheet.name)),
           metersPerPixel: mech.calibrationFor(sheet.id)?.metersPerPixel,
           underlay: await buildPlanUnderlay(sheet),
@@ -427,6 +430,7 @@ Future<void> exportElectricalPlanDxf(WidgetRef ref) => runExportGuarded(
         final projectName = electricalSheetProjectName(ref) ?? 'electrical';
         final chrome = electricalLayoutChrome(ref, sheet.id).withTitle(
             drawingSeriesTitle(DrawingSeries.electricalLayout,
+            language: ref.read(documentControlProvider).drawingLanguage,
                 sheetName: sheet.name));
         final metersPerPixel = mech.calibrationFor(sheet.id)?.metersPerPixel;
         final underlay = await buildPlanUnderlay(sheet);

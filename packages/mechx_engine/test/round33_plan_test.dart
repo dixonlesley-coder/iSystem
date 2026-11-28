@@ -217,7 +217,7 @@ void main() {
         sheetId: 's',
         floorIndex: 0,
         fixtureTags: const {'a': 'Ablution tap', 'w': 'WC'});
-    expect(notes, ['WC water closet']);
+    expect(notes, ['WC kloset']);
   });
 
   test('fixtures carry their plan codes in both formats', () {
@@ -233,9 +233,10 @@ void main() {
   test('the CL datum + fixture key + fall rule are stated once, PDF == DXF',
       () {
     expect(notes, [
-      'WC water closet - LAV lavatory',
-      "CL = pipe centreline above this floor's FFL (Lantai 4 FFL +16.00)",
-      'Drain fall: <= DN65 at 1:50 min, DN75-150 at 1:100 min, else 1:100',
+      'WC kloset - LAV wastafel',
+      'CL = sumbu pipa di atas FFL lantai ini (Lantai 4 FFL +16.00)',
+      'Kemiringan pipa buangan: <= DN65 min 1:50, DN75-150 min 1:100, '
+          'selainnya 1:100',
     ]);
     final p = pdf(), d = dxf();
     for (final n in notes) {

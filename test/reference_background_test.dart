@@ -24,14 +24,16 @@ void main() {
     // Pure: the same inputs give the same text.
     expect(referenceBackgroundDxf(size, const [(200, 100), (600, 300)]), text);
     final d = parseDxf(text)!;
-    // Frame 4 + outline 4 + core 4 LINEs, 4 x 3 column CIRCLEs.
-    expect(d.polylines.length, 12);
+    // Consultant-draft round H — outline 4 + core 4 LINEs (no frame
+    // rectangle beside content), 4 x 3 column CIRCLEs.
+    expect(d.polylines.length, 8);
     expect(d.circles.length, 12);
-    // The drawing bounds ARE the sheet frame (world y up, sheet px 1:1).
-    expect(d.bounds.minX, 0);
-    expect(d.bounds.minY, 0);
-    expect(d.bounds.maxX, 1000);
-    expect(d.bounds.maxY, 500);
+    // The drawing bounds are what it draws: the outline (world x 160..640,
+    // y 160..440) grown by the 8 px column radius.
+    expect(d.bounds.minX, 152);
+    expect(d.bounds.minY, 152);
+    expect(d.bounds.maxX, 648);
+    expect(d.bounds.maxY, 448);
     // The outline is the content box grown by 40 px: sheet px (160, 60) –
     // (640, 340), i.e. world x 160..640, y 500 − 340 = 160 .. 500 − 60 = 440;
     // the first column sits on its top-left corner (160, 440).

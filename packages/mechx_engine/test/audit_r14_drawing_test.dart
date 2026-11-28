@@ -276,7 +276,7 @@ void main() {
       for (final t in titles.values) {
         expect(t.codeUnits.every((c) => c >= 0x20 && c < 0x7f), isTrue);
       }
-      expect(titles[DrawingSeries.mechanicalPlan], 'PLAN - Lantai 1');
+      expect(titles[DrawingSeries.mechanicalPlan], 'DENAH / PLAN - LANTAI 1');
       expect(drawingSeriesTitle(DrawingSeries.electricalOverview),
           isNot(drawingSeriesTitle(DrawingSeries.electricalDetail)));
     });

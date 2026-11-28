@@ -297,7 +297,7 @@ void main() {
           .where((l) => l.text.startsWith('LANJUT KE '))
           .map((l) => l.text)
           .toSet();
-      expect(lanjut, {'LANJUT KE Lantai 12', 'LANJUT KE Lantai 1'});
+      expect(lanjut, {'LANJUT KE LANTAI 12', 'LANJUT KE LANTAI 1'});
     });
   });
 

@@ -116,8 +116,9 @@ void main() {
       sprinklerHazard: 'light hazard',
     );
     expect(notes, [
-      'HYD hydrant box',
-      'Sprinkler heads: K 80 (L/min/bar^0.5), light hazard - VERIFY head model',
+      'HYD kotak hidran',
+      'Kepala sprinkler: K 80 (L/min/bar^0.5), light hazard - VERIFIKASI '
+          'model kepala',
     ]);
     // Another sheet (no heads drawn on it) states nothing.
     expect(

@@ -18,12 +18,13 @@ library;
 import 'dart:math' as math;
 import 'dart:typed_data';
 
+import '../geometry/dxf_drawing.dart';
 import '../network/network.dart';
 import '../sizing/network_sizing.dart';
 import '../units.dart';
 import 'drawing_chrome.dart';
 import 'dxf_export.dart';
-import 'plan_annotation_layout.dart' show kPlanLabelTextMm;
+import 'plan_annotation_layout.dart' show kPlanLabelTextMm, kPlanPaperMmPerPt;
 import 'plan_detail.dart';
 import 'plan_pdf_export.dart';
 import 'plan_symbols.dart' show fixturePlanCode, kFixturePlanCodeNames;
@@ -74,6 +75,12 @@ class PlanDetailSheetPlot {
   List<LabelBox> get keyTableAvoidPx => [for (final d in details) d.frameMm];
   final PlanMarks marks;
   final List<LabelBox> occupiedMm;
+
+  /// Consultant-draft round H — the plan's VECTOR background clipped to each
+  /// detail window and mapped into the sheet's paper millimetres (a synthetic
+  /// underlay whose sheet pixel is one paper mm), printed beneath the
+  /// details in BOTH the PDF and the DXF; null without a vector background.
+  final VectorPlanUnderlay? background;
   const PlanDetailSheetPlot({
     required this.details,
     required this.net,
@@ -87,8 +94,60 @@ class PlanDetailSheetPlot {
     this.breakMarks = 0,
     required this.marks,
     required this.occupiedMm,
+    this.background,
   });
 }
+
+/// Consultant-draft round H — the chord segments (sheet pixels, y-down) a
+/// vector [underlay] draws: polyline segments, and circles / arcs as
+/// [kDetailBackgroundArcSteps]-step chords per full turn.
+List<(double, double, double, double)> planUnderlaySegmentsPx(
+    VectorPlanUnderlay underlay) {
+  final out = <(double, double, double, double)>[];
+  void seg(double ax, double ay, double bx, double by) {
+    final (x1, y1) = underlay.toSheetPx(ax, ay);
+    final (x2, y2) = underlay.toSheetPx(bx, by);
+    out.add((x1, y1, x2, y2));
+  }
+
+  final d = underlay.drawing;
+  for (final pl in d.polylines) {
+    for (var i = 1; i < pl.points.length; i++) {
+      seg(pl.points[i - 1].x, pl.points[i - 1].y, pl.points[i].x,
+          pl.points[i].y);
+    }
+    if (pl.closed && pl.points.length > 2) {
+      seg(pl.points.last.x, pl.points.last.y, pl.points.first.x,
+          pl.points.first.y);
+    }
+  }
+  void arc(DxfPoint c, double r, double a0, double a1) {
+    var sweep = a1 - a0;
+    while (sweep <= 0) {
+      sweep += 2 * math.pi;
+    }
+    final n = math.max(2, (kDetailBackgroundArcSteps * sweep / (2 * math.pi))
+        .ceil());
+    for (var i = 0; i < n; i++) {
+      final t0 = a0 + sweep * i / n, t1 = a0 + sweep * (i + 1) / n;
+      seg(c.x + r * math.cos(t0), c.y + r * math.sin(t0),
+          c.x + r * math.cos(t1), c.y + r * math.sin(t1));
+    }
+  }
+
+  for (final c in d.circles) {
+    arc(c.center, c.radius, 0, 2 * math.pi);
+  }
+  for (final a in d.arcs) {
+    arc(a.center, a.radius, a.startDeg * math.pi / 180,
+        a.endDeg * math.pi / 180);
+  }
+  return out;
+}
+
+/// Round H — chords per full turn when a background circle / arc is clipped
+/// into a detail window.
+const int kDetailBackgroundArcSteps = 48;
 
 /// Clip segment a→b to [r] (Liang–Barsky); null when it misses.
 (double, double, double, double)? _clip(
@@ -151,10 +210,11 @@ List<LabelBox> planDetailOutsideFrames(List<LabelBox> frames, LabelBox area) {
 
 /// The caption strip under each frame: title + scale (16 mm), plus one line
 /// per distinct MATCH LINE neighbour of a split piece (S1).
-double planDetailCaptionMm(List<PlanDetailCallout> details) {
+double planDetailCaptionMm(List<PlanDetailCallout> details,
+    {DrawingLanguage language = kDefaultDrawingLanguage}) {
   var k = 0;
   for (final d in details) {
-    k = math.max(k, {for (final m in d.matches) m.caption}.length);
+    k = math.max(k, {for (final m in d.matches) m.captionIn(language)}.length);
   }
   return k == 0 ? 16 : 16 + 1.6 * kPlanLabelTextMm * k + 2;
 }
@@ -172,9 +232,17 @@ PlanDetailSheetPlot planDetailSheetPlot({
   required LabelBox areaMm,
   Map<String, String>? edgeTags,
   Map<String, String>? edgeElevationLabels,
+  DrawingLanguage language = kDefaultDrawingLanguage,
+  PlanUnderlay? underlay,
 }) {
   bool onFloor(NetNode n) => n.sheetId == sheetId && n.floorIndex == floorIndex;
   const ts = kPlanLabelTextMm;
+  // Round H — the background chords, once (clipped per window below).
+  final bgSegs =
+      underlay is VectorPlanUnderlay ? planUnderlaySegmentsPx(underlay) : null;
+  final bgMm = <DxfPolyline>[];
+  const pageHmm = 841.89 * kPlanPaperMmPerPt; // A3 landscape
+  final strings = DrawingStrings(language);
   final sizesM = [
     for (final d in details)
       (
@@ -183,7 +251,7 @@ PlanDetailSheetPlot planDetailSheetPlot({
       ),
   ];
   // S1 — a split piece's MATCH LINE caption takes a third caption line.
-  final capMm = planDetailCaptionMm(details);
+  final capMm = planDetailCaptionMm(details, language: language);
   // Drawing backlog I-3 (b) — several details on one sheet each at its OWN
   // scale (the one it was laid out and checked at,
   // [PlanDetailCallout.scale]) when every detail carries one and they all
@@ -239,6 +307,19 @@ PlanDetailSheetPlot planDetailSheetPlot({
     plots.add(PlanDetailPlot(d, n, frame, clip));
     double mx(double x) => vcx + (x - rcx) * k;
     double my(double y) => vcy + (y - rcy) * k;
+    // Round H — the background inside this window (clipped to the window's
+    // view, mapped to paper mm, written y-up about the page height).
+    if (bgSegs != null) {
+      for (final (ax, ay, bx, by) in bgSegs) {
+        final cut = _clip(ax, ay, bx, by, clip);
+        if (cut == null) continue;
+        final (x1, y1, x2, y2) = cut;
+        bgMm.add(DxfPolyline([
+          DxfPoint(mx(x1), pageHmm - my(y1)),
+          DxfPoint(mx(x2), pageHmm - my(y2)),
+        ]));
+      }
+    }
 
     String fresh(String base) {
       var id = base;
@@ -315,6 +396,17 @@ PlanDetailSheetPlot planDetailSheetPlot({
         if (seg == null) continue;
         final (x1, y1, x2, y2) = seg;
         if ((x2 - x1).abs() + (y2 - y1).abs() < 1e-9) continue;
+        // Consultant-draft round H — a run the window only GRAZES (cut at
+        // both ends, a sliver shorter than one break mark's reach across
+        // the edge) is not shown: it printed a lone break mark on the
+        // window edge with no visible run (office M-501 Detail E).
+        if (idOf[a.id] == null &&
+            idOf[c.id] == null &&
+            math.sqrt(math.pow(mx(x2) - mx(x1), 2) +
+                    math.pow(my(y2) - my(y1), 2)) <
+                kPlanDetailGrazeMm) {
+          continue;
+        }
         final fromId = idOf[a.id] ?? bare(a.id, mx(x1), my(y1), floorIndex);
         final toId = idOf[c.id] ?? bare(c.id, mx(x2), my(y2), floorIndex);
         // Fix round 6 part 3 (T4) — a run the window cuts ends in a break
@@ -379,15 +471,18 @@ PlanDetailSheetPlot planDetailSheetPlot({
       lines.add(PlanMarkLine(ax, ay, bx, by));
     }
     final capY = frame.maxY + 6.5;
-    final title = 'DETAIL ${d.letter}';
-    texts.add(PlanMarkText(frame.minX, capY, 5, title));
-    final scaleText = 'SKALA 1 : $n';
+    final title = drawingUpper('${strings.header(DwgText.titleDetail)} '
+        '${d.letter}');
+    texts.add(PlanMarkText(frame.minX, capY, kLetterTitleMm, title));
+    // A detail caption is a callout: Indonesian when bilingual (the window
+    // is as narrow as its plot; `SKALA / SCALE 1 : 50` ran into the next).
+    final scaleText = strings.callout(DwgText.detailScale, {'n': '$n'});
     texts.add(PlanMarkText(frame.minX, capY + 1.6 * ts, ts, scaleText));
     // Fix round 3 — measured (Helvetica) caption widths, and a bar that
     // would run past its frame's right edge (out of the sheet) is
     // right-aligned to the frame when that still clears the caption.
     final capEnd = frame.minX +
-        math.max(helveticaTextWidth(title, 5) * 1.06,
+        math.max(helveticaTextWidth(title, kLetterTitleMm) * 1.06,
             helveticaTextWidth(scaleText, ts));
     var barX = capEnd + 8;
     var barLen = planDetailScaleBarLength(n);
@@ -421,8 +516,9 @@ PlanDetailSheetPlot planDetailSheetPlot({
         final (x1, y1, x2, y2) = seg;
         lines.add(PlanMarkLine(x1, y1, x2, y2, dashed: true, heavy: true));
       }
-      if (captioned.add(m.caption)) {
-        texts.add(PlanMarkText(frame.minX, my0, ts, m.caption));
+      final mCaption = m.captionIn(language);
+      if (captioned.add(mCaption)) {
+        texts.add(PlanMarkText(frame.minX, my0, ts, mCaption));
         my0 += 1.6 * ts;
       }
     }
@@ -441,8 +537,26 @@ PlanDetailSheetPlot planDetailSheetPlot({
     marks: PlanMarks(lines: lines, texts: texts),
     occupiedMm:
         planDetailOutsideFrames([for (final p in plots) p.frameMm], areaMm),
+    background: bgMm.isEmpty
+        ? null
+        : VectorPlanUnderlay(
+            drawing: DxfDrawing(
+                polylines: bgMm,
+                circles: const [],
+                arcs: const [],
+                bounds: const DxfBounds(
+                    0, 0, 1190.55 * kPlanPaperMmPerPt, pageHmm)),
+            sheetWidthPx: 1190.55 * kPlanPaperMmPerPt,
+            sheetHeightPx: pageHmm,
+            frame: const DxfBounds(
+                0, 0, 1190.55 * kPlanPaperMmPerPt, pageHmm)),
   );
 }
+
+/// Consultant-draft round H — the paper length (mm) under which a run cut
+/// at BOTH ends by a detail window is a graze, not drawn: the reach of a
+/// break mark's two strokes (2 x 1.2 mm gap + half the 3 mm stroke).
+const double kPlanDetailGrazeMm = 4.0;
 
 /// Fix round 6 part 2 (T7) — the coarsest detail scale (1 : n) at which a
 /// window labels EVERY node and run it shows, its margin included.
@@ -477,7 +591,7 @@ DrawingChrome? planDetailLegendChrome(
       narrowNotes: (notes) => planDetailNarrowCodeNotes(notes, codes));
   // Fix round 6 part 3 (T4) — the break mark is keyed only where drawn.
   return plot.breakMarks > 0
-      ? narrowed.withLegendNotes(const [kPlanBreakMarkNote])
+      ? narrowed.withLegendNotes([planBreakMarkNote(chrome.language)])
       : narrowed;
 }
 
@@ -493,7 +607,9 @@ List<String> planDetailNarrowCodeNotes(List<String> notes, Set<String?> codes) {
       final sp = p.indexOf(' ');
       if (sp <= 0) return false;
       final c = p.substring(0, sp);
-      return kFixturePlanCodeNames[c] == p.substring(sp + 1);
+      final en = kFixturePlanCodeNames[c];
+      return en != null &&
+          DrawingStrings.isFixtureName(c, p.substring(sp + 1), en);
     });
     if (!isCodeNote) {
       out.add(note);
@@ -527,8 +643,10 @@ List<String> planDetailNarrowCodeNotes(List<String> notes, Set<String?> codes) {
   DrawingChrome? chrome,
   Map<String, String>? edgeTags,
   Map<String, String>? edgeElevationLabels,
+  PlanUnderlay? underlay,
 }) {
   PlanDetailSheetPlot plot(DrawingChrome? c) => _plotOnce(
+      underlay: underlay,
       net: net,
       sizing: sizing,
       edgeLengths: edgeLengths,
@@ -560,8 +678,10 @@ PlanDetailSheetPlot _plotOnce({
   DrawingChrome? chrome,
   Map<String, String>? edgeTags,
   Map<String, String>? edgeElevationLabels,
+  PlanUnderlay? underlay,
 }) =>
     planDetailSheetPlot(
+      underlay: underlay,
       net: net,
       sizing: sizing,
       edgeLengths: edgeLengths,
@@ -576,6 +696,7 @@ PlanDetailSheetPlot _plotOnce({
           chrome: chrome),
       edgeTags: edgeTags,
       edgeElevationLabels: edgeElevationLabels,
+      language: chrome?.language ?? kDefaultDrawingLanguage,
     );
 
 /// The plan sheet's DETAIL sheet as a single-page PDF (see the library note).
@@ -598,8 +719,10 @@ Uint8List planDetailSheetToPdf({
   Map<String, String>? nodeTags,
   double? gravitySlope,
   bool inlineServiceCodes = false,
+  PlanUnderlay? underlay,
 }) {
   final (p, detailChrome) = _plotFor(
+      underlay: underlay,
       net: net,
       sizing: sizing,
       edgeLengths: edgeLengths,
@@ -632,6 +755,8 @@ Uint8List planDetailSheetToPdf({
     extraOccupiedPx: p.occupiedMm,
     hiddenNodeIds: p.hiddenNodeIds,
     fixedFit: const PlanFixedFit(),
+    // Round H — the plan's background clipped to the windows.
+    underlay: p.background,
     unlabelledIds: p.unlabelledIds,
     optionalLabelIds: p.optionalLabelIds,
     keyTableAvoidPx: p.keyTableAvoidPx,
@@ -660,8 +785,10 @@ String planDetailSheetToDxf({
   Map<String, String>? nodeTags,
   double? gravitySlope,
   bool inlineServiceCodes = false,
+  PlanUnderlay? underlay,
 }) {
   final (p, detailChrome) = _plotFor(
+      underlay: underlay,
       net: net,
       sizing: sizing,
       edgeLengths: edgeLengths,
@@ -689,7 +816,10 @@ String planDetailSheetToDxf({
     edgeLengths: p.edgeLengths,
     projectName: projectName,
     extraMarks: p.marks,
-    scaleRowOverride: kPlanDetailScaleRow,
+    scaleRowOverride: planDetailScaleRow(
+        detailChrome?.language ?? kDefaultDrawingLanguage),
+    // Round H — the same clipped background as the PDF.
+    underlay: p.background,
     unlabelledIds: p.unlabelledIds,
     optionalLabelIds: p.optionalLabelIds,
     keyTableAvoidPx: p.keyTableAvoidPx,
@@ -776,17 +906,22 @@ String planTypicalTag(String s) =>
 /// of the single-floor CL datum (`CL = ... (Lantai 7 FFL +24.00)`): the
 /// level code `n` is each listed floor and every CL is above THAT floor's
 /// own FFL, so no one floor's FFL figure is printed.
-const String kPlanTypicalDetailNote =
-    'TIPIKAL: n = lantai yang tercantum / typical: n = each listed floor; '
-    "CL above each floor's own FFL";
+final String kPlanTypicalDetailNote =
+    planTypicalDetailNote(kDefaultDrawingLanguage);
+
+/// Consultant-draft round G — the typical-detail note in [language].
+String planTypicalDetailNote(DrawingLanguage language) =>
+    DrawingStrings(language).note(DwgText.noteTypical);
 
 /// Fix round 3 (O1) — a typical detail sheet's legend notes: the plan's
 /// notes with the single-floor CL datum note dropped and
 /// [kPlanTypicalDetailNote] added (once). Pure.
-List<String> planTypicalDetailNotes(List<String> notes) => [
+List<String> planTypicalDetailNotes(List<String> notes,
+        {DrawingLanguage language = kDefaultDrawingLanguage}) =>
+    [
       for (final n in notes)
-        if (!n.startsWith('CL = pipe centreline above')) n,
-      kPlanTypicalDetailNote,
+        if (!n.startsWith('CL = ')) n,
+      planTypicalDetailNote(language),
     ];
 
 /// Drawing backlog I-3 (c) — the sheet name of a TYPICAL detail issued once
