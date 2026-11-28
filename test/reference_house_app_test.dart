@@ -435,6 +435,42 @@ void main() {
       }
     });
 
+    // Round L (2026-11-28) — the square drawing bends 12 runs once each; a
+    // bend is one elbow on the bent pipe's bore (`buildFittings`: a turning
+    // bare junction of two legs). The BOM metres above are unchanged (same
+    // developed lengths); only these elbow counts moved, each by its bends.
+    test('fittings: one elbow per bend on top of the take-off of the spec '
+        'topology', () {
+      final f = <String, int>{
+        for (final l in c.read(fittingsProvider))
+          '${l.service.name}/${l.type.name}/${l.diameterMm}': l.count,
+      };
+      expect(f, {
+        // 8 fixture branches drop from the ceiling main (one vertical-leg
+        // elbow each: WC1 LAV1 SH1 WC0 LAV0 SH0 KS0 HB0) + 6 bent cold
+        // branches (WC1 LAV1 SH1 WC0 SH0 KS0; LAV0 and HB0 are straight)
+        // = 14 (was 8).
+        'coldWater/elbow/15': 14,
+        'coldWater/elbow/20': 1, // riser foot A0 turns into A0 -> B0
+        'coldWater/elbow/25': 1, // RT -> A1: the 0.3 m drop from the roof
+        'coldWater/tee/15': 1, // C0
+        'coldWater/tee/20': 3, // B0 (5 pipes: k − 2)
+        'coldWater/tee/25': 1, // A1
+        'coldWater/cross/15': 1, // B1
+        'coldWater/reducer/20': 1,
+        'coldWater/reducer/25': 2,
+        // Bent drains: LAV1, LAV0 (DN40); SH1, SH0 (DN50); WC1, WC0
+        // (DN75). The KS0 drain is one straight 45-degree run. (Was none.)
+        'drainage/elbow/40': 2,
+        'drainage/elbow/50': 2,
+        'drainage/elbow/75': 2,
+        'drainage/tee/75': 4, // D0 (6 pipes: k − 2)
+        'drainage/cross/75': 1, // D1
+        'drainage/reducer/75': 4,
+        'rainwater/elbow/100': 3,
+      });
+    });
+
     test('electrical: one warning, incomer 40 A 2P 6 kA, daya 7700 VA 1φ, '
         'plain 1φ supply note (M2)', () {
       final w = c.read(electricalAllWarningsProvider);

@@ -6,26 +6,34 @@
 // water, fire, HVAC ducts or rooms. Pure Dart (no Flutter import): the
 // engine suite and the app suite (relative import) build exactly this.
 //
-// GEOMETRY. Calibration is 0.02 m/px on both sheets (50 px = 1 m). Every
-// node position is chosen so each RUN's straight pixel span x 0.02 is the
-// spec length EXACTLY. The trunk runs (RT-A1-B1, A0-B0-C0, C0-KS0, C0-HB0,
-// KS0-D0, D0-OUT and the rainwater runs) are axis-aligned on integer pixels.
-// A fixture that is BOTH the end of a cold-water branch from B (1.0 / 1.5 /
-// 2.0 m) AND the start of a 1.5 m drain to D cannot sit on axis-aligned
-// integer pixels for all three fixtures of a floor at once, so those fixtures
-// sit on the INTERSECTION of the two circles (centre B, radius = the cold
-// branch; centre D, radius = the drain) — see [_onCircles]. WC1 and SH1 land
-// on integer pixels; WC0, LAV0, LAV1, SH0 on irrational ones (lengths still
-// exact to float precision). The two plans are not stacked pixel-for-pixel:
-// the cold riser A1/A0 shares x/y, the soil stack D1 (0,25) sits 25 px
-// (0.5 m) off D0 (0,0) — a riser's length is an elevation delta (§10), never
-// its plan offset, so this changes no number.
+// GEOMETRY (round L, 2026-11-28 — the SQUARE drawing). Calibration is
+// 0.02 m/px on both sheets (50 px = 1 m). Topology and each run's developed
+// length are the specification; the node positions and the bends of each run
+// come from the proven layout table `houseSquareSheets()`
+// (`square_layouts.dart`, `reference_square_layouts_test.dart`), so every
+// leg lies on an axis or a 45-degree diagonal and every run's DEVELOPED
+// length x 0.02 is the spec length exactly. The trunk runs are straight on
+// axis. A fixture that ends a cold branch from the tee B (1.0 / 1.5 / 2.0 m)
+// AND starts a 1.5 m drain to the stack D is placed by the leg solve
+// (`squareMeet`), on one-bend branches:
+//   * Lantai 2 — stack top D1 / VTR at local (25, -25); WC1, LAV1, SH1 all
+//     on right-angle branches (6 bends);
+//   * Lantai 1 — stack foot D0 at (0, 0); WC0 right-angle both ways, LAV0 a
+//     straight 1.5 m cold branch and a right-angle drain, SH0 leaves B0 on a
+//     45-degree leg (B0's east and south ports carry the trunk), KS0 a
+//     right-angle cold branch and a STRAIGHT 45-degree 2.0 m drain (6 bends).
+//     OUT is 6.0 m north of D0 and HB0 5.0 m west of C0 (the free ports).
+// A bend is an ordinary bare node minted by the ONE bend rule
+// (`bendNodeBetween`, via [bentRun]): `<from>_<to>_k1`. The run's edge id
+// stays on the leg touching the fixture; the other leg is `<id>_a`.
+// The two plans are not stacked pixel-for-pixel: the cold riser A1/A0 shares
+// x/y, the soil stack D1 (25,-25) sits off D0 (0,0) — a riser's length is an
+// elevation delta (§10), never its plan offset, so this changes no number.
+// The pre-round-L diagonal drawing is frozen in `house_diagonal.dart`.
 //
 // SHARED FIXTURE NODES. One fixture node carries both its cold-water branch
 // and its drainage branch (the model keys services per EDGE, not per node).
 library;
-
-import 'dart:math' as math;
 
 import 'package:mechx_engine/electrical/load_kind.dart';
 import 'package:mechx_engine/electrical/model.dart';
@@ -36,6 +44,9 @@ import 'package:mechx_engine/standards/sni.dart';
 import 'package:mechx_engine/units.dart';
 
 import 'reference_building.dart';
+import 'square_layout.dart';
+import 'square_layouts.dart';
+import 'square_network.dart';
 
 export 'reference_building.dart';
 
@@ -46,10 +57,6 @@ const String kHouseSheetL2 = 's_L2'; // Lantai 2, floor index 1
 /// 0.02 m per pixel ⇒ 50 px = 1 m.
 const double kHouseMetersPerPixel = 0.02;
 
-/// Pixel offset applied to every node so the drawing sits inside the sheet.
-const double _ox = 400;
-const double _oy = 400;
-
 /// The one electrical board.
 const String kHousePanelId = 'panel_rumah';
 
@@ -58,28 +65,9 @@ const List<String> kHouseFixtureIds = [
   'WC1', 'LAV1', 'SH1', 'WC0', 'LAV0', 'SH0', 'KS0', 'HB0', //
 ];
 
-/// The point at distance [ra] px from [a] AND [rb] px from [b] (two circles'
-/// intersection) nearest [near] — all in un-offset drawing pixels.
-(double, double) _onCircles((double, double) a, double ra, (double, double) b,
-    double rb, (double, double) near) {
-  final dx = b.$1 - a.$1, dy = b.$2 - a.$2;
-  final d = math.sqrt(dx * dx + dy * dy);
-  final along = (ra * ra - rb * rb + d * d) / (2 * d);
-  final h = math.sqrt(math.max(0, ra * ra - along * along));
-  final mx = a.$1 + along * dx / d, my = a.$2 + along * dy / d;
-  final p1 = (mx + h * dy / d, my - h * dx / d);
-  final p2 = (mx - h * dy / d, my + h * dx / d);
-  double dist((double, double) p) =>
-      math.sqrt(math.pow(p.$1 - near.$1, 2) + math.pow(p.$2 - near.$2, 2));
-  return dist(p1) <= dist(p2) ? p1 : p2;
-}
-
-/// Metres → pixels at the house calibration.
-double _px(double meters) => meters / kHouseMetersPerPixel;
-
 NetNode _node(
   String id,
-  (double, double) at, {
+  Pt at, {
   required int floor,
   NodeRole role = NodeRole.main,
   NodeComponent? component,
@@ -89,8 +77,8 @@ NetNode _node(
     NetNode(
       id: id,
       sheetId: floor == 0 ? kHouseSheetL1 : kHouseSheetL2,
-      x: at.$1 + _ox,
-      y: at.$2 + _oy,
+      x: at.$1,
+      y: at.$2,
       floorIndex: floor,
       role: component?.role ?? role,
       component: component,
@@ -98,8 +86,7 @@ NetNode _node(
       roofAreaM2: roofAreaM2,
     );
 
-NetNode _fixture(String id, (double, double) at, PlumbingFixture f,
-        {required int floor}) =>
+NetNode _fixture(String id, Pt at, PlumbingFixture f, {required int floor}) =>
     _node(id, at, floor: floor, role: NodeRole.fixture, fixture: f);
 
 /// Edge id convention: `e_<svc>_<from>_<to>`.
@@ -120,32 +107,41 @@ NetEdge _edge(ServiceType s, String from, String to,
       kind: kind);
 }
 
+/// The house's building levels.
+const BuildingLevels kHouseLevels = BuildingLevels([
+  Floor('Lantai 1', Length(3.5)),
+  Floor('Lantai 2', Length(3.5)),
+]);
+
 /// The house's mechanical network.
 Network buildHouseNetwork() {
+  // Positions + bends: the proven square layout (sheet pixels, offset
+  // applied). [l1] = Lantai 1 (floor 0, s_L1), [l2] = Lantai 2 (floor 1).
+  final sheets = houseSquareSheets();
+  final l1 = sheets.firstWhere((s) => s.name == kHouseSheetL1);
+  final l2 = sheets.firstWhere((s) => s.name == kHouseSheetL2);
+  Pt at(String id) => (l2.nodes.any((n) => n.id == id) ? l2 : l1).at(id);
+
   // ── Lantai 2 (floor index 1, sheet s_L2) ─────────────────────────────────
-  const rt = (350.0, -50.0);
-  const a1 = (250.0, -50.0); // RT -> A1 = 100 px = 2.0 m (west)
-  const b1 = (100.0, -50.0); // A1 -> B1 = 150 px = 3.0 m (west)
-  const d1 = (0.0, 25.0); // floor-1 drainage junction (top of soil stack)
-  final wc1 = _onCircles(b1, _px(1.0), d1, _px(1.5), (60, -20)); // = (60,-20)
-  final lav1 = _onCircles(b1, _px(1.5), d1, _px(1.5), (25, -46));
-  final sh1 = _onCircles(b1, _px(2.0), d1, _px(1.5), (72, 46)); // = (72,46)
-  const rd = (600.0, 300.0); // roof drain
-  const rw1 = (650.0, 300.0); // RD -> RW1 = 50 px = 1.0 m (east)
+  final rt = at('RT');
+  final a1 = at('A1'); // RT -> A1 = 100 px = 2.0 m (west)
+  final b1 = at('B1'); // A1 -> B1 = 150 px = 3.0 m (west)
+  final d1 = at('D1'); // floor-1 drainage junction (top of soil stack)
+  final wc1 = at('WC1'), lav1 = at('LAV1'), sh1 = at('SH1');
+  final rd = at('RD'); // roof drain
+  final rw1 = at('RW1'); // RD -> RW1 = 50 px = 1.0 m (east)
 
   // ── Lantai 1 (floor index 0, sheet s_L1) ─────────────────────────────────
-  const a0 = (250.0, -50.0); // under A1 (the cold riser)
-  const b0 = (50.0, -50.0); // A0 -> B0 = 200 px = 4.0 m (west)
-  const c0 = (50.0, 100.0); // B0 -> C0 = 150 px = 3.0 m (south)
-  const ks0 = (0.0, 100.0); // C0 -> KS0 = 50 px = 1.0 m (west)
-  const hb0 = (300.0, 100.0); // C0 -> HB0 = 250 px = 5.0 m (east)
-  const d0 = (0.0, 0.0); // foot of the soil stack; KS0 -> D0 = 100 px = 2.0 m
-  const out = (-300.0, 0.0); // D0 -> OUT = 300 px = 6.0 m (west)
-  final wc0 = _onCircles(b0, _px(1.0), d0, _px(1.5), (6.5, -74.7));
-  final lav0 = _onCircles(b0, _px(1.5), d0, _px(1.5), (71.8, 21.8));
-  final sh0 = _onCircles(b0, _px(2.0), d0, _px(1.5), (-49.8, -56.1));
-  const rw0 = (650.0, 300.0); // under RW1 (the downpipe)
-  const rwout = (650.0, 500.0); // RW0 -> RWOUT = 200 px = 4.0 m (south)
+  final a0 = at('A0'); // under A1 (the cold riser)
+  final b0 = at('B0'); // A0 -> B0 = 200 px = 4.0 m (west)
+  final c0 = at('C0'); // B0 -> C0 = 150 px = 3.0 m (south)
+  final ks0 = at('KS0'); // C0 -> KS0 1.0 m (east, north); KS0 -> D0 2.0 m
+  final hb0 = at('HB0'); // C0 -> HB0 = 250 px = 5.0 m (west)
+  final d0 = at('D0'); // foot of the soil stack
+  final out = at('OUT'); // D0 -> OUT = 300 px = 6.0 m (north)
+  final wc0 = at('WC0'), lav0 = at('LAV0'), sh0 = at('SH0');
+  final rw0 = at('RW0'); // under RW1 (the downpipe)
+  final rwout = at('RWOUT'); // RW0 -> RWOUT = 200 px = 4.0 m (south)
 
   final nodes = <NetNode>[
     // Lantai 2.
@@ -156,7 +152,7 @@ Network buildHouseNetwork() {
     _fixture('LAV1', lav1, PlumbingFixture.lavatory, floor: 1),
     _fixture('SH1', sh1, PlumbingFixture.shower, floor: 1),
     _node('D1', d1, floor: 1),
-    _node('VTR', d1, floor: 1), // vent terminal, above D1 (a riser)
+    _node('VTR', at('VTR'), floor: 1), // vent terminal, above D1 (a riser)
     _node('RD', rd,
         floor: 1, component: NodeComponent.roofDrain, roofAreaM2: 60),
     _node('RW1', rw1, floor: 1),
@@ -179,7 +175,7 @@ Network buildHouseNetwork() {
   const dr = ServiceType.drainage;
   const rw = ServiceType.rainwater;
   const riser = EdgeKind.riser;
-  final edges = <NetEdge>[
+  final spec = <NetEdge>[
     // Cold water, roof-tank downfeed.
     _edge(cw, 'RT', 'A1'),
     _edge(cw, 'A1', 'B1'),
@@ -211,6 +207,20 @@ Network buildHouseNetwork() {
     _edge(rw, 'RW1', 'RW0', kind: riser),
     _edge(rw, 'RW0', 'RWOUT'),
   ];
+  // Draw each run through its layout bends (the bend nodes are appended
+  // after the spec nodes; the legs take the run's place in the edge list).
+  final edges = <NetEdge>[];
+  for (final e in spec) {
+    if (e.kind != EdgeKind.run) {
+      edges.add(e);
+      continue;
+    }
+    final sheet =
+        nodes.firstWhere((n) => n.id == e.fromId).floorIndex == 0 ? l1 : l2;
+    final r = sheet.run(e.service, e.fromId, e.toId);
+    final via = r.from == e.fromId ? r.via : r.via.reversed.toList();
+    edges.addAll(bentRun(e, via, nodes: nodes, building: kHouseLevels));
+  }
   return Network(nodes: nodes, edges: edges);
 }
 
@@ -277,10 +287,7 @@ ElectricalProject buildHouseElectrical() => ElectricalProject(
 /// Reference building 1 — the house.
 ReferenceBuilding buildHouse() => ReferenceBuilding(
       name: 'Reference 1 - House',
-      building: const BuildingLevels([
-        Floor('Lantai 1', Length(3.5)),
-        Floor('Lantai 2', Length(3.5)),
-      ]),
+      building: kHouseLevels,
       sheets: const [
         ReferenceSheet(id: kHouseSheetL1, name: 'Lantai 1', floorIndex: 0),
         ReferenceSheet(id: kHouseSheetL2, name: 'Lantai 2', floorIndex: 1),

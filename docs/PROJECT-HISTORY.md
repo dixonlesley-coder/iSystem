@@ -18,6 +18,13 @@ Moved out of `CLAUDE.md` (2026-11-09) so agents do not load it on every turn. Re
   (4) L-5: the tower's square layout needs one two-bend run type, the 5.5 m hot branch
   HW-LAVb on the three boosted floors (an overshoot route); because of (3) the L-8 redraw of
   the tower will move the recirculation pins unless (3) is decided first.
+  (5) L-6: the on-canvas schematic riser (Auto and Edit) still draws a plan bend as a
+  junction; only the issued M-201 riser contracts bent pipes (`contractBendChains`).
+  (6) L-6: `BomLine.segmentCount` counts legs, so a bent pipe counts as two segments (the
+  metres are right).
+  (7) L-6: Straighten plans one bend per run; on the frozen diagonal house it leaves 2 of 12
+  off-square runs as drawn (one below the 0.10 m minimum leg, one with no clear one-bend
+  route at a four-pipe tee). A two-bend route is not offered.
 
 - **Workflow-friction review (2026-07-30) — `WORKFLOW-FRICTION-REVIEW.md` (root),
   a post-campaign review of HOW THE WORK IS DONE — is COMPLETE: all four waves

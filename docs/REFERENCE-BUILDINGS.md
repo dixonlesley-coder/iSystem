@@ -9,7 +9,7 @@ comment: the tests are the spec.
 Shared value class: `packages/mechx_engine/test/reference/reference_building.dart`
 (`ReferenceBuilding`, `ReferenceSheet`).
 
-## Square layouts (Round L-5, 2026-11-28 — proven, not yet drawn)
+## Square layouts (Round L-5 / L-6, 2026-11-28 — proven; the house is drawn)
 
 A reference building specifies its topology and each run's developed length;
 node positions are free. Round L redraws all five so that every leg lies on
@@ -18,8 +18,12 @@ positions and bends are the tables in
 `packages/mechx_engine/test/reference/square_layouts.dart`, built with the
 leg solves in `square_layout.dart` and proven by
 `reference_square_layouts_test.dart` BEFORE any fixture file changes. The
-fixtures still hold the diagonal drawings until stages L-6 (house), L-7
-(shophouse, office) and L-8 (apartment, tower).
+house fixture reads its table since stage L-6; the others still hold the
+diagonal drawings until stages L-7 (shophouse, office) and L-8 (apartment,
+tower). A fixture mints its bends with `bentRun`
+(`test/reference/square_network.dart`): bend node `<from>_<to>_k1`, the
+run's edge id on the leg touching the fixture / plant item, `<id>_a` on the
+other leg.
 
 | Building | Sheets | Runs straight / one bend / two bends | 45-degree legs | Levelled bends |
 |---|---|---|---|---|
@@ -69,7 +73,13 @@ straight run: 1 in the apartment, 7 in the tower).
 - App pins: `test/reference_house_app_test.dart`. This covers the downfeed verdict, the Review issues list, compliance rows, BOM metres and electrical warnings.
 - Run either test with `REF_DUMP=1` to print every solved figure.
 
-**Geometry note.** A fixture is both 1.0 / 1.5 / 2.0 m from its cold-water tee and 1.5 m from the drainage junction. To make that work, those fixtures sit where the two circles intersect, so not every run is axis-aligned. Every run length is still exact. The soil stack D1 sits 0.5 m off D0 on plan; riser lengths are elevation deltas, so this changes no number.
+**Geometry note (square drawing, Round L-6, 2026-11-28).** Every run lies on an axis or a 45-degree diagonal and its developed length is the spec length. Positions and bends come from `houseSquareSheets()`.
+- **Lantai 2:** stack top D1 / VTR 1.5 m west and 0.5 m south of the tee B1. WC1, LAV1 and SH1 each hang on a right-angle cold branch and drain on a right-angle run (6 bends).
+- **Lantai 1:** stack foot D0 1.0 m west and 1.0 m south of the tee B0. WC0 is right-angle both ways. LAV0 has a straight 1.5 m cold branch and a right-angle drain. SH0 leaves B0 on a 45-degree leg (B0's east and south ports carry the trunk). KS0 has a right-angle cold branch from C0 and a straight 45-degree 2.0 m drain (6 bends). OUT is 6.0 m north of D0 and HB0 5.0 m west of C0.
+- **Counts:** 22 spec nodes + 12 bare bends = 34 nodes; 26 spec edges + 12 legs = 38 edges. No bend is levelled (each bent run has one end on the ceiling main, or is gravity).
+- **What moved against the diagonal drawing:** node / edge counts, and one elbow per bend in the fittings take-off (cold DN15 elbows 8 → 14; drainage elbows DN40 / DN50 / DN75 0 → 2 each). Every flow, DN, residual, issue, compliance row and BOM metre is unchanged.
+- The soil stack D1 does not sit over D0 on plan; riser lengths are elevation deltas, so this changes no number.
+- The pre-round diagonal drawing is frozen in `packages/mechx_engine/test/reference/house_diagonal.dart` as the input of the Straighten command regression (`test/round_l6_straighten_house_test.dart`): the command bends 10 of its 12 off-square runs and leaves 2 as drawn (LAV1's cold branch is 0.087 m off axis, below the 0.10 m minimum leg; SH1's cold branch has no clear one-bend route), and the WC1 residual drops from 14.74 to 14.57 kPa on the 0.4 m longer branch.
 
 **Deliberate expected findings** (the house is meant to raise these):
 - **Needs a booster.** The roof tank alone leaves every fixture below the SNI 49 kPa faucet floor. The critical node is WC1 at 14.74 kPa, and a booster of about +21.43 m is needed. This raises the Review WARNING `downfeed-below-target`. No pump is drawn, so no pump duty is derived.

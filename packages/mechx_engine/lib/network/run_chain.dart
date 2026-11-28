@@ -427,3 +427,99 @@ NetNode bendNodeBetween({
   final surface = building.elevationOf(a.floorIndex).meters;
   return bare.copyWith(mountHeight: Length(hi - surface));
 }
+
+/// Round L-6 — a network with every BENT pipe drawn as ONE edge, for a
+/// SCHEMATIC render (the mechanical riser diagram) that shows topology, not
+/// plan shape: see [contractBendChains].
+class ContractedNetwork {
+  /// The network without bend nodes: each bend chain is one edge.
+  final Network network;
+
+  /// Surviving edge id -> the ids of every leg of its chain, in chain order
+  /// (only for chains of two or more legs).
+  final Map<String, List<String>> legsByEdge;
+
+  /// Removed bend node id -> the node id it maps to for a flow-direction
+  /// lookup on the surviving edge (the chain end on the bend's side of the
+  /// head leg).
+  final Map<String, String> endOfBend;
+
+  const ContractedNetwork({
+    required this.network,
+    this.legsByEdge = const {},
+    this.endOfBend = const {},
+  });
+}
+
+/// [net] with every bend chain ([runChainOf]) of two or more legs replaced
+/// by ONE edge between the chain's two real ends and its bend nodes removed.
+/// The surviving edge is the chain's head leg ([chainHeadEdgeId]: its id,
+/// service, kind, products and hand size), re-ended on the chain ends with
+/// its own orientation along the chain kept. A chain is contracted only when
+/// every leg is the [samePipe] as the head (default: same products and hand
+/// size) — a leg that differs is a different pipe and keeps its bends. The
+/// node and edge ORDER of the survivors is unchanged; a network without
+/// bends is returned as is (identical).
+///
+/// This is a PRESENTATION transform: never size or solve on its result (the
+/// per-leg plan lengths are gone — sum them over
+/// [ContractedNetwork.legsByEdge]).
+ContractedNetwork contractBendChains(
+  Network net, {
+  bool Function(NetEdge leg, NetEdge head)? samePipe,
+}) {
+  final same = samePipe ??
+      (NetEdge l, NetEdge h) =>
+          l.pipeProduct == h.pipeProduct &&
+          l.ductProduct == h.ductProduct &&
+          l.sizeOverride == h.sizeOverride;
+  final replaced = <String, NetEdge>{}; // head id -> contracted edge
+  final dropEdges = <String>{};
+  final dropNodes = <String>{};
+  final legsByEdge = <String, List<String>>{};
+  final endOfBend = <String, String>{};
+  final seen = <String>{};
+  for (final n in net.nodes) {
+    if (!isBendNode(net, n.id)) continue;
+    final first = net.edgesAt(n.id).first;
+    if (seen.contains(first.id)) continue;
+    final chain = runChainOf(net, first);
+    seen.addAll(chain.edgeIds);
+    if (chain.edgeIds.length < 2) continue;
+    if (chain.endA == chain.endB) continue; // a closed ring: leave as drawn
+    final headId = chainHeadEdgeId(chain, net);
+    final head = net.edgeById(headId)!;
+    final legs = [for (final id in chain.edgeIds) net.edgeById(id)!];
+    if (!legs.every((l) => same(l, head))) continue;
+    final i = chain.edgeIds.indexOf(headId);
+    final forward = head.fromId == chain.nodeIds[i];
+    replaced[headId] = head.copyWith(
+      fromId: forward ? chain.endA : chain.endB,
+      toId: forward ? chain.endB : chain.endA,
+    );
+    legsByEdge[headId] = List.unmodifiable(chain.edgeIds);
+    for (final id in chain.edgeIds) {
+      if (id != headId) dropEdges.add(id);
+    }
+    for (var k = 1; k < chain.nodeIds.length - 1; k++) {
+      dropNodes.add(chain.nodeIds[k]);
+      // Bends before the head leg stand for endA, bends after it for endB.
+      endOfBend[chain.nodeIds[k]] = k <= i ? chain.endA : chain.endB;
+    }
+  }
+  if (replaced.isEmpty) return ContractedNetwork(network: net);
+  return ContractedNetwork(
+    network: Network(
+      nodes: [
+        for (final n in net.nodes)
+          if (!dropNodes.contains(n.id)) n,
+      ],
+      edges: [
+        for (final e in net.edges)
+          if (!dropEdges.contains(e.id)) replaced[e.id] ?? e,
+      ],
+    ),
+    legsByEdge: legsByEdge,
+    endOfBend: endOfBend,
+  );
+}

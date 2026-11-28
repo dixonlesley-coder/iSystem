@@ -18,6 +18,7 @@ import 'dart:math' as math;
 
 import '../geometry/building.dart' show BuildingLevels;
 import '../network/network.dart';
+import '../network/run_chain.dart' show contractBendChains;
 import '../sizing/fire_zones.dart' show kFireBreakTankLabel;
 import '../sizing/network_sizing.dart' show EdgeSizing;
 import '../standards/pipe_products.dart' show PipeProduct;
@@ -361,6 +362,47 @@ SldSheet buildMechanicalRiserSld({
   Set<String> fireBreakTankIds = const {},
   DrawingLanguage language = kDefaultDrawingLanguage,
 }) {
+  // Round L-6 — the riser is a SCHEMATIC: a bent pipe (a bend chain) is one
+  // pipe with one tag and its developed length, never a row of junction
+  // squares at its plan bends. The network is contracted once here
+  // ([contractBendChains]); the surviving edge carries the chain's summed
+  // length and the head leg's sizing with its flow direction re-ended on
+  // the chain. A bend-free network is untouched (byte-identical).
+  // Legs that differ in sized bore are different pipes on paper.
+  final contracted = contractBendChains(network, samePipe: (l, h) {
+    final a = sizing[l.id], b = sizing[h.id];
+    return l.pipeProduct == h.pipeProduct &&
+        l.ductProduct == h.ductProduct &&
+        l.sizeOverride == h.sizeOverride &&
+        a?.diameter.inMillimeters == b?.diameter.inMillimeters &&
+        a?.width?.inMillimeters == b?.width?.inMillimeters &&
+        a?.height?.inMillimeters == b?.height?.inMillimeters;
+  });
+  if (contracted.legsByEdge.isNotEmpty) {
+    network = contracted.network;
+    final legIds = {
+      for (final l in contracted.legsByEdge.values) ...l,
+    };
+    sizing = {
+      for (final en in sizing.entries)
+        if (contracted.legsByEdge.containsKey(en.key))
+          en.key: en.value.flowFromId == null
+              ? en.value
+              : en.value.withFlowFrom(
+                  contracted.endOfBend[en.value.flowFromId] ??
+                      en.value.flowFromId)
+        else if (!legIds.contains(en.key))
+          en.key: en.value,
+    };
+    edgeLengths = {
+      for (final en in edgeLengths.entries)
+        if (!legIds.contains(en.key)) en.key: en.value,
+      for (final en in contracted.legsByEdge.entries)
+        if (en.value.every(edgeLengths.containsKey))
+          en.key: Length(
+              en.value.fold(0.0, (sum, id) => sum + edgeLengths[id]!.meters)),
+    };
+  }
   // Drawing review S2 — a LONE floor page whose key circles still overprint
   // gets a taller band (1.5x, then 2x): the page is width-bound, so the
   // extra height costs no label size, and the key rows / hugging slots get

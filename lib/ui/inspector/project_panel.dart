@@ -16,6 +16,8 @@ import 'package:mechx_engine/report/general_notes.dart';
 import 'package:mechx_engine/report/drawing_chrome.dart';
 import 'package:mechx_engine/report/dxf_export.dart';
 import 'package:mechx_engine/report/number_format.dart' show formatTankCapacity;
+import 'package:mechx_engine/report/plan_annotation_layout.dart'
+    show planBentPipeElevationLabels, planDevelopedEdgeLengths;
 import 'package:mechx_engine/report/plan_detail.dart'
     show PlanDetailCallout, PlanDetailMatch;
 import 'package:mechx_engine/report/plan_detail_sheet.dart';
@@ -2173,10 +2175,20 @@ Future<IssuedPlanSet> buildIssuedPlanSet(
   {
     final net0 = ref.read(networkControllerProvider).network;
     final sizing0 = ref.read(sizingProvider);
-    final lengths0 = projectEdgeLengths(net0, project);
-    final elev0 = planEdgeElevationLabels(net0, project.building,
-        mounting: ref.read(mountingProvider));
     final tags0 = elementTags(net0, building: project.building);
+    // Round L-6 — a bent pipe prints its developed length, once.
+    final lengths0 = planDevelopedEdgeLengths(
+        net: net0,
+        edgeLengths: projectEdgeLengths(net0, project),
+        sizing: sizing0,
+        edgeTags: tags0);
+    final elev0 = planBentPipeElevationLabels(
+        net: net0,
+        labels: planEdgeElevationLabels(net0, project.building,
+            mounting: ref.read(mountingProvider)),
+        edgeLengths: projectEdgeLengths(net0, project),
+        sizing: sizing0,
+        edgeTags: tags0);
     final nodeTags0 =
         planExportNodeTags(net0, ref.read(fixtureLibraryProvider));
     final slope0 = ref.read(drainageSlopeProvider);
@@ -2376,15 +2388,25 @@ IssuedPlanSheetFiles issuedPlanSheetFiles(
   );
   final metersPerPixel = project.calibrationFor(sheet.id)?.metersPerPixel;
   final underlay = set.underlays[sheet.id];
-  final edgeLengths = projectEdgeLengths(net, project);
-  // N5: the §10 centreline-height token folded into each run's size label.
-  final elevationLabels = planEdgeElevationLabels(
-    net,
-    project.building,
-    mounting: ref.read(mountingProvider),
-  );
   // N13: the stable element tags shared by both plan formats + the reports.
   final tags = elementTags(net, building: project.building);
+  // Round L-6 — a bent pipe prints its developed length, once.
+  final legLengths = projectEdgeLengths(net, project);
+  final edgeLengths = planDevelopedEdgeLengths(
+      net: net, edgeLengths: legLengths, sizing: sizing, edgeTags: tags);
+  // N5: the §10 centreline-height token folded into each run's size label
+  // (a bent pipe prints the label of the whole pipe).
+  final elevationLabels = planBentPipeElevationLabels(
+    net: net,
+    labels: planEdgeElevationLabels(
+      net,
+      project.building,
+      mounting: ref.read(mountingProvider),
+    ),
+    edgeLengths: legLengths,
+    sizing: sizing,
+    edgeTags: tags,
+  );
   // N4/B12: the setting-out grid from axis-aligned traced reference lines,
   // shared by both plan formats.
   final grid = buildReferenceGrid(

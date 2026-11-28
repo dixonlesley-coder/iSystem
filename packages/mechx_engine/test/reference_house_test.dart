@@ -17,8 +17,10 @@ import 'package:mechx_engine/electrical/fault.dart'
 import 'package:mechx_engine/electrical/panel_results.dart'
     show ElectricalSystemResult;
 import 'package:mechx_engine/electrical/supply_design.dart' show SupplyLevel;
+import 'package:mechx_engine/geometry/run_straighten.dart';
 import 'package:mechx_engine/network/network.dart';
 import 'package:mechx_engine/network/pressure_solve.dart';
+import 'package:mechx_engine/network/run_chain.dart';
 import 'package:mechx_engine/network/zoning.dart' show defaultPrvSetpoint;
 import 'package:mechx_engine/sizing/drainage_sizing.dart'
     show drainageFixtureUnit;
@@ -31,6 +33,7 @@ import 'package:mechx_engine/units.dart';
 import 'package:test/test.dart';
 
 import 'reference/house.dart';
+import 'reference/square_network.dart';
 
 // The app-side defaults `sizingDetailProvider` feeds the sizer
 // (lib/store/sizing_store.dart `kDefaultLeafDemand` /
@@ -106,11 +109,18 @@ void main() {
     );
   }
 
-  test('the house fixture is the spec: 2 floors, 22 nodes, 26 edges, every '
-      'run its exact length', () {
+  // Round L (2026-11-28) — the house is drawn SQUARE: the 22 spec nodes and
+  // 26 spec runs / risers are unchanged, and 12 one-bend runs each add one
+  // bare bend node and one leg: 22 + 12 = 34 nodes, 26 + 12 = 38 edges.
+  //   Lantai 2: WC1, LAV1, SH1 — cold branch + drain each bent      = 6
+  //   Lantai 1: WC0 cold + drain, LAV0 drain, SH0 cold + drain,
+  //             KS0 cold                                            = 6
+  // Each run's length is the DEVELOPED length of its bent pipe.
+  test('the house fixture is the spec: 2 floors, 22 + 12 bends = 34 nodes, '
+      '26 + 12 legs = 38 edges, every run its exact developed length', () {
     expect(house.building.levelCount, 2);
-    expect(net.nodes.length, 22);
-    expect(net.edges.length, 26);
+    expect(net.nodes.length, 34);
+    expect(net.edges.length, 38);
     const runM = {
       'e_cw_RT_A1': 2.0, 'e_cw_A1_B1': 3.0, 'e_cw_B1_WC1': 1.0,
       'e_cw_B1_LAV1': 1.5, 'e_cw_B1_SH1': 2.0, 'e_cw_A0_B0': 4.0,
@@ -124,10 +134,42 @@ void main() {
     for (final MapEntry(:key, :value) in runM.entries) {
       final e = net.edgeById(key)!;
       final cal = house.calibrations[net.nodeById(e.fromId)!.sheetId]!;
-      expect(cal.lengthForPixels(runPixelLength(e, net)).meters,
+      expect(cal.lengthForPixels(chainPixelLength(net, key)).meters,
           closeTo(value, 1e-9),
           reason: key);
     }
+  });
+
+  test('the house is drawn square: no off-square run, 12 turning bare bends, '
+      'the Straighten planner has nothing to do', () {
+    expect(offSquareRunIds(net), isEmpty);
+    final bends = [
+      for (final n in net.nodes)
+        if (isBendNode(net, n.id)) n.id,
+    ]..sort();
+    expect(bends, [
+      'B0_SH0_k1', 'B0_WC0_k1', 'B1_LAV1_k1', 'B1_SH1_k1', 'B1_WC1_k1',
+      'C0_KS0_k1', 'LAV0_D0_k1', 'LAV1_D1_k1', 'SH0_D0_k1', 'SH1_D1_k1',
+      'WC0_D0_k1', 'WC1_D1_k1', //
+    ]);
+    for (final id in bends) {
+      expect(bendTurns(net, id), isTrue, reason: id);
+      // Every bent run has one end on the ceiling main (cold) or is gravity
+      // (drain): the ONE bend rule keeps the bend bare.
+      final n = net.nodeById(id)!;
+      expect(n.mountHeight, isNull, reason: id);
+      expect(n.elevation, isNull, reason: id);
+    }
+    // The run's own id stays on the leg touching the fixture.
+    expect(net.edgeById('e_cw_B1_WC1')!.toId, 'WC1');
+    expect(net.edgeById('e_cw_B1_WC1')!.fromId, 'B1_WC1_k1');
+    expect(net.edgeById('e_cw_B1_WC1_a')!.fromId, 'B1');
+    expect(net.edgeById('e_dr_WC1_D1')!.fromId, 'WC1');
+    expect(net.edgeById('e_dr_WC1_D1_a')!.toId, 'D1');
+    final plan = planStraightenRuns(net,
+        edgeIds: {for (final e in net.edges) e.id});
+    expect(plan.runs, isEmpty);
+    expect(plan.skipped, isEmpty);
   });
 
   test('mechanical: sizes every flowing edge and solves the downfeed', () {
@@ -240,11 +282,12 @@ void main() {
   // output. Tolerances: flow 1e-4 L/s, velocity 0.005 m/s, pressure 0.05 kPa,
   // percent 0.01, DN / ratings exact.
 
-  double lengthOf(String id) => edgeLength(net.edgeById(id)!, net,
-          calibrationBySheet: house.calibrations,
-          building: house.building,
-          mounting: house.mounting)
-      .meters;
+  // Round L — a bent run's length is the developed length of its whole bent
+  // pipe (the legs' plan lengths + the ONE vertical leg at the fixture).
+  double lengthOf(String id) => chainLengthM(net, id,
+      calibrationBySheet: house.calibrations,
+      building: house.building,
+      mounting: house.mounting);
 
   group('hand values — cold water', () {
     late Map<String, EdgeSizing> sz;

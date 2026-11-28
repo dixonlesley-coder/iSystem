@@ -584,6 +584,115 @@ String? planOverlapWarning(int overlapCount) => overlapCount <= 0
     : 'PERHATIAN: $overlapCount label bertumpuk / labels overlap - '
         'cetak skala lebih besar, kertas lebih besar, atau pecah lembar';
 
+/// Round L-6 — the bent pipes a plan TAGS AS ONE: every bend chain
+/// (`runChainOf`) of two or more legs whose legs all have a known length in
+/// [edgeLengths], the same tag in [edgeTags] and the same sized bore / W x H
+/// in [sizing]. A chain with a leg that differs (a hand-sized leg, an
+/// unmeasured leg, a size change at a vertex) is not one pipe on paper and
+/// is left out. Ordered by the node list (never by id).
+List<List<String>> planUniformBentPipes({
+  required Network net,
+  required Map<String, Length> edgeLengths,
+  Map<String, EdgeSizing> sizing = const {},
+  Map<String, String>? edgeTags,
+}) {
+  final out = <List<String>>[];
+  final seen = <String>{};
+  bool sameSize(EdgeSizing? a, EdgeSizing? b) =>
+      a?.diameter.inMillimeters == b?.diameter.inMillimeters &&
+      a?.width?.inMillimeters == b?.width?.inMillimeters &&
+      a?.height?.inMillimeters == b?.height?.inMillimeters;
+  for (final n in net.nodes) {
+    if (!isBendNode(net, n.id)) continue;
+    final first = net.edgesAt(n.id).first;
+    if (seen.contains(first.id)) continue;
+    final chain = runChainOf(net, first);
+    seen.addAll(chain.edgeIds);
+    if (chain.edgeIds.length < 2) continue;
+    final head = chain.edgeIds.first;
+    if (chain.edgeIds.every((id) =>
+        edgeLengths[id] != null &&
+        edgeTags?[id] == edgeTags?[head] &&
+        sameSize(sizing[id], sizing[head]))) {
+      out.add(chain.edgeIds);
+    }
+  }
+  return out;
+}
+
+/// Round L-6 — the lengths a PLAN prints: a bent pipe states its DEVELOPED
+/// length. Every leg of a pipe in [planUniformBentPipes] maps to the SUM
+/// over its legs, so every leg composes the identical tag text and the pipe
+/// is tagged once ([planChainSilencedTagIds]). Every other run and every
+/// riser keeps its own length. A network without bends returns [edgeLengths]
+/// itself (identical).
+///
+/// Call this ONCE on the true network, before the plan / detail exporters:
+/// a detail window clips the network (a tee can look like a bend there), so
+/// the exporters never sum legs themselves.
+Map<String, Length> planDevelopedEdgeLengths({
+  required Network net,
+  required Map<String, Length> edgeLengths,
+  Map<String, EdgeSizing> sizing = const {},
+  Map<String, String>? edgeTags,
+}) {
+  Map<String, Length>? out;
+  for (final legs in planUniformBentPipes(
+      net: net, edgeLengths: edgeLengths, sizing: sizing, edgeTags: edgeTags)) {
+    final sum = legs.fold(0.0, (s, id) => s + edgeLengths[id]!.meters);
+    out ??= {...edgeLengths};
+    for (final id in legs) {
+      out[id] = Length(sum);
+    }
+  }
+  return out ?? edgeLengths;
+}
+
+/// Round L-6 — the centreline SET-OUT label a plan prints for a bent pipe:
+/// [labels] (the per-run `runCentrelineLabels`) with every leg of a pipe in
+/// [planUniformBentPipes] carrying the label of the WHOLE pipe. A bend
+/// minted by the one bend rule (`bendNodeBetween`) keeps the pipe's vertical
+/// leg on ONE leg and every leg at one hanging height, so the legs print the
+/// same `CL +h.hh` and at most one adds `drop d.dd m`: the pipe's label is
+/// that one (the straight run's own label). A pipe whose legs disagree on
+/// the hanging height, carry more than one drop, or include an unlabelled
+/// leg (a hand-drawn rise over a ceiling vertex, a level that cannot be set
+/// out) keeps each leg's own label. Gravity pipes have no label. No bent
+/// pipe ⇒ [labels] itself (identical).
+Map<String, String> planBentPipeElevationLabels({
+  required Network net,
+  required Map<String, String> labels,
+  required Map<String, Length> edgeLengths,
+  Map<String, EdgeSizing> sizing = const {},
+  Map<String, String>? edgeTags,
+}) {
+  const dropMark = ' drop ';
+  Map<String, String>? out;
+  for (final legs in planUniformBentPipes(
+      net: net, edgeLengths: edgeLengths, sizing: sizing, edgeTags: edgeTags)) {
+    if (!legs.every(labels.containsKey)) continue;
+    String base(String l) {
+      final i = l.indexOf(dropMark);
+      return i < 0 ? l : l.substring(0, i);
+    }
+
+    final first = base(labels[legs.first]!);
+    if (!legs.every((id) => base(labels[id]!) == first)) continue;
+    final dropped = [
+      for (final id in legs)
+        if (labels[id]!.contains(dropMark)) labels[id]!,
+    ];
+    if (dropped.length > 1) continue;
+    final pipe = dropped.isEmpty ? first : dropped.single;
+    if (legs.every((id) => labels[id] == pipe)) continue;
+    out ??= {...labels};
+    for (final id in legs) {
+      out[id] = pipe;
+    }
+  }
+  return out ?? labels;
+}
+
 /// A label to place for an edge: the one-line [text] + the optional two-line
 /// [split] form (both from the shared composers).
 typedef PlanEdgeLabelText = ({String text, List<String>? split});
