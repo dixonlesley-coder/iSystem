@@ -339,6 +339,8 @@ result exists, so a blank launch is byte-identical (goldens shift only by the sm
 
 **Consultant-draft round I — symbol library (2026-11-28)**: every symbol an issued sheet draws comes from ONE pure table `report/symbol_library.dart` (`kSymbolLibrary`: per `NodeComponent`, `FixtureSymbol` WC/UR/LAV/SH/BT/KS/HB/drop and `ElectricalSymbol` panel/lighting/socket/motor/...; unit-box `SymLine`/`SymCircle`/`SymArc`/`SymFill`/`SymLetters` at `kSymbolPlanPaperMm`), reduced by `symbolSldPrims` to lines + circles for the plan / detail / legend / M-201 / electrical layout / G-003 PDF and DXF (fills hatched, letters stroked) and painted natively by the canvas `paintComponentSymbol`; plans key fixture symbols (`legendFixtureSymbols`), the electrical layout one row per drawn device symbol, G-003 adds FIXTURES + ELECTRICAL DEVICES (flowing into the left column); DXFs carry `999 SYMBOL` / `999 LEGEND` comments; pre-check SY1.
 
+**Consultant-draft round J — general notes G-004 (2026-11-28)**: the front matter is four drawings — G-001 cover, G-002 Daftar Gambar, G-003 LEGENDA / LEGEND (legend-only, `buildGeneralNotesSheet(legendOnly:)`) and G-004 CATATAN UMUM / GENERAL NOTES (`report/general_notes.dart`: `kDefaultGeneralNoteTable` ID/EN conventions with no numbers, groups only for drawn disciplines via `generalNoteDisciplinesOf`, project notes, `buildGeneralNotesPages` two-column pagination with the carry rule); the Document control card edits `DocumentControl.generalNotes` + `hideDefaultGeneralNotes` (one undo step each, additive `.mechx`); pre-check GN1.
+
 ## Conventions
 
 - **Riverpod**: `Notifier`/`NotifierProvider` for mutable state, `Provider` for

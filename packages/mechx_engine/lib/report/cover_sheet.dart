@@ -29,6 +29,7 @@ import 'drawing_chrome.dart'
         helveticaTextWidth,
         serviceDashPatternPdf;
 import 'drawing_strings.dart';
+import 'general_notes.dart';
 import 'number_format.dart' show kAutoMark, kAutoMarkMeaning;
 import 'plan_symbols.dart' show planComponentPrims, planFixturePrims;
 import 'report_pdf.dart' show kReportTableMinCarryRows;
@@ -165,12 +166,17 @@ final List<String> kFrontMatterDiagramTitles =
 
 /// Consultant-draft round G — the front-matter titles in [language] (the
 /// ONE drawing string table; bilingual `SAMPUL / COVER SHEET`, ...).
+///
+/// Consultant-draft round J — four drawings: G-001 cover, G-002 Daftar
+/// Gambar, G-003 the master LEGEND and G-004 the GENERAL NOTES (the notes
+/// left G-003 for their own sheet).
 List<String> frontMatterDiagramTitles(DrawingLanguage language) {
   final t = DrawingStrings(language);
   return [
     t.header(DwgText.titleCoverSheet),
     t.header(DwgText.titleDrawingList),
-    t.header(DwgText.titleGeneralNotes),
+    t.header(DwgText.titleLegendSheet),
+    t.header(DwgText.titleGeneralNotesSheet),
   ];
 }
 
@@ -704,20 +710,27 @@ SldSheet buildGeneralNotesSheet({
   DrawingLanguage language = kDefaultDrawingLanguage,
   Iterable<FixtureSymbol> fixtureSymbols = const [],
   Iterable<ElectricalSymbol> electricalSymbols = const [],
+  bool legendOnly = false,
 }) {
   final prims = <SldPrim>[];
   void label(double x, double y, String t, double size, {bool bold = false}) =>
       prims.add(SldLabel(x, y, t, size: size, bold: bold));
   final strings = DrawingStrings(language);
-  final noteLines = notes ?? defaultGeneralNotes(language);
-  final heading = strings.header(DwgText.titleGeneralNotes);
+  final noteLines =
+      legendOnly ? const <String>[] : (notes ?? defaultGeneralNotes(language));
+  // Consultant-draft round J — [legendOnly]: the G-003 LEGEND sheet (the
+  // notes print on G-004); the legend starts in the left column.
+  final heading = strings.header(
+      legendOnly ? DwgText.titleLegendSheet : DwgText.titleGeneralNotes);
   label(_centeredX(heading, 18, _sheetW / 2), 60, heading, 18, bold: true);
 
   // ── Left column: general notes ────────────────────────────────────────────
   const notesL = _marginL + 6.0;
-  label(notesL, 108, strings.header(DwgText.generalNotesHeading), 13,
-      bold: true);
-  var ny = 138.0;
+  if (!legendOnly) {
+    label(notesL, 108, strings.header(DwgText.generalNotesHeading), 13,
+        bold: true);
+  }
+  var ny = legendOnly ? 78.0 : 138.0;
   for (var i = 0; i < noteLines.length; i++) {
     label(notesL, ny, '${i + 1}.  ${noteLines[i]}', 10);
     ny += 26;
@@ -726,8 +739,11 @@ SldSheet buildGeneralNotesSheet({
 
   // ── Right column: the master legend, drawn with real glyphs ───────────────
   const legendL = _sheetW / 2 + 20; // section/heading + glyph column left
-  label(legendL, 108, strings.header(DwgText.legendHeading), 13, bold: true);
-  var ry = 140.0;
+  if (!legendOnly) {
+    label(legendL, 108, strings.header(DwgText.legendHeading), 13,
+        bold: true);
+  }
+  var ry = legendOnly ? 110.0 : 140.0;
   final sections = buildMasterLegendSections(
     services: services,
     components: components,
@@ -742,14 +758,16 @@ SldSheet buildGeneralNotesSheet({
   // [kMasterLegendColumnBottom], then on in the left column under the notes
   // (a section never leaves its heading alone at a column foot). A legend
   // that fits the right column lays out exactly as before.
-  var colL = legendL;
+  // A legend-only sheet runs the other way: the left column first, then
+  // on in the right one.
+  var colL = legendOnly ? notesL : legendL;
   var movedLeft = false;
   var leftBottomUsed = 0.0;
   void ensureRoom(double need) {
     if (movedLeft || ry + need <= kMasterLegendColumnBottom) return;
     movedLeft = true;
-    colL = notesL;
-    ry = ny + 30;
+    colL = legendOnly ? legendL : notesL;
+    ry = legendOnly ? 110.0 : ny + 30;
   }
 
   for (final section in sections) {
@@ -768,7 +786,7 @@ SldSheet buildGeneralNotesSheet({
       ensureRoom(22.0 * (rest <= kReportTableMinCarryRows ? rest : 1));
       if (movedLeft && !wasLeft) {
         label(colL, ry,
-            '${section.title} ${strings.header(DwgText.listContinued)}', 11,
+            '${section.title} (${strings.header(DwgText.listContinued)})', 11,
             bold: true);
         ry += 22;
       }
@@ -823,6 +841,7 @@ List<SldSheet> buildSubmittalFrontMatter({
   DrawingLanguage language = kDefaultDrawingLanguage,
   Iterable<FixtureSymbol> fixtureSymbols = const [],
   Iterable<ElectricalSymbol> electricalSymbols = const [],
+  List<(GeneralNoteGroup, List<String>)>? generalNoteGroups,
 }) =>
     [
       buildCoverSheet(
@@ -851,7 +870,12 @@ List<SldSheet> buildSubmittalFrontMatter({
         language: language,
         fixtureSymbols: fixtureSymbols,
         electricalSymbols: electricalSymbols,
+        legendOnly: generalNoteGroups != null,
       ),
+      // Consultant-draft round J — the G-004 GENERAL NOTES pages.
+      if (generalNoteGroups != null)
+        ...buildGeneralNotesPages(
+            groups: generalNoteGroups, language: language),
     ];
 
 // ── Glyph rendering for a legend row ─────────────────────────────────────────

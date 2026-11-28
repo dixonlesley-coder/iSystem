@@ -230,6 +230,9 @@ ProjectDocument buildDocument(ProviderReader read) {
       projectAddress: read(documentControlProvider).projectAddress,
       issueStatus: read(documentControlProvider).issueStatus,
       drawingLanguage: read(documentControlProvider).drawingLanguage,
+      generalNotes: read(documentControlProvider).generalNotes,
+      hideDefaultGeneralNotes:
+          read(documentControlProvider).hideDefaultGeneralNotes,
       revisions: read(documentControlProvider).revisions,
       // Acknowledged advisories + their I4 audit metadata (H1 + I4) round-trip
       // with the project.
@@ -411,6 +414,8 @@ void applyDocument(ProviderReader read, ProjectDocument doc) {
     projectAddress: s.projectAddress,
     issueStatus: s.issueStatus,
     drawingLanguage: s.drawingLanguage,
+    generalNotes: s.generalNotes,
+    hideDefaultGeneralNotes: s.hideDefaultGeneralNotes,
     revisions: s.revisions,
   ));
   // Restore acknowledged advisories + their I4 audit metadata (H1 + I4; absent

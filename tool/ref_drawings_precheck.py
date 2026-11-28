@@ -2809,6 +2809,31 @@ def run_building(root, b):
             emit('SY1', 'PASS', lab,
                  f'{len(drawn)} symbol kinds keyed on the sheet and G-003')
 
+    # GN1 (consultant-draft round J) — the G-004 GENERAL NOTES sheet exists,
+    # is on the Daftar Gambar, and prints no text below the floor.
+    lines += ['', '## GN1 - G-004 general notes sheet']
+    gn = [p for p in pages if (p['tb'] or {}).get('DWG NO', '').endswith('G-004')]
+    if not gn:
+        emit('GN1', 'FAIL', 'G-004', 'no G-004 page in the set')
+    else:
+        nr = gn[0]['tb']['DWG NO']
+        if nr not in listed:
+            emit('GN1', 'FAIL', nr, 'not on the Daftar Gambar')
+        else:
+            emit('GN1', 'PASS', nr, f'listed as "{listed[nr]["title"]}"')
+        for p in gn:
+            lab = f'{short(p["stem"], project)} p{p["page"]}'
+            mn = min((s for _, s in p['words']), default=None)
+            if mn is None:
+                emit('GN1', 'FAIL', lab, 'no text')
+            elif mn < MIN_PT - 1e-6:
+                emit('GN1', 'FAIL', lab, f'min {mn:.2f} pt (< {MIN_PT:g} pt)')
+            elif 'CATATAN UMUM' not in p['text'] and \
+                    'GENERAL NOTES' not in p['text']:
+                emit('GN1', 'FAIL', lab, 'no CATATAN UMUM / GENERAL NOTES title')
+            else:
+                emit('GN1', 'PASS', lab, f'min {mn:.2f} pt')
+
     # 24 — cross-document figures.
     lines += ['', '## Item 24 - cross-document figures']
     for l in figures(bdir, project, pdfs):

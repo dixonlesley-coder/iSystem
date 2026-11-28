@@ -275,6 +275,12 @@ class DesignSettings {
   /// missing token reads as the default.
   final DrawingLanguage drawingLanguage;
 
+  /// Consultant-draft round J (2026-11-28) — the engineer's own G-004 notes
+  /// (printed as typed, in order) and whether the default note set is hidden.
+  /// Additive: written only when non-empty / true.
+  final List<String> generalNotes;
+  final bool hideDefaultGeneralNotes;
+
   /// The revision history (date + description), reusing the engine's own
   /// `Revision` value object (`standards/sni.dart`) so this is the one revision
   /// table type in the app, not a duplicate. Defaults to empty — an untouched
@@ -354,6 +360,8 @@ class DesignSettings {
     this.projectAddress,
     this.issueStatus,
     this.drawingLanguage = kDefaultDrawingLanguage,
+    this.generalNotes = const [],
+    this.hideDefaultGeneralNotes = false,
     this.revisions = const [],
     this.savedAssemblies = const [],
     this.acknowledgedIssues = const [],
@@ -422,6 +430,9 @@ class DesignSettings {
         // Consultant-draft round G — additive, written only when not default.
         if (drawingLanguage != kDefaultDrawingLanguage)
           'drawingLanguage': drawingLanguage.storageName,
+        // Consultant-draft round J — additive.
+        if (generalNotes.isNotEmpty) 'generalNotes': generalNotes,
+        if (hideDefaultGeneralNotes) 'hideDefaultGeneralNotes': true,
         if (revisions.isNotEmpty)
           'revisions': [
             for (final r in revisions)
@@ -546,6 +557,12 @@ class DesignSettings {
         issueStatus:
             json['issueStatus'] is String ? json['issueStatus'] as String : null,
         drawingLanguage: DrawingLanguage.parse(json['drawingLanguage']),
+        generalNotes: [
+          if (json['generalNotes'] is List)
+            for (final n in json['generalNotes'] as List)
+              if (n is String) n,
+        ],
+        hideDefaultGeneralNotes: json['hideDefaultGeneralNotes'] == true,
         revisions: _revisionsFromJson(json['revisions']),
         savedAssemblies: _savedAssembliesFromJson(json['savedAssemblies']),
         acknowledgedIssues: _acknowledgedIssuesFromJson(json),

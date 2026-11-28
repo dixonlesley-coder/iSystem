@@ -191,8 +191,9 @@ void main() {
         matching: find.byType(MechXTextField));
     // Consultant-draft round A — OWNER / CONSULTANT / ADDRESS / STATUS,
     // then DRAWN / CHECKED / APPROVED, then the three add-revision fields
-    // (rev / date / description).
-    expect(fields, findsNWidgets(10));
+    // (rev / date / description), then (consultant-draft round J) the new
+    // general-note field.
+    expect(fields, findsNWidgets(11));
     // Round 29 — the sign-off fields commit on Enter / blur, never per
     // keystroke (one settings undo step per edit).
     await tester.enterText(fields.at(4), 'AB');

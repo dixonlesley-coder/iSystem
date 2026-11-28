@@ -53,6 +53,11 @@ class DocumentControl {
   /// drawing prints in (Indonesian / English / bilingual, the default).
   final DrawingLanguage drawingLanguage;
 
+  /// Consultant-draft round J (2026-11-28) — the engineer's own G-004
+  /// general notes (in print order) and whether the default set is hidden.
+  final List<String> generalNotes;
+  final bool hideDefaultGeneralNotes;
+
   const DocumentControl({
     this.documentNumber,
     this.revisionTag,
@@ -66,6 +71,8 @@ class DocumentControl {
     this.issueStatus,
     this.revisions = const [],
     this.drawingLanguage = kDefaultDrawingLanguage,
+    this.generalNotes = const [],
+    this.hideDefaultGeneralNotes = false,
   });
 
   /// A copy with [revisions] replaced. The identity fields are NOT covered
@@ -93,6 +100,8 @@ class DocumentControl {
     Object? issueStatus = _keep,
     List<Revision>? revisions,
     DrawingLanguage? drawingLanguage,
+    List<String>? generalNotes,
+    bool? hideDefaultGeneralNotes,
   }) {
     String? pick(Object? v, String? current) =>
         identical(v, _keep) ? current : v as String?;
@@ -109,6 +118,9 @@ class DocumentControl {
       issueStatus: pick(issueStatus, this.issueStatus),
       revisions: revisions ?? this.revisions,
       drawingLanguage: drawingLanguage ?? this.drawingLanguage,
+      generalNotes: generalNotes ?? this.generalNotes,
+      hideDefaultGeneralNotes:
+          hideDefaultGeneralNotes ?? this.hideDefaultGeneralNotes,
     );
   }
 }
@@ -190,6 +202,9 @@ class DocumentControlController extends Notifier<DocumentControl> {
         for (final r in d.revisions)
           '${r.rev}\u0001${r.date}\u0001${r.description}',
         d.drawingLanguage.storageName,
+        // Consultant-draft round J — the G-004 notes + the defaults toggle.
+        '\u0003${d.hideDefaultGeneralNotes}',
+        for (final n in d.generalNotes) '\u0004$n',
       ].join('\u0000');
 
   /// Set / clear the document number. An empty/whitespace string clears it
@@ -233,6 +248,50 @@ class DocumentControlController extends Notifier<DocumentControl> {
   /// (one undo step).
   void setDrawingLanguage(DrawingLanguage language) =>
       _commit(state._withField(drawingLanguage: language));
+
+  /// Consultant-draft round J — append a project general note (one undo
+  /// step; a blank note is ignored).
+  void addGeneralNote(String note) {
+    final t = note.trim();
+    if (t.isEmpty) return;
+    _commit(state._withField(generalNotes: [...state.generalNotes, t]));
+  }
+
+  /// Replace general note [index]; a blank text removes it (one undo step).
+  void setGeneralNoteAt(int index, String note) {
+    if (index < 0 || index >= state.generalNotes.length) return;
+    final t = note.trim();
+    final next = [...state.generalNotes];
+    if (t.isEmpty) {
+      next.removeAt(index);
+    } else {
+      next[index] = t;
+    }
+    _commit(state._withField(generalNotes: next));
+  }
+
+  /// Remove general note [index] (one undo step).
+  void removeGeneralNoteAt(int index) {
+    if (index < 0 || index >= state.generalNotes.length) return;
+    _commit(state._withField(
+        generalNotes: [...state.generalNotes]..removeAt(index)));
+  }
+
+  /// Move general note [index] by [delta] places (one undo step; a move off
+  /// either end is a no-op).
+  void moveGeneralNote(int index, int delta) {
+    final to = index + delta;
+    final n = state.generalNotes.length;
+    if (index < 0 || index >= n || to < 0 || to >= n) return;
+    final next = [...state.generalNotes];
+    final v = next.removeAt(index);
+    next.insert(to, v);
+    _commit(state._withField(generalNotes: next));
+  }
+
+  /// Hide (or print again) the default G-004 note set (one undo step).
+  void setHideDefaultGeneralNotes(bool hide) =>
+      _commit(state._withField(hideDefaultGeneralNotes: hide));
 
   /// Append one revision row (date + description, optional [rev] tag) to the
   /// history.

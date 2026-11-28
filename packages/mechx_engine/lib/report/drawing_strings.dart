@@ -92,6 +92,9 @@ enum DwgText {
   titleDrawingList,
   titleGeneralNotes,
   titleGeneral,
+  titleLegendSheet,
+  titleGeneralNotesSheet,
+  notesSheetOf, // {i} {n}
   // ── Plan legend notes ─────────────────────────────────────────────────────
   noteCentreline, // {where}
   noteSprinklerHeads, // {k} {hazard}
@@ -197,6 +200,9 @@ const Map<DwgText, (String, String)> kDrawingText = {
   DwgText.titleGeneralNotes: ('CATATAN UMUM & LEGENDA',
       'GENERAL NOTES & LEGEND'),
   DwgText.titleGeneral: ('UMUM', 'GENERAL'),
+  DwgText.titleLegendSheet: ('LEGENDA', 'LEGEND'),
+  DwgText.titleGeneralNotesSheet: ('CATATAN UMUM', 'GENERAL NOTES'),
+  DwgText.notesSheetOf: ('LEMBAR {i} DARI {n}', 'SHEET {i} OF {n}'),
   DwgText.noteCentreline: (
     'CL = sumbu pipa di atas FFL lantai ini ({where})',
     "CL = pipe centreline above this floor's FFL ({where})"

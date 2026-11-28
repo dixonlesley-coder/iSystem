@@ -43,6 +43,20 @@ class _DocumentControlCardState extends ConsumerState<DocumentControlCard> {
   String _revDesc = '';
   int _addEpoch = 0;
 
+  // Consultant-draft round J — the pending new general note (its epoch
+  // remounts the field empty after an Add, as the revision row does).
+  String _note = '';
+  int _noteEpoch = 0;
+
+  void _addNote() {
+    if (_note.trim().isEmpty) return;
+    ref.read(documentControlProvider.notifier).addGeneralNote(_note);
+    setState(() {
+      _note = '';
+      _noteEpoch++;
+    });
+  }
+
   // The issue-status field's epoch: a quick-fill chip remounts the field so
   // it shows the picked status (an EditableText keeps its own text).
   int _statusEpoch = 0;
@@ -246,6 +260,83 @@ class _DocumentControlCardState extends ConsumerState<DocumentControlCard> {
           child: MechXButton(
             label: context.strings(StringKey.inspectorAddRevision),
             onPressed: _addRevision,
+          ),
+        ),
+
+        // ── Consultant-draft round J — the G-004 general notes ─────────────
+        const SizedBox(height: MechXSpacing.md),
+        Text(
+          context.strings(StringKey.inspectorGeneralNotes),
+          style: type.caption.copyWith(color: colors.textMuted),
+        ),
+        const SizedBox(height: MechXSpacing.xxs),
+        Text(
+          context.strings(StringKey.inspectorGeneralNotesHint),
+          style: type.caption.copyWith(color: colors.textMuted),
+        ),
+        const SizedBox(height: MechXSpacing.xs),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: MechXButton(
+            key: const ValueKey('doc-hide-default-notes'),
+            label: context.strings(StringKey.inspectorHideDefaultNotes),
+            primary: doc.hideDefaultGeneralNotes,
+            tertiary: !doc.hideDefaultGeneralNotes,
+            onPressed: () =>
+                ctrl.setHideDefaultGeneralNotes(!doc.hideDefaultGeneralNotes),
+          ),
+        ),
+        const SizedBox(height: MechXSpacing.xs),
+        for (var i = 0; i < doc.generalNotes.length; i++)
+          Padding(
+            key: ValueKey('doc-note-$i-${doc.generalNotes[i]}'),
+            padding: const EdgeInsets.only(bottom: MechXSpacing.xs),
+            child: Row(
+              children: [
+                Expanded(
+                  child: MechXTextField(
+                    value: doc.generalNotes[i],
+                    onCommitted: (v) => ctrl.setGeneralNoteAt(i, v),
+                  ),
+                ),
+                InspectorGlyphButton(
+                  glyph: '^',
+                  onTap: () => ctrl.moveGeneralNote(i, -1),
+                ),
+                InspectorGlyphButton(
+                  glyph: 'v',
+                  onTap: () => ctrl.moveGeneralNote(i, 1),
+                ),
+                InspectorGlyphButton(
+                  glyph: '−',
+                  onTap: () => ctrl.removeGeneralNoteAt(i),
+                ),
+              ],
+            ),
+          ),
+        Row(
+          key: ValueKey('doc-note-add-$_noteEpoch'),
+          children: [
+            Expanded(
+              child: MechXTextField(
+                value: '',
+                hint: context.strings(StringKey.inspectorGeneralNoteAddHint),
+                onChanged: (v) => _note = v,
+                onCommitted: (v) {
+                  _note = v;
+                  _addNote();
+                },
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: MechXSpacing.sm),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: MechXButton(
+            key: const ValueKey('doc-add-note'),
+            label: context.strings(StringKey.inspectorAddGeneralNote),
+            onPressed: _addNote,
           ),
         ),
       ],

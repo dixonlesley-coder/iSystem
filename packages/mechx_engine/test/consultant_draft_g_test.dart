@@ -278,7 +278,8 @@ void main() {
       expect(en.any((t) => t.contains('DAFTAR') || t.contains('KETERANGAN')),
           isFalse);
       expect(frontMatterDiagramTitles(DrawingLanguage.indonesian),
-          ['SAMPUL', 'DAFTAR GAMBAR', 'CATATAN UMUM & LEGENDA']);
+          // Consultant-draft round J — G-003 is the legend, G-004 the notes.
+          ['SAMPUL', 'DAFTAR GAMBAR', 'LEGENDA', 'CATATAN UMUM']);
     });
   });
 

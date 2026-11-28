@@ -12,6 +12,7 @@ import 'package:mechx_engine/report/calc_report.dart';
 import 'package:mechx_engine/report/cover_sheet.dart';
 import 'package:mechx_engine/report/csv_text.dart' show excelCsv;
 import 'package:mechx_engine/report/file_names.dart' show safeFileStem;
+import 'package:mechx_engine/report/general_notes.dart';
 import 'package:mechx_engine/report/drawing_chrome.dart';
 import 'package:mechx_engine/report/dxf_export.dart';
 import 'package:mechx_engine/report/number_format.dart' show formatTankCapacity;
@@ -2693,8 +2694,9 @@ Future<bool> writeSubmittalPackageToDir(
         .withIssuedLayout();
   }
 
-  // Drawing-review D1 — the three front-matter sheets are drawings of the set
-  // too: G-001 cover, G-002 Daftar Gambar, G-003 notes + legend, each stamped
+  // Drawing-review D1 — the front-matter sheets are drawings of the set
+  // too: G-001 cover, G-002 Daftar Gambar, G-003 legend, G-004 general notes
+  // (consultant-draft round J), each stamped
   // in its own title block and listed first on the register.
   final frontMatterNumbers = [
     for (var i = 1; i <= frontMatterDiagramTitles(ref.read(documentControlProvider).drawingLanguage).length; i++)
@@ -2873,6 +2875,20 @@ Future<bool> writeSubmittalPackageToDir(
   };
   final legendComponents =
       masterLegendComponentsOf(netFm, ref.read(fireBreakTankIdsProvider));
+  // Consultant-draft round J — the G-004 general notes: the default groups
+  // of the disciplines the set draws, the engineer's own notes, the legend
+  // sheet's number for the symbols note.
+  final noteGroups = generalNoteGroups(
+    disciplines: generalNoteDisciplinesOf(
+        netFm, hasElectrical: eResultFm.order.isNotEmpty),
+    extraNotes: doc.generalNotes,
+    hideDefaults: doc.hideDefaultGeneralNotes,
+    legendNumber: frontMatterNumbers[2],
+    language: doc.drawingLanguage,
+  );
+  final notesPageCount =
+      buildGeneralNotesPages(groups: noteGroups, language: doc.drawingLanguage)
+          .length;
   final frontMatter = buildSubmittalFrontMatter(
     projectName: base,
     drawings: drawingList,
@@ -2903,6 +2919,7 @@ Future<bool> writeSubmittalPackageToDir(
     // the set draws keys a G-003 row (pre-check SY1).
     fixtureSymbols: masterLegendFixtureSymbolsOf(netFm),
     electricalSymbols: electricalLayoutSymbolsOf(eProjectFm),
+    generalNoteGroups: noteGroups,
   );
   await File(out('00-cover-sheets.pdf')).writeAsBytes(
     sldSheetsToPdf(
@@ -2915,12 +2932,15 @@ Future<bool> writeSubmittalPackageToDir(
         for (var i = 0; i < drawingListPageCount(drawingList.length); i++)
           frontMatterDiagramTitles(ref.read(documentControlProvider).drawingLanguage)[1],
         frontMatterDiagramTitles(ref.read(documentControlProvider).drawingLanguage)[2],
+        for (var i = 0; i < notesPageCount; i++)
+          frontMatterDiagramTitles(ref.read(documentControlProvider).drawingLanguage)[3],
       ],
       drawingNumbers: [
         frontMatterNumbers[0],
         for (var i = 0; i < drawingListPageCount(drawingList.length); i++)
           frontMatterNumbers[1],
         frontMatterNumbers[2],
+        for (var i = 0; i < notesPageCount; i++) frontMatterNumbers[3],
       ],
       chrome: applyDocumentIdentity(
       DrawingChrome(
