@@ -1,13 +1,13 @@
-// Round L, stage L-7 — what the square redraw of the shophouse row changes
-// in the take-off: one elbow per bend, on the bent pipe's bore, and nothing
-// else.
+// Round L, stage L-7 — what the square redraw of the shophouse row and the
+// office changes in the take-off: one elbow per bend, on the bent pipe's
+// bore, and nothing else.
 //
 // The building is loaded twice into the SAME project: as drawn (bent), and
 // with every bent pipe contracted to one straight edge between its two real
 // ends (`contractBendChains` — the spec topology). The fittings of the two
 // differ by elbows only, and the totals are the bends counted by hand from
 // the layout. (The BOM metres are pinned unchanged by the building's own
-// test, `reference_shophouse_app_test.dart`, which this stage does not
+// test, `reference_<building>_app_test.dart`, which this stage does not
 // touch; the contracted network is not a length reference: its edges are
 // the straight chords.)
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -37,8 +37,18 @@ void main() {
       'drainage/elbow/75': 3 * 3,
       'drainage/elbow/40': 3 * 4,
     },
+    // Office, per floor (x 4 floors): cold branches WCa, WCb (DN25) and
+    // LAVa, LAVb (DN15) bend once — the urinal's branch is straight; drains
+    // WCa, WCb (DN75), UR (DN50), LAVa, LAVb (DN40) bend once.
+    'office': {
+      'coldWater/elbow/25': 4 * 2,
+      'coldWater/elbow/15': 4 * 2,
+      'drainage/elbow/75': 4 * 2,
+      'drainage/elbow/50': 4 * 1,
+      'drainage/elbow/40': 4 * 2,
+    },
   };
-  const bends = {'shophouse': 42};
+  const bends = {'shophouse': 42, 'office': 36};
 
   for (final spec in kRefDrawingSpecs.where((s) => added.containsKey(s.key))) {
     testWidgets(

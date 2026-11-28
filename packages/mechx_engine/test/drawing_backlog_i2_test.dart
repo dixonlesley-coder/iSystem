@@ -264,6 +264,54 @@ void main() {
       }
     });
 
+    // Round L (2026-11-28) — the builder's own plant row (no plant key
+    // left) on a page that prints below 7 pt on the issued sheet.
+    test('the PLANT page when the built-in plant row prints below 7 pt', () {
+      // Four stacked 8-unit labels cannot grow into each other: on a
+      // 1000-unit-tall sheet they print at 5.9 pt (a lone label would be
+      // grown back to the floor by the plot fit).
+      SldSheet low(String tag, {int plantKeys = 0}) => SldSheet(
+          prims: [
+            for (var i = 0; i < 4; i++)
+              SldLabel(0, 10 + 9.0 * i, i == 0 ? tag : 'XXXXXXXX', size: 8),
+          ],
+          minX: 0,
+          minY: 0,
+          maxX: 600,
+          maxY: 1000,
+          legend: const [],
+          supplyNote: '',
+          plantKeyCount: plantKeys);
+      String tagOf(SldSheet p) =>
+          p.prims.whereType<SldLabel>().first.text;
+      List<SldSheet> run({required List<SldSheet> parts}) =>
+          paginatedRiserSheets(
+            build: (r) => r == null || r.lo != r.hi
+                ? _sheet(h: 9000, tag: 'TALL')
+                : r.lo == 0
+                    ? low('ROW-IN-PAGE')
+                    : _sheet(tag: 'F1'),
+            levelCount: 2,
+            buildPlantRow: (r, bare) => low('ROW'),
+            buildPlantPart: (r, k, bare) => parts[k - 1],
+          );
+      final split = run(parts: [_sheet(tag: 'PART1'), _sheet(tag: 'PART2')]);
+      expect([for (final p in split) tagOf(p)], ['F1', 'PART1', 'PART2']);
+      for (final p in split) {
+        expect(p.belowMinLabelPt, isNull);
+      }
+      // A part that still prints below 7 pt, or keys a plant item, keeps
+      // the page (flagged with the size it prints at).
+      for (final parts in [
+        [low('PART1'), _sheet(tag: 'PART2')],
+        [_sheet(tag: 'PART1'), _sheet(plantKeys: 1, tag: 'PART2')],
+      ]) {
+        final kept = run(parts: parts);
+        expect([for (final p in kept) tagOf(p)], ['F1', 'ROW-IN-PAGE']);
+        expect(kept.last.belowMinLabelPt, isNotNull);
+      }
+    });
+
     test('neither when they key no fewer plant items', () {
       final out = paginate(
         row: _sheet(keys: 9, plantKeys: 4),

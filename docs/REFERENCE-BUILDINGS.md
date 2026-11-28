@@ -9,7 +9,7 @@ comment: the tests are the spec.
 Shared value class: `packages/mechx_engine/test/reference/reference_building.dart`
 (`ReferenceBuilding`, `ReferenceSheet`).
 
-## Square layouts (Round L-5 .. L-7, 2026-11-28 — proven; the house and the shophouse are drawn)
+## Square layouts (Round L-5 .. L-7, 2026-11-28 — proven; the house, the shophouse and the office are drawn)
 
 A reference building specifies its topology and each run's developed length;
 node positions are free. Round L redraws all five so that every leg lies on
@@ -19,14 +19,19 @@ positions and bends are the tables in
 leg solves in `square_layout.dart` and proven by
 `reference_square_layouts_test.dart` BEFORE any fixture file changes. The
 house fixture reads its table since stage L-6 and the shophouse since
-stage L-7; the office, apartment and tower still hold the diagonal
-drawings. The office was drawn and backed out in L-7: on its square
-Lantai 1 plan one pipe-key leader runs along the baseline of the trunk tag
-(pre-check FAIL "leader through text"); the cure belongs in the key
-placer (a leader should keep clear of a placed tag's descenders, as it
-does of a text box). The fix round (2026-11-28) landed a 0.1 text-height
-clearance (`kPlanKeyLeaderTagClearFactor`); a 0.2 clearance stamped the
-tower's Lantai 30 plan. The office redraw has not been re-tried with it.
+stage L-7; the office since the second half of L-7 (below); the apartment
+and tower still hold the diagonal drawings. The office was first drawn and
+backed out on a pipe-key leader running along a placed tag's baseline; the
+fix round's 0.1 text-height leader clearance (`kPlanKeyLeaderTagClearFactor`)
+cured that plan. A first square core (stack amid the fixtures) then showed
+two riser defects: the whole-building riser left one stack tag without a
+clear slot (`drawing_review_test.dart` D4 / D5), and the lone Lantai 1 page
+was stamped "label tercetak 6.6 pt" because the riser builder had drawn the
+plant group in its own row on a width-bound estimate that does not know the
+issued title block. The core was re-chosen by search (section 3 below), and
+the paginator now gives such a page's plant row its own `<floor> - PLANT`
+page when both parts print at 7 pt (`paginatedRiserSheets`). With the final
+core the office riser is 4 pages (Lantai 2 + 1 share one) at 7 pt; 35 pages rasterised, pre-check 0 FAIL.
 Drawing-set figures after the fix round (pages rasterised per building):
 house 15, shophouse 31 (riser 4 pages: Lantai 3 + 2, Lantai 1, Lantai 1 -
 PLANT, details; one detail sheet per floor with three congruent windows),
@@ -39,22 +44,24 @@ other leg.
 |---|---|---|---|---|
 | House | 2 | 10 / 12 / 0 | 2 | none |
 | Shophouse | 3 | 36 / 42 / 0 | 3 | none |
-| Office | 4 | 30 / 40 / 0 | 20 | none |
+| Office | 4 | 34 / 36 / 0 | 16 | none |
 | Apartment | 12 | 129 / 140 / 0 | 51 | FT-FPS, FT-FJ |
-| Tower | 30 | 141 / 316 / 3 | 158 | GT-TPS, FT-FPS, FT-FJ, BT-FP2S, BT-FJ2 |
+| Tower | 30 | 172 / 288 / 0 | 125 | GT-TPS, FT-FPS, FT-FJ, BT-FP2S, BT-FJ2 |
 
 Counts are with the default PRV stations drawn (a 0 px PRV splice counts as a
 straight run: 1 in the apartment, 7 in the tower).
 
 - A fixture is one bend from its cold tee and one bend from its stack. A
   45-degree first leg appears only where a junction carries more than four
-  pipes (the office / tower tee and stack carry six each).
-- The only two-bend run is the tower's 5.5 m hot branch HW-LAVb on the three
-  boosted floors (north, west, south: an overshoot). Two straight hot
-  branches are impossible (the lavatories are at most 3.0 m apart through
-  the stack), and no one-bend pair also leaves the heater 2.0 m from both
-  the booster riser and the hot riser. The 4.5 m branch HW-LAVa is straight.
-- Layout decisions: the public toilet stack sits 1.0 m east and 1.0 m north
+  pipes (the office / tower tee carries six, its stack five drains and the
+  outfall or riser).
+- No run needs two bends. The public toilet core was re-chosen in L-7
+  (second half) so that the tower's hot branches close simply: HW-LAVa is a
+  straight 4.5 m run north, HW-LAVb runs north then west (5.5 m, one bend);
+  the heater's cold feed from the booster riser is a straight 2.0 m and its
+  hot outlet one bend. (The first core needed a north-west-south overshoot
+  on HW-LAVb.)
+- Layout decisions: the public toilet stack sits 1.5 m east and 0.5 m south
   of the tee with the outfall leaving south; the fire pump rooms take the
   standby and jockey discharges into the header on 45-degree legs; the
   tower's top main, booster set and roof tank sit north of the gravity
@@ -166,6 +173,7 @@ _(empty)_
 - **Drainage / vent / rainwater:** every fixture drains to a 4-storey soil stack and a 10 m building drain; one stack vent; two 150 m² roof drains, a downpipe and a collector.
 - **Fire (separate network):** fire tank FT → fire pump FP. FP feeds a Class I hydrant riser with one `hydrantBox` per floor, and a sprinkler riser with six heads in a line on Lantai 4. Light hazard, K 80.
 - **HVAC (Lantai 2):** one 10 × 15 m office room (Room tool, seeded 3.7 m ceiling, 6 ACH). A ducted FCU feeds four supply diffusers in a line, each stamped with ¼ of the room airflow and a 450 × 300 face; two return grilles RG2 → RG1 (600 × 600, 3.0 m apart) carry half the airflow each (backlog L-2).
+- **Geometry (square drawing, Round L-7, 2026-11-28):** no position is typed in the fixture; `squareNetwork` places every node and draws every run from `officeSquareSheets()`. The trunks, outfall, rainwater, fire and air runs are straight on axis. On every floor the stack D sits 1.5 m east + 0.5 m south of the tee T (the public toilet core `_toiletCore`); LAVb's 2.5 m branch is straight, the other four cold branches and the five 1.5 m drains bend once. T carries six pipes and D five drains, so two cold branches (WCa, UR) and two drains (UR, LAVa) leave on a 45-degree leg. That is 9 bare bends a floor, 36 in all: 71 spec nodes + 36 = 107 nodes, 86 spec edges + 36 = 122 edges. The core was chosen by a search over the one-bend cores for two things at once: a first core with the stack in the middle of the fixtures passed every hydraulic pin but left the whole-building riser (`drawing_review_test.dart` D4 / D5) one stack tag with no clear slot, and the tower (same core) needs its hot branches to both lavatories to close — with this core without a diagonal or a second bend. Against the diagonal drawing only the node / edge counts and the elbows moved (cold DN25 +8, DN15 +8; drainage DN75 +8, DN50 +4, DN40 +8: one per bend, `test/round_l7_square_reference_fittings_test.dart`); every flow, DN, head, duty, issue and BOM metre is unchanged. A 45-degree knee is counted as an ordinary elbow (recorded gap, `docs/PROJECT-HISTORY.md`).
 - **Electrical:** one 3-phase 400 V service board `LVMDP` on a declared 164 000 VA PLN connection, feeding four 3-phase floor sub-boards `PP-L1..L4` (lighting, sockets, three 1-phase AC ways each). P1, FP and FCU1 are not added by hand: the MEP sync mints the "MEP Equipment" board and its feeder.
 
 **Files.**

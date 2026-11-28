@@ -25,14 +25,17 @@ Moved out of `CLAUDE.md` (2026-11-09) so agents do not load it on every turn. Re
   (7) L-6: Straighten plans one bend per run; on the frozen diagonal house it leaves 2 of 12
   off-square runs as drawn (one below the 0.10 m minimum leg, one with no clear one-bend
   route at a four-pipe tee). A two-bend route is not offered.
-  (8) L-7: the office square redraw was backed out: on its Lantai 1 plan a pipe-key leader
-  ran along the baseline of a placed tag. The fix round gave key leaders a 0.1 text-height
-  margin from placed tags (0.2, hard or as a soft cost, stamped the tower Lantai 30 plan);
-  the present set — house and shophouse square, the other three still diagonal —
-  pre-checks with 0 FAIL. The office redraw has not been re-tried on it.
+  (8) L-7: the office is drawn square (second half of L-7): the key-leader defect is cured by
+  the fix round's 0.1 text-height margin, and a riser page whose built-in plant row would
+  print below 7 pt now gets its own PLANT page. The public toilet core was re-chosen by
+  search so every office riser page places every tag and the tower's hot branches close
+  without a second bend. Residual: the office M-501 detail window boxes only the densest
+  part of the core (the two WCs and the stack); the lavatories and the urinal are keyed on
+  the plan.
+  A 45-degree knee is counted and priced as an ordinary 90-degree elbow (no 45 fitting type).
   Fix round (2026-11-28, two reviews of the house / shophouse set) — still open:
-  (9) the office, apartment and tower redraws (L-7 second half, L-8) and the off-square
-  Review issue (L-9): only the house and the shophouse are square.
+  (9) the apartment and tower redraws (L-8) and the off-square Review issue (L-9): the
+  house, the shophouse and the office are square.
   (10) Identical units on one floor are detailed once EACH (three congruent windows); a
   single TIPIKAL detail is not issued because their riser numbers differ (D-R1 / D-R2 /
   D-R3) — it needs the level-code masking of `planDetailContentSignature` extended to riser

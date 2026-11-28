@@ -267,23 +267,26 @@ List<SqSheet> shophouseSquareSheets() {
 // 3. OFFICE  (and the tower's typical floor: the same public toilet core)
 // ═══════════════════════════════════════════════════════════════════════════
 
-/// The public toilet core in LOCAL directions: the stack is (+50, +50) px
-/// from the tee; the tee's west and north ports stay free. The tee carries
-/// six pipes (trunk + five branches) and the stack six (five drains + the
-/// outfall), so three branches and two drains leave on 45-degree legs.
+/// The public toilet core, drawn in place (no turn): the riser trunk arrives
+/// at the tee from the WEST and the stack sits (+75, +25) px from the tee
+/// (1.5 m east, 0.5 m south); its SOUTH port stays free (the outfall). The
+/// tee carries six pipes (trunk + five branches) and the stack five drains,
+/// so two branches (WCa, UR) and two drains (UR, LAVa) leave on a 45-degree
+/// leg; LAVb's 2.5 m branch is straight. Chosen by search over the one-bend
+/// cores (round L-7) for two things at once: every riser page of the office
+/// places every tag (with the stack amid the fixtures the whole-building
+/// riser had no clear slot for the stack's vent / riser tags), and the
+/// tower's hot branches to the two lavatories close without a diagonal.
 const List<_Fx> _toiletCore = [
-  _Fx('WCa', 1.0, [Dir.ne, Dir.e], 1.5, [Dir.nw, Dir.n]),
-  _Fx('WCb', 2.0, [Dir.e, Dir.s], 1.5, [Dir.n, Dir.e]),
-  _Fx('UR', 3.0, [Dir.s, Dir.e], 1.5, [Dir.s, Dir.w]),
-  _Fx('LAVa', 1.5, [Dir.sw, Dir.s], 1.5, [Dir.sw, Dir.w]),
-  _Fx('LAVb', 2.5, [Dir.se, Dir.e], 1.5, [Dir.e, Dir.n]),
+  _Fx('WCa', 1.0, [Dir.ne, Dir.e], 1.5, [Dir.w, Dir.n]),
+  _Fx('WCb', 2.0, [Dir.n, Dir.e], 1.5, [Dir.n, Dir.w]),
+  _Fx('UR', 3.0, [Dir.se, Dir.e], 1.5, [Dir.se, Dir.s]),
+  _Fx('LAVa', 1.5, [Dir.s, Dir.e], 1.5, [Dir.sw, Dir.w]),
+  _Fx('LAVb', 2.5, [Dir.e], 1.5, [Dir.e, Dir.n]),
 ];
 
-/// The core is turned 270 degrees clockwise into place: the tee's WEST and
-/// SOUTH ports stay free (the riser trunk arrives from the west), the stack
-/// sits (+50, -50) px from the tee and its SOUTH port is free (the outfall).
-const int _toiletTurn = 6;
-const Pt _toiletStackOffset = (50, -50);
+const int _toiletTurn = 0;
+const Pt _toiletStackOffset = (75, 25);
 
 /// The office: `s_L1`..`s_L4` (floor index 0..3).
 List<SqSheet> officeSquareSheets() {
@@ -541,15 +544,14 @@ const Map<String, Pt> _tBox = {'a': (1550, 1100), 'b': (900, 1100)};
 const Pt _tS = (1300, 900);
 
 /// The hot branches (top three floors), as directions FROM each lavatory:
-/// LAVa on a straight 4.5 m 45-degree run, LAVb on a 5.5 m two-bend route
-/// (north, west, south — its right-angle distance to the riser is 3.2 m, so
-/// the pipe overshoots). No one-bend pair exists that also leaves the heater
-/// WH 2.0 m from both the booster riser and the hot riser. WH: cold feed
-/// from BR west then north, hot outlet (read from HW) south then west.
-const List<Dir> _tHotA = [Dir.nw];
-const List<Dir> _tHotB = [Dir.n, Dir.w, Dir.s];
-const List<Dir> _tWhCold = [Dir.w, Dir.n];
-const List<Dir> _tWhHot = [Dir.s, Dir.w];
+/// LAVa on a straight 4.5 m run north, LAVb north then west (5.5 m, one
+/// bend) — the hot riser HW lands 3.65 m north of LAVa. The heater WH: cold
+/// feed from BR straight north (2.0 m), hot outlet (read from HW) north
+/// then west (2.0 m). No diagonal leg.
+const List<Dir> _tHotA = [Dir.n];
+const List<Dir> _tHotB = [Dir.n, Dir.w];
+const List<Dir> _tWhCold = [Dir.n];
+const List<Dir> _tWhHot = [Dir.n, Dir.w];
 
 /// The tower's sheet of floor index [f] (`s_L<f+1>`): the typical toilet
 /// core; on floor 0 the fill line (with the standby transfer pump), the

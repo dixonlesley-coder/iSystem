@@ -476,19 +476,22 @@ void main() {
       _expectSameBuilding(sheets, b, b.network);
     });
     test('shape', () {
-      // Every fixture is on a one-bend cold branch and a one-bend drain:
-      // 4 floors x 5 fixtures x 2 = 40 bent runs; everything else straight.
-      expect(_bends(sheets)[1], 40);
+      // LAVb's 2.5 m cold branch is straight; the other four cold branches
+      // and the five drains bend once: 4 floors x 9 = 36 bent runs;
+      // everything else straight.
+      expect(_bends(sheets)[1], 36);
       expect(_bends(sheets)[2], 0);
-      // The tee carries six pipes and the stack six, so per floor WCa
-      // (cold + drain), LAVa (cold + drain) and LAVb (cold) take a
-      // 45-degree first leg: 5 x 4 floors.
-      expect(_diagonalLegs(sheets), 20);
+      // The tee carries six pipes and the stack five drains, so per floor
+      // WCa (cold), UR (cold + drain) and LAVa (drain) take a 45-degree
+      // first leg: 4 x 4 floors.
+      expect(_diagonalLegs(sheets), 16);
       expect(_levelled(sheets), isEmpty);
-      // The stack is (+50, -50) px from the tee T (250, 700); WCb = T +
-      // (12.5, -87.5): north 87.5 then east 12.5 (= 100 px = 2.0 m).
-      _expectPt(sheets[0].at('D0'), 300, 650);
-      _expectPt(sheets[0].at('WCb0'), 262.5, 612.5);
+      // The stack is (+75, +25) px from the tee T (250, 700). WCb: cold
+      // north a then east b (a + b = 100), drain from D north c then west d
+      // (c + d = 75); closing x: b + d = 75, y: c - a = 25 -> a = 37.5,
+      // b = 62.5: WCb = T + (62.5, -37.5).
+      _expectPt(sheets[0].at('D0'), 325, 725);
+      _expectPt(sheets[0].at('WCb0'), 312.5, 662.5);
     });
   });
 
@@ -550,21 +553,17 @@ void main() {
     }
     test('shape', () {
       final sheets = towerSquareSheets(prvFloors: kTowerPrvFloors);
-      // One-bend runs: 30 floors x 5 fixtures x (cold + drain) = 300; the
-      // BR trunk on floors 27..29 (3); GT-TPS, TPS-U0 (2); the two pump
-      // rooms' standby + jockey legs (8); the break-tank fill (1); WH's
-      // cold feed and hot outlet (2) = 316.
-      expect(_bends(sheets)[1], 316);
-      // Two-bend runs: only the 5.5 m hot branch to LAVb, three floors.
-      expect(_twoBendRuns(sheets), [
-        's_L28 hotWater HW27-LAVb27',
-        's_L29 hotWater HW28-LAVb28',
-        's_L30 hotWater HW29-LAVb29',
-      ]);
-      // 45-degree legs: the toilet core's five per floor (150), the four
-      // pump discharges (4), BS -> BR29 (1) and the straight hot branch to
-      // LAVa on three floors (3).
-      expect(_diagonalLegs(sheets), 158);
+      // One-bend runs: 30 floors x 9 core runs (LAVb's cold branch is
+      // straight) = 270; the BR trunk on floors 27..29 (3); GT-TPS, TPS-U0
+      // (2); the two pump rooms' standby + jockey legs (8); the break-tank
+      // fill (1); WH's hot outlet (1; its cold feed is straight); the 5.5 m
+      // hot branch to LAVb on three floors (3) = 288.
+      expect(_bends(sheets)[1], 288);
+      // No run needs two bends.
+      expect(_twoBendRuns(sheets), isEmpty);
+      // 45-degree legs: the toilet core's four per floor (120), the four
+      // pump discharges (4) and BS -> BR29 (1).
+      expect(_diagonalLegs(sheets), 125);
       expect(_levelled(sheets), [
         'coldWater GT-TPS',
         'fireHydrant FT-FPS',
@@ -584,9 +583,9 @@ void main() {
       // (1450, 1100): 170 px = 3.4 m.
       _expectPt(sheets[14].at('BT'), 1300, 1080);
       // LAVa is placed by the leg solve; the hot riser is 225 px (4.5 m)
-      // north-west of it on the diagonal.
+      // due north of it.
       final la = sheets[29].at('LAVa29'), hw = sheets[29].at('HW29');
-      _expectPt(hw, la.$1 - 225 / math.sqrt2, la.$2 - 225 / math.sqrt2);
+      _expectPt(hw, la.$1, la.$2 - 225);
       // The same hot riser point on all three boosted floors.
       _expectPt(sheets[27].at('HW27'), hw.$1, hw.$2);
       _expectPt(sheets[28].at('HW28'), hw.$1, hw.$2);

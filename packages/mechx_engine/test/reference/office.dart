@@ -12,14 +12,24 @@
 // Pure Dart (no Flutter import): the engine suite and the app suite
 // (relative import) build exactly this.
 //
-// GEOMETRY. Calibration is 0.02 m/px on all four sheets (50 px = 1 m). Every
-// RUN's straight pixel span x 0.02 is the spec PLAN length exactly: the
-// trunks are axis-aligned on integer pixels; a fixture is BOTH the end of a
-// cold branch from its floor's `T` (1.0 / 2.0 / 3.0 / 1.5 / 2.5 m) AND the
-// start of a 1.5 m drain to its floor's `D`, so it sits on the INTERSECTION
-// of the two circles ([_onCircles], as in the house / shophouse). T → D is
-// 2.0 m, inside the [1.5, 2.5] m window every radius pair needs. Risers share
-// x/y on their floors.
+// GEOMETRY (round L, 2026-11-28 — the SQUARE drawing). Calibration is
+// 0.02 m/px on all four sheets (50 px = 1 m). Topology and each run's
+// developed length are the specification. No position is typed in this
+// file: `squareNetwork` places every node and draws every run from the
+// proven layout table `officeSquareSheets()` (`square_layouts.dart`), so
+// every leg lies on an axis or a 45-degree diagonal and every run's
+// DEVELOPED length x 0.02 is the spec length. The trunks, the outfall, the
+// rainwater, fire and air runs are straight on axis. A fixture is BOTH the
+// end of a cold branch from its floor's `T` (1.0 / 2.0 / 3.0 / 1.5 / 2.5 m)
+// AND the start of a 1.5 m drain to its floor's `D` (1.5 m east + 0.5 m
+// south of T); it is placed by the leg solve (`squareMeet`). LAVb's 2.5 m
+// branch is straight; the other nine runs bend once: 9 bends a floor, 36
+// in all. T carries six pipes and D five drains, so two cold branches
+// (WCa, UR) and two drains (UR, LAVa) leave on
+// a 45-degree leg. A bend is a bare node `<from>_<to>_k1` minted by the ONE
+// bend rule (`bendNodeBetween`, via `bentRun`); the run's edge id stays on
+// the leg touching the fixture, the other leg is `<id>_a`. Risers share x/y
+// on their floors.
 //
 // COMPONENTS. The hydrant outlet is `NodeComponent.hydrantBox` (the indoor
 // hydrant box / Class I hose valve); the urinal is
@@ -36,8 +46,6 @@
 // two return grilles with half of it (backlog L-2, [kOfficeRoomAirflow]).
 library;
 
-import 'dart:math' as math;
-
 import 'package:mechx_engine/electrical/load_kind.dart';
 import 'package:mechx_engine/electrical/model.dart';
 import 'package:mechx_engine/geometry/building.dart';
@@ -50,6 +58,8 @@ import 'package:mechx_engine/standards/ventilation.dart'
 import 'package:mechx_engine/units.dart';
 
 import 'reference_building.dart';
+import 'square_layouts.dart';
+import 'square_network.dart';
 
 export 'reference_building.dart';
 
@@ -169,24 +179,6 @@ final FlowRate kOfficeRoomAirflow = officeRoomAir().airflow;
 const (double, double) kOfficeDiffuserFaceMm = (450, 300);
 const (double, double) kOfficeReturnFaceMm = (600, 600);
 
-/// The point at distance [ra] px from [a] AND [rb] px from [b] nearest
-/// [near] (two circles' intersection).
-(double, double) _onCircles((double, double) a, double ra, (double, double) b,
-    double rb, (double, double) near) {
-  final dx = b.$1 - a.$1, dy = b.$2 - a.$2;
-  final d = math.sqrt(dx * dx + dy * dy);
-  final along = (ra * ra - rb * rb + d * d) / (2 * d);
-  final h = math.sqrt(math.max(0, ra * ra - along * along));
-  final mx = a.$1 + along * dx / d, my = a.$2 + along * dy / d;
-  final p1 = (mx + h * dy / d, my - h * dx / d);
-  final p2 = (mx - h * dy / d, my + h * dx / d);
-  double dist((double, double) p) =>
-      math.sqrt(math.pow(p.$1 - near.$1, 2) + math.pow(p.$2 - near.$2, 2));
-  return dist(p1) <= dist(p2) ? p1 : p2;
-}
-
-double _px(double meters) => meters / kOfficeMetersPerPixel;
-
 /// Edge id convention: `e_<svc>_<from>_<to>`.
 NetEdge _edge(ServiceType s, String from, String to,
     {EdgeKind kind = EdgeKind.run}) {
@@ -209,25 +201,20 @@ NetEdge _edge(ServiceType s, String from, String to,
       kind: kind);
 }
 
-// Toilet core per floor: T (end of the 3.0 m trunk from the riser R) at
-// (250, 700); its drainage junction D 2.0 m south at (250, 800). The WCs sit
-// west, the urinal and lavatories east.
-const _r = (100.0, 700.0);
-const _t = (250.0, 700.0);
-const _d = (250.0, 800.0);
-final Map<String, (double, double)> _fixtureAt = {
-  'WCa': _onCircles(_t, _px(1.0), _d, _px(1.5), (200, 730)),
-  'WCb': _onCircles(_t, _px(2.0), _d, _px(1.5), (170, 760)),
-  'UR': _onCircles(_t, _px(3.0), _d, _px(1.5), (390, 820)),
-  'LAVa': _onCircles(_t, _px(1.5), _d, _px(1.5), (320, 750)),
-  'LAVb': _onCircles(_t, _px(2.5), _d, _px(1.5), (350, 790)),
-};
+/// The building levels.
+const BuildingLevels kOfficeLevels = BuildingLevels([
+  Floor('Lantai 1', Length(kOfficeFloorHeightM)),
+  Floor('Lantai 2', Length(kOfficeFloorHeightM)),
+  Floor('Lantai 3', Length(kOfficeFloorHeightM)),
+  Floor('Lantai 4', Length(kOfficeFloorHeightM)),
+]);
 
 /// The office's mechanical + fire + HVAC network.
 Network buildOfficeNetwork() {
+  // Positions are not typed here: `squareNetwork` places every node from
+  // the layout table (`officeSquareSheets()`).
   NetNode node(
-    String id,
-    (double, double) at, {
+    String id, {
     required int floor,
     NodeRole role = NodeRole.main,
     NodeComponent? component,
@@ -239,8 +226,8 @@ Network buildOfficeNetwork() {
       NetNode(
         id: id,
         sheetId: kOfficeSheets[floor],
-        x: at.$1,
-        y: at.$2,
+        x: 0,
+        y: 0,
         floorIndex: floor,
         role: component?.role ?? (fixture != null ? NodeRole.fixture : role),
         component: component,
@@ -254,52 +241,45 @@ Network buildOfficeNetwork() {
   final quarter = FlowRate(kOfficeRoomAirflow.cubicMetersPerSecond / 4);
   final nodes = <NetNode>[
     // ── Cold water: meter → ground tank → upfeed pump → riser base ────────
-    node('WM', (100, 1000), floor: 0, component: NodeComponent.waterMeter),
-    node('GT', (100, 850), floor: 0, component: NodeComponent.groundTank),
-    node('P1', (100, 800), floor: 0, component: NodeComponent.pump),
-    node('R0', _r, floor: 0),
-    for (var f = 1; f < 4; f++) node('R$f', _r, floor: f),
+    node('WM', floor: 0, component: NodeComponent.waterMeter),
+    node('GT', floor: 0, component: NodeComponent.groundTank),
+    node('P1', floor: 0, component: NodeComponent.pump),
+    node('R0', floor: 0),
+    for (var f = 1; f < 4; f++) node('R$f', floor: f),
     for (var f = 0; f < 4; f++) ...[
-      node('T$f', _t, floor: f),
+      node('T$f', floor: f),
       for (final b in kOfficeFloorFixtures)
-        node('$b$f', _fixtureAt[b]!, floor: f, fixture: kOfficeFixtureType[b]),
-      node('D$f', _d, floor: f),
+        node('$b$f', floor: f, fixture: kOfficeFixtureType[b]),
+      node('D$f', floor: f),
     ],
-    node('OUT', (250, 1300), floor: 0), // D0 → OUT = 500 px = 10.0 m
-    node('VTR', _d, floor: 3), // vent terminal above D3 (a riser)
+    node('OUT', floor: 0), // D0 → OUT = 500 px = 10.0 m
+    node('VTR', floor: 3), // vent terminal above D3 (a riser)
     // ── Rainwater: two roof drains → leader → downpipe → collector ────────
-    node('RDa', (600, 600),
-        floor: 3, component: NodeComponent.roofDrain, roofAreaM2: 150),
-    node('RDb', (700, 700),
-        floor: 3, component: NodeComponent.roofDrain, roofAreaM2: 150),
-    for (var f = 3; f >= 0; f--) node('RW$f', (600, 700), floor: f),
-    node('RWOUT', (600, 1000), floor: 0), // RW0 → RWOUT = 300 px = 6.0 m
+    node('RDa', floor: 3, component: NodeComponent.roofDrain, roofAreaM2: 150),
+    node('RDb', floor: 3, component: NodeComponent.roofDrain, roofAreaM2: 150),
+    for (var f = 3; f >= 0; f--) node('RW$f', floor: f),
+    node('RWOUT', floor: 0), // RW0 → RWOUT = 300 px = 6.0 m
     // ── Fire: tank → fire pump → hydrant + sprinkler risers ──────────────
-    node('FT', (1000, 1000), floor: 0, component: NodeComponent.groundTank),
-    node('FP', (1000, 900), floor: 0, component: NodeComponent.pump),
+    node('FT', floor: 0, component: NodeComponent.groundTank),
+    node('FP', floor: 0, component: NodeComponent.pump),
     for (var f = 0; f < 4; f++) ...[
-      node('H$f', (1150, 900), floor: f),
-      node('HYD$f', (1250, 900),
-          floor: f, component: NodeComponent.hydrantBox),
-      node('S$f', (1000, 700), floor: f),
+      node('H$f', floor: f),
+      node('HYD$f', floor: f, component: NodeComponent.hydrantBox),
+      node('S$f', floor: f),
     ],
     for (var i = 1; i <= 6; i++)
-      node('SP$i', (1000 + 150.0 * i, 700),
-          floor: 3, component: NodeComponent.sprinklerHead),
+      node('SP$i', floor: 3, component: NodeComponent.sprinklerHead),
     // ── HVAC (Lantai 2): FCU → 4 diffusers in a line; return grille ──────
-    node(kOfficeFcuId, (1350, 250), floor: 1, component: NodeComponent.fcu),
+    node(kOfficeFcuId, floor: 1, component: NodeComponent.fcu),
     for (var i = 1; i <= 4; i++)
-      node('SD$i', (1350, 250 + 150.0 * i),
+      node('SD$i',
           floor: 1,
           component: NodeComponent.supplyDiffuser,
           airflow: quarter,
           faceMm: kOfficeDiffuserFaceMm),
     // Backlog L-2 — two return grilles 3.0 m apart (150 px), half each.
-    for (final (id, x) in [
-      (kOfficeReturnGrilleId, 1450.0),
-      (kOfficeReturnGrille2Id, 1600.0),
-    ])
-      node(id, (x, 250),
+    for (final id in kOfficeReturnGrilles)
+      node(id,
           floor: 1,
           component: NodeComponent.returnGrille,
           airflow: FlowRate(kOfficeRoomAirflow.cubicMetersPerSecond / 2),
@@ -347,13 +327,17 @@ Network buildOfficeNetwork() {
     // return ducts RG2 → RG1 (150 px = 3.0 m) and RG1 → FCU1 (100 px =
     // 2.0 m).
     _edge(ServiceType.duct, kOfficeFcuId, 'SD1'),
-    for (var i = 2; i <= 4; i++)
-      _edge(ServiceType.duct, 'SD${i - 1}', 'SD$i'),
-    _edge(ServiceType.returnAir, kOfficeReturnGrille2Id,
-        kOfficeReturnGrilleId),
+    for (var i = 2; i <= 4; i++) _edge(ServiceType.duct, 'SD${i - 1}', 'SD$i'),
+    _edge(ServiceType.returnAir, kOfficeReturnGrille2Id, kOfficeReturnGrilleId),
     _edge(ServiceType.returnAir, kOfficeReturnGrilleId, kOfficeFcuId),
   ];
-  return Network(nodes: nodes, edges: edges);
+  // Round L — drawn on the proven square layout: positions and bends come
+  // from `officeSquareSheets()`.
+  return squareNetwork(
+      nodes: nodes,
+      edges: edges,
+      sheets: officeSquareSheets(),
+      building: kOfficeLevels);
 }
 
 /// One way with the load kind's defaults (cos φ / demand factor, lighting
@@ -446,12 +430,7 @@ ElectricalProject buildOfficeElectrical() => ElectricalProject(
 /// Reference building 3 — the office.
 ReferenceBuilding buildOffice() => ReferenceBuilding(
       name: 'Reference 3 - Office',
-      building: const BuildingLevels([
-        Floor('Lantai 1', Length(kOfficeFloorHeightM)),
-        Floor('Lantai 2', Length(kOfficeFloorHeightM)),
-        Floor('Lantai 3', Length(kOfficeFloorHeightM)),
-        Floor('Lantai 4', Length(kOfficeFloorHeightM)),
-      ]),
+      building: kOfficeLevels,
       sheets: [
         for (var f = 0; f < 4; f++)
           ReferenceSheet(
