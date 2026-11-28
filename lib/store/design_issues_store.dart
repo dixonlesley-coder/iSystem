@@ -2102,6 +2102,36 @@ final designIssuesProvider = Provider<List<DesignIssue>>((ref) {
     ));
   }
 
+  // ── 5c'. Electrical items not placed on a layout (info, locatable) ────────
+  // Consultant-draft round E (2026-11-28) — the issued electrical layout no
+  // longer prints a 'BELUM DITEMPATKAN' placement to-do list; an unplaced
+  // board / its unplaced loads are reported HERE instead, counted by the pure
+  // engine (`electricalPlacementDefects`, the plan builder's own counting;
+  // nothing while no item is placed at all). NOT prefixed `electrical:` (the
+  // compliance store claims that prefix for the solved system's warnings).
+  for (final d in electricalPlacementDefects(electricalProject)) {
+    final panel =
+        electricalProject.panels.where((p) => p.id == d.panelId).firstOrNull;
+    final loads = pluralCount(
+      d.unplacedLoadCount,
+      str(StringKey.issueNounLoadOne),
+      str(StringKey.issueNounLoadMany),
+    );
+    infos.add(DesignIssue(
+      severity: IssueSeverity.info,
+      kind: 'electrical-unplaced:${d.panelId}',
+      title: str(StringKey.issueElectricalUnplacedTitle),
+      message: str.format(
+          d.unplacedLoadCount == 0
+              ? StringKey.issueElectricalUnplacedPanelMessage
+              : d.panelUnplaced
+                  ? StringKey.issueElectricalUnplacedBothMessage
+                  : StringKey.issueElectricalUnplacedLoadsMessage,
+          {'panel': panel?.name ?? d.panelId, 'loads': loads}),
+      locate: IssueLocation('', panelId: d.panelId),
+    ));
+  }
+
   // ── 5d. Document-control revision inconsistency (I6, info, locatable) ───────
   // The title-block Revision tag (stamped on every issued sheet/report) and the
   // Revision-history table are two independently-typed fields. When the history

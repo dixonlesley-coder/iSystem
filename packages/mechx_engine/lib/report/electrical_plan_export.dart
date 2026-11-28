@@ -121,6 +121,12 @@ class ElectricalPlanRiser {
 /// [routes], the off-sheet feeder [risers], and the honest [unplaced] note
 /// lines (items with no placement on this sheet+floor, plus every off-sheet
 /// feeder by name). Pure data, format-agnostic.
+///
+/// Consultant-draft round E (2026-11-28) — [unplaced] is DATA only: the
+/// issued PDF / DXF print no placement to-do list (an unplaced panel / load
+/// is the typed design issue `electrical-unplaced:<panel>` from
+/// `electricalPlacementDefects`; an off-sheet feeder prints its text on its
+/// riser mark).
 class ElectricalPlanData {
   final List<ElectricalPlanNode> nodes;
   final List<ElectricalPlanRoute> routes;
@@ -503,8 +509,8 @@ ElectricalPlanAnnotations layoutElectricalPlanAnnotations(
   // Drawing backlog C-5 (v) — the tag box is the PRINTED text's width (the
   // Helvetica metrics, + a bold allowance), never the 0.55-em estimate alone
   // that let a capital-heavy tag on the LEFT run flush onto its own symbol.
-  double textW(String t, double size) => math.max(
-      t.length * size * 0.55, helveticaTextWidth(t, size) * 1.08);
+  double textW(String t, double size) =>
+      math.max(t.length * size * 0.55, helveticaTextWidth(t, size) * 1.08);
   final symbols = <_Bx>[];
   for (final nd in data.nodes) {
     final p = map(nd.x, nd.y);
@@ -976,23 +982,12 @@ Uint8List electricalPlanToPdf({
     maxX: pageW - margin - 2,
     maxY: pageH - margin - 2,
   );
-  var notesTop = pageH - margin - (hasChrome ? 14.0 : 30.0);
-  const noteLine = 11.0, overlapLine = 13.0;
-  final notesFloor = math.max(frameArea.minY, margin + 80.0) + 4;
-  // (column x, first baseline) of every unplaced line, header first;
-  // the block is laid out as if the overlap warning heads it, so the reserve
-  // holds whether or not the sheet stamps one.
-  final noteCols = <List<String>>[];
-  if (data.unplaced.isNotEmpty) {
-    final perCol =
-        math.max(1, ((notesTop - overlapLine - notesFloor) / noteLine).floor());
-    final rows = ['BELUM DITEMPATKAN:', for (final u in data.unplaced) '- $u'];
-    for (var i = 0; i < rows.length; i += perCol) {
-      noteCols.add(rows.sublist(i, math.min(rows.length, i + perCol)));
-    }
-  }
-  double colW(List<String> c) =>
-      c.fold<int>(0, (m, t) => math.max(m, t.length)) * 8 * 0.55 + 12;
+  final notesTop = pageH - margin - (hasChrome ? 14.0 : 30.0);
+  // Consultant-draft round E (2026-11-28) — the issued layout prints no
+  // placement to-do list: an unplaced panel / load is a typed design issue
+  // (`electricalPlacementDefects`, `electrical-unplaced:<panel>`), and an
+  // off-sheet feeder prints its text on its own riser mark. Only the
+  // overlap warning's band (below) is still reserved in the top-left.
   final keepOut = <_Bx>[
     (
       minX: margin,
@@ -1007,41 +1002,15 @@ Uint8List electricalPlanToPdf({
         maxX: pageW - margin,
         maxY: pageH - margin,
       ),
-  ];
-  {
-    // One box per note ROW (its own text width), so a short row leaves the
-    // paper beside it to the drawing's tags.
-    var cx = margin + 4;
-    var first = true;
-    for (final c in noteCols) {
-      for (var r = 0; r < c.length; r++) {
-        final size = first ? 8.0 : 7.0;
-        first = false;
-        final top = notesTop - overlapLine - r * noteLine;
-        keepOut.add((
-          minX: cx - 2,
-          minY: top - 0.25 * size - 1,
-          maxX: cx + c[r].length * size * 0.55 + 2,
-          maxY: top + size + 1,
-        ));
-        // The baseline without the overlap line (the list moves up when
-        // the sheet stamps no warning).
-        keepOut.add((
-          minX: cx - 2,
-          minY: top + overlapLine - 0.25 * size - 1,
-          maxX: cx + c[r].length * size * 0.55 + 2,
-          maxY: top + overlapLine + size + 1,
-        ));
-      }
-      cx += colW(c);
-    }
-    keepOut.add((
+    // The overlap warning's line (it is stamped only after the layout has
+    // counted the overlaps, so its band is reserved whether or not it prints).
+    (
       minX: margin + 2,
       minY: notesTop - 4,
       maxX: margin + 4 + 330,
       maxY: notesTop + 10,
-    ));
-  }
+    ),
+  ];
   final ann = layoutElectricalPlanAnnotations(data,
       map: (x, y) => (x: tx(x), y: ty(y)),
       sizes: kElectricalPlanPdfSizes,
@@ -1115,34 +1084,12 @@ Uint8List electricalPlanToPdf({
     placedLabel(rl.label, kElectricalPlanPdfSizes.routeTextSize);
   }
 
-  // Corner "Unplaced" note — honest visibility of items with no on-sheet
-  // position (never invented). Top-left, below the loose title line.
-  // Round 24 — preceded by the overlap warning when labels had to overprint.
+  // Round 24 — the overlap warning when labels had to overprint (top-left,
+  // below the loose title line). Round E — no unplaced list follows it.
   final overlapNote = planOverlapWarning(ann.overlapCount);
   if (overlapNote != null) {
     cs.writeln('BT /F1 8 Tf 0.75 0.10 0.10 rg '
         '${_n(margin + 4)} ${_n(notesTop)} Td (${_pdfText(overlapNote)}) Tj ET');
-    notesTop -= overlapLine;
-  }
-  // Fix round F1 — the list wraps into columns above the title-block band.
-  {
-    var cx = margin + 4;
-    var first = true;
-    for (final c in noteCols) {
-      var ny = notesTop;
-      for (final row in c) {
-        if (first) {
-          cs.writeln('BT /F1 8 Tf 0.55 0.12 0.12 rg '
-              '${_n(cx)} ${_n(ny)} Td (${_pdfText(row)}) Tj ET');
-          first = false;
-        } else {
-          cs.writeln('BT /F1 7 Tf 0.30 0.30 0.30 rg '
-              '${_n(cx)} ${_n(ny)} Td (${_pdfText(row)}) Tj ET');
-        }
-        ny -= noteLine;
-      }
-      cx += colW(c);
-    }
   }
 
   // A compact device legend (bottom-left): Panel / Load / Feeder — a plan
@@ -1425,21 +1372,14 @@ String electricalPlanToDxf({
     }
   }
 
-  // Corner "Unplaced" note (below the drawing extent — use a fixed origin so it
-  // never overprints placed items; DXF has no page, so anchor it above origin).
+  // The overlap warning (same text as the PDF) at a fixed origin below the
+  // drawing extent (DXF has no page). Consultant-draft round E — the
+  // unplaced list is no longer printed (a typed design issue instead).
   var noteY = a(-40.0);
-  // Round 24 — the overlap warning (same text as the PDF) heads the notes.
   final overlapNote = planOverlapWarning(ann.overlapCount);
   if (overlapNote != null) {
     text(layers.text, 0, noteY, overlapNote, size: a(10), color: 1);
     noteY -= a(16);
-  }
-  if (data.unplaced.isNotEmpty) {
-    text(layers.text, 0, noteY, 'BELUM DITEMPATKAN:', size: a(10), color: 1);
-    for (final un in data.unplaced) {
-      noteY -= a(16);
-      text(layers.text, 0, noteY, '- $un', size: a(8));
-    }
   }
 
   // Title block ABOVE the topmost note (screen y grows downward, so the

@@ -2471,6 +2471,29 @@ def run_building(root, b):
             emit('L1', 'FAIL', code, 'keyed in a plan legend but no run in '
                  'the plan set prints it inline')
 
+    # U1 (consultant-draft round E) — no issued sheet prints a placement
+    # to-do list: an unplaced panel / load is a typed design issue
+    # (`electrical-unplaced:<panel>`), never 'BELUM DITEMPATKAN' on paper.
+    lines += ['', '## U1 - no unplaced list on an issued sheet']
+    u1_pat = re.compile(r'BELUM\s*DITEMPATKAN|\(\s*belum\s+ditempatkan\s*\)')
+    u1_seen = set()
+    for pg in pages:
+        st = pg['stem']
+        if st in u1_seen:
+            continue
+        u1_seen.add(st)
+        lab = short(st, project)
+        ptext = ''.join(p['text'] for p in pages if p['stem'] == st)
+        dxf = os.path.join(bdir, st + '.dxf')
+        dtext = '\n'.join(dxf_strings(dxf)) if os.path.exists(dxf) else ''
+        hits = [fmt for fmt, t in (('PDF', ptext), ('DXF', dtext))
+                if u1_pat.search(t)]
+        if hits:
+            emit('U1', 'FAIL', lab, 'prints the unplaced list in ' +
+                 ' + '.join(hits))
+        else:
+            emit('U1', 'PASS', lab, 'no unplaced list')
+
     # 24 — cross-document figures.
     lines += ['', '## Item 24 - cross-document figures']
     for l in figures(bdir, project, pdfs):

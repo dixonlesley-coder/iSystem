@@ -205,7 +205,7 @@ void main() {
       expect(tail.trim(), endsWith('%%EOF'));
     });
 
-    test('DXF carries the E-* class layers + the unplaced note', () {
+    test('DXF carries the E-* class layers, no unplaced list (round E)', () {
       final data = buildElectricalPlanData(
         project: project(),
         sheetId: 's0',
@@ -220,7 +220,11 @@ void main() {
       );
       expect(dxf, contains('E-FEEDER'));
       expect(dxf, contains('E-TEXT'));
-      expect(dxf, contains('BELUM DITEMPATKAN'));
+      // Consultant-draft round E — the unplaced items stay in the data
+      // (asserted above) but the issued layout prints no to-do list.
+      expect(data.unplaced, isNotEmpty);
+      expect(dxf, isNot(contains('BELUM DITEMPATKAN')));
+      expect(dxf, isNot(contains('belum ditempatkan')));
       expect(dxf, endsWith('EOF\n'));
     });
   });

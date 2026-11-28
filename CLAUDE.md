@@ -329,6 +329,8 @@ result exists, so a blank launch is byte-identical (goldens shift only by the sm
 
 **Consultant-draft round D — architectural background (2026-11-28)**: an imported DXF / DWG / PDF floor plan prints FIRST beneath every issued plan in screened grey (0.75) at the 0.13 mm background pen (`kUnderlayStrokePt`), on DXF layer `G-ANNO-UNDR`; a PDF-backed page is reduced to faded luminance grey (`fadeBgraToRgb`); the electrical-layout DXF now carries the same vector background as its PDF (`electricalPlanToDxf(underlay:)`), so a plan's PDF and DXF carry it together or not at all (raster stays PDF-only, detail sheets carry none); the showcase office loads a generated background (`referenceBackgroundDxf`), and detail-bubble leaders never cross; pre-check BG1.
 
+**Consultant-draft round E — unplaced list off the sheet (2026-11-28)**: the issued electrical layout (PDF + DXF) no longer prints the 'BELUM DITEMPATKAN' placement list (`ElectricalPlanData.unplaced` stays as data; off-sheet feeders keep their text on their riser marks); an unplaced board or its unplaced loads surface instead as the info Review issue `electrical-unplaced:<panel>` from the pure `electricalPlacementDefects` (same counting as the plan builder, nothing while no item is placed); pre-check U1.
+
 ## Conventions
 
 - **Riverpod**: `Notifier`/`NotifierProvider` for mutable state, `Provider` for

@@ -735,6 +735,13 @@ enum StringKey {
   issueUnfedPanelTitle,
   issueUnfedPanelMessage, // {panel} = the unfed panel's name
   issueUnfedPanelLegacyMessage, // {panel} = the unfed panel's name
+  // Consultant-draft round E — an electrical item not yet placed on a layout.
+  issueElectricalUnplacedTitle,
+  issueElectricalUnplacedPanelMessage, // {panel}
+  issueElectricalUnplacedLoadsMessage, // {panel}, {loads} = 'n load(s)'
+  issueElectricalUnplacedBothMessage, // {panel}, {loads} = 'n load(s)'
+  issueNounLoadOne,
+  issueNounLoadMany,
 
   // F5 — a plumbing fixture placed with no fixture type: it silently sizes on
   // the representative placeholder load (2.0 UBAP supply / 2.0 DFU drainage).
@@ -2327,6 +2334,21 @@ const Map<StringKey, String> _en = {
       '"{panel}" is neither the origin board nor fed by a feeder. The supply '
       'study still counts it as its own service entrance. Feed it from an '
       'upstream panel, or mark it "Service entrance (own utility meter)".',
+  StringKey.issueElectricalUnplacedTitle:
+      'Electrical items not placed on a layout',
+  StringKey.issueElectricalUnplacedPanelMessage:
+      'Panel "{panel}" is not placed on any electrical layout sheet, so the '
+      'issued layout does not draw it. Place it on its floor\'s layout.',
+  StringKey.issueElectricalUnplacedLoadsMessage:
+      '{loads} of panel "{panel}" not placed on any electrical layout sheet, '
+      'so the issued layout does not draw them. Place them on their floor\'s '
+      'layout.',
+  StringKey.issueElectricalUnplacedBothMessage:
+      'Panel "{panel}" and {loads} of it are not placed on any electrical '
+      'layout sheet, so the issued layout does not draw them. Place them on '
+      'their floor\'s layout.',
+  StringKey.issueNounLoadOne: 'load',
+  StringKey.issueNounLoadMany: 'loads',
   StringKey.issueFixtureUntypedTitle: 'Fixture type not set',
   StringKey.issueFixtureUntypedSupplyMessage:
       'Fixture type not set — sizing on the representative 2.0 UBAP default; '
@@ -4084,6 +4106,22 @@ const Map<StringKey, String> _id = {
       'tetap menghitungnya sebagai sambungan layanan tersendiri. Suplai dari '
       'panel di hulunya, atau tandai "Sambungan layanan (meter PLN '
       'sendiri)".',
+  StringKey.issueElectricalUnplacedTitle:
+      'Item listrik belum ditempatkan pada denah',
+  StringKey.issueElectricalUnplacedPanelMessage:
+      'Panel "{panel}" belum ditempatkan pada lembar denah listrik mana pun, '
+      'sehingga denah yang diterbitkan tidak menggambarnya. Tempatkan pada '
+      'denah lantainya.',
+  StringKey.issueElectricalUnplacedLoadsMessage:
+      '{loads} panel "{panel}" belum ditempatkan pada lembar denah listrik '
+      'mana pun, sehingga denah yang diterbitkan tidak menggambarnya. '
+      'Tempatkan pada denah lantainya.',
+  StringKey.issueElectricalUnplacedBothMessage:
+      'Panel "{panel}" beserta {loads} di dalamnya belum ditempatkan pada '
+      'lembar denah listrik mana pun, sehingga denah yang diterbitkan tidak '
+      'menggambarnya. Tempatkan pada denah lantainya.',
+  StringKey.issueNounLoadOne: 'beban',
+  StringKey.issueNounLoadMany: 'beban',
   StringKey.issueFixtureUntypedTitle: 'Jenis fikstur belum ditetapkan',
   StringKey.issueFixtureUntypedSupplyMessage:
       'Jenis fikstur belum ditetapkan — diukur memakai nilai bawaan '
