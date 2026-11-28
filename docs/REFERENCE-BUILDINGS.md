@@ -9,6 +9,49 @@ comment: the tests are the spec.
 Shared value class: `packages/mechx_engine/test/reference/reference_building.dart`
 (`ReferenceBuilding`, `ReferenceSheet`).
 
+## Square layouts (Round L-5, 2026-11-28 — proven, not yet drawn)
+
+A reference building specifies its topology and each run's developed length;
+node positions are free. Round L redraws all five so that every leg lies on
+an axis or a 45-degree diagonal with the same developed lengths. The new
+positions and bends are the tables in
+`packages/mechx_engine/test/reference/square_layouts.dart`, built with the
+leg solves in `square_layout.dart` and proven by
+`reference_square_layouts_test.dart` BEFORE any fixture file changes. The
+fixtures still hold the diagonal drawings until stages L-6 (house), L-7
+(shophouse, office) and L-8 (apartment, tower).
+
+| Building | Sheets | Runs straight / one bend / two bends | 45-degree legs | Levelled bends |
+|---|---|---|---|---|
+| House | 2 | 10 / 12 / 0 | 2 | none |
+| Shophouse | 3 | 36 / 42 / 0 | 3 | none |
+| Office | 4 | 30 / 40 / 0 | 20 | none |
+| Apartment | 12 | 129 / 140 / 0 | 51 | FT-FPS, FT-FJ |
+| Tower | 30 | 141 / 316 / 3 | 158 | GT-TPS, FT-FPS, FT-FJ, BT-FP2S, BT-FJ2 |
+
+Counts are with the default PRV stations drawn (a 0 px PRV splice counts as a
+straight run: 1 in the apartment, 7 in the tower).
+
+- A fixture is one bend from its cold tee and one bend from its stack. A
+  45-degree first leg appears only where a junction carries more than four
+  pipes (the office / tower tee and stack carry six each).
+- The only two-bend run is the tower's 5.5 m hot branch HW-LAVb on the three
+  boosted floors (north, west, south: an overshoot). Two straight hot
+  branches are impossible (the lavatories are at most 3.0 m apart through
+  the stack), and no one-bend pair also leaves the heater 2.0 m from both
+  the booster riser and the hot riser. The 4.5 m branch HW-LAVa is straight.
+- Layout decisions: the public toilet stack sits 1.0 m east and 1.0 m north
+  of the tee with the outfall leaving south; the fire pump rooms take the
+  standby and jockey discharges into the header on 45-degree legs; the
+  tower's top main, booster set and roof tank sit north of the gravity
+  riser; the tower's upper fire zone is the ground layout shifted 4.4 m
+  north (2.4 m before), which makes the 3.4 m break-tank fill a right-angle
+  route; the tower's toilet exhaust is a right-angle pair of ducts.
+- Open for L-8: the bent hot branch meets the recorded exception of stage
+  L-0 (the recirculation dead leg starts at the last drawn vertex), so the
+  tower's recirculation pins move with the redraw unless the owner decides
+  the dead leg should be read back to the last tee.
+
 ## 1. House (rumah tinggal 2 lantai)
 
 **What it is.**

@@ -15,6 +15,9 @@ Moved out of `CLAUDE.md` (2026-11-09) so agents do not load it on every turn. Re
   recirculation flow — the conservative direction). Making it invariant means reading the dead
   leg back to the last tee, which changes five existing pins (a main ending at one fixture
   becomes all dead leg); left for an owner decision.
+  (4) L-5: the tower's square layout needs one two-bend run type, the 5.5 m hot branch
+  HW-LAVb on the three boosted floors (an overshoot route); because of (3) the L-8 redraw of
+  the tower will move the recirculation pins unless (3) is decided first.
 
 - **Workflow-friction review (2026-07-30) — `WORKFLOW-FRICTION-REVIEW.md` (root),
   a post-campaign review of HOW THE WORK IS DONE — is COMPLETE: all four waves
