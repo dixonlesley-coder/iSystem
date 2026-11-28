@@ -325,6 +325,8 @@ result exists, so a blank launch is byte-identical (goldens shift only by the sm
 
 **Consultant-draft round B — line weights (2026-11-28)**: every issued plan, detail and electrical-layout stroke (and the shared sheet chrome) takes one of five named pens (`report/line_weights.dart`: main 0.50 / branch 0.35 / connection 0.25 / annotation 0.18 / background 0.13 mm); a run's pen comes from the presentation-only `planLineClassFor` (riser / plant / DN > 50 or duct > 250 main, fixture connection, else branch) and its plan-DXF layer states the same class (`<layer>-MAIN` / `<layer>-CONN`, a `999 LINEWEIGHT` comment block, still R12); pre-check class LW1 holds plan strokes on the ladder. Round B2: on the mechanical riser a riser edge (and its pass-through / continuation / cut stubs) strokes THICK and every run medium (`_pipeWeight`), the riser DXF's thick service lines on `<layer>-MAIN`.
 
+**Consultant-draft round C — inline service letters (2026-11-28)**: on the issued plans and M-5nn detail sheets every single-line run of at least 25 paper mm carries its service code (CW / HW / D / V / RW / SA / RA / EA / SP / FH) in a gap of the line, placed LAST by `layoutPlanAnnotations(inlineServiceCodes:)` only where the shared reservation is clear (nothing earlier moves) and drawn by the PDF and DXF from one result (`PlanAnnotations.inlineCodes`, `planRunSegmentsWithGaps`); the legend swatch widens to 34 pt and shows the code; the app's issued plan set passes the flag (default off, byte-identical); pre-check class L1 holds every legend service printed inline somewhere in the plan set.
+
 ## Conventions
 
 - **Riverpod**: `Notifier`/`NotifierProvider` for mutable state, `Provider` for

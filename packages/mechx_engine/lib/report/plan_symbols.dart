@@ -1362,6 +1362,54 @@ class PlanLabelLayout {
     }
     return false;
   }
+
+  /// Consultant-draft round C (2026-11-28) — is the ORIENTED rectangle
+  /// about ([cx], [cy]) (u ∈ [−[halfU], [halfU]] along the unit bearing
+  /// ([ca], [sa]), v ∈ [[v0], [v1]] across it) blocked: does it overlap an
+  /// occupied box or a placed label, pass within [clearance] of a registered
+  /// run other than [ownRunId] (a leader / dimension / boundary — id null —
+  /// always counts), or cross a setting-out grid line? The inline service
+  /// code test: the code sits ON its own run, so that run alone is no
+  /// obstacle.
+  bool orientedRectBlocked({
+    required double cx,
+    required double cy,
+    required double ca,
+    required double sa,
+    required double halfU,
+    required double v0,
+    required double v1,
+    String? ownRunId,
+    double clearance = 0,
+  }) {
+    (double, double) world(double u, double v) =>
+        (cx + ca * u - sa * v, cy + sa * u + ca * v);
+    final quad = [
+      world(-halfU, v0),
+      world(halfU, v0),
+      world(halfU, v1),
+      world(-halfU, v1),
+    ];
+    final bounds = _quadBounds(quad);
+    for (final o in boxes) {
+      if (_boxesOverlap(o, bounds) && _quadsOverlap(_boxQuad(o), quad)) {
+        return true;
+      }
+    }
+    for (final l in _labels) {
+      if (_quadsOverlap(l, quad)) return true;
+    }
+    for (final r in _runs) {
+      if (r.id != null && r.id == ownRunId) continue;
+      if (_segHitsRect(r.seg, ca, sa, cx, cy, halfU, v0, v1, clearance)) {
+        return true;
+      }
+    }
+    for (final s in _grid) {
+      if (_segHitsRect(s, ca, sa, cx, cy, halfU, v0, v1, 0)) return true;
+    }
+    return false;
+  }
 }
 
 bool _segHitsBox(LabelSegment seg, LabelBox b, double clear) => _segHitsRect(

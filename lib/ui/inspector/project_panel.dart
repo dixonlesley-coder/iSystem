@@ -2183,6 +2183,8 @@ Future<IssuedPlanSet> buildIssuedPlanSet(
       final sheet = planSheets[i];
       final fIdx = sheetsFm.floorFor(sheet.id, project.building.levelCount);
       final d = planSheetDetails(
+        // Consultant-draft round C — inline service letters on every run.
+        inlineServiceCodes: true,
         net: net0,
         sizing: sizing0,
         edgeLengths: lengths0,
@@ -2395,6 +2397,7 @@ IssuedPlanSheetFiles issuedPlanSheetFiles(
   final gravitySlope = ref.read(drainageSlopeProvider);
   final details = set.planDetails[sheet.id] ?? const <PlanDetailCallout>[];
   final planPdf = planToPdf(
+    inlineServiceCodes: true,
     net: net,
     sizing: sizing,
     edgeLengths: edgeLengths,
@@ -2415,6 +2418,7 @@ IssuedPlanSheetFiles issuedPlanSheetFiles(
     details: details,
   );
   final planDxf = networkToDxf(
+    inlineServiceCodes: true,
     net: net,
     sizing: sizing,
     edgeLengths: edgeLengths,
@@ -2434,6 +2438,7 @@ IssuedPlanSheetFiles issuedPlanSheetFiles(
     // R6: plotted exactly like the PDF beside it, so both carry the
     // same label splits + slots.
     sheetPlot: planSheetPlot(
+      inlineServiceCodes: true,
       net: net,
       sheetId: sheet.id,
       floorIndex: floorIndex,
@@ -2478,6 +2483,7 @@ IssuedPlanSheetFiles issuedPlanSheetFiles(
     out.add((
       number: dSheets[g].number,
       pdf: planDetailSheetToPdf(
+        inlineServiceCodes: true,
         net: net,
         sizing: sizing,
         edgeLengths: edgeLengths,
@@ -2495,6 +2501,7 @@ IssuedPlanSheetFiles issuedPlanSheetFiles(
         gravitySlope: gravitySlope,
       ),
       dxf: planDetailSheetToDxf(
+        inlineServiceCodes: true,
         net: net,
         sizing: sizing,
         edgeLengths: edgeLengths,

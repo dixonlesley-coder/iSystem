@@ -597,6 +597,7 @@ Uint8List planDetailSheetToPdf({
   Map<String, String>? edgeTags,
   Map<String, String>? nodeTags,
   double? gravitySlope,
+  bool inlineServiceCodes = false,
 }) {
   final (p, detailChrome) = _plotFor(
       net: net,
@@ -634,6 +635,7 @@ Uint8List planDetailSheetToPdf({
     unlabelledIds: p.unlabelledIds,
     optionalLabelIds: p.optionalLabelIds,
     keyTableAvoidPx: p.keyTableAvoidPx,
+    inlineServiceCodes: inlineServiceCodes,
   );
 }
 
@@ -656,6 +658,7 @@ String planDetailSheetToDxf({
   Map<String, String>? edgeTags,
   Map<String, String>? nodeTags,
   double? gravitySlope,
+  bool inlineServiceCodes = false,
 }) {
   final (p, detailChrome) = _plotFor(
       net: net,
@@ -689,7 +692,9 @@ String planDetailSheetToDxf({
     unlabelledIds: p.unlabelledIds,
     optionalLabelIds: p.optionalLabelIds,
     keyTableAvoidPx: p.keyTableAvoidPx,
+    inlineServiceCodes: inlineServiceCodes,
     sheetPlot: planSheetPlot(
+      inlineServiceCodes: inlineServiceCodes,
       net: p.net,
       sheetId: sheetId,
       floorIndex: floorIndex,

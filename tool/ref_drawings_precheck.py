@@ -2309,6 +2309,98 @@ def run_building(root, b):
         else:
             emit('LW1', 'PASS', lab, f'{n} strokes on the five pens')
 
+    # L1 (consultant-draft round C) — every service a mechanical plan legend
+    # keys prints at least one INLINE service code somewhere in the plan set
+    # (plans + their detail sheets): a 9 pt token in the service colour (the
+    # tags and marks print black, the legend's own code is 7 pt black).
+    lines += ['', '## L1 - every legend service carries an inline code in '
+              'the plan set']
+    label_code = {'Cold water': 'CW', 'Hot water': 'HW', 'Drainage': 'D',
+                  'Vent': 'V', 'Rainwater': 'RW', 'Supply air': 'SA',
+                  'Return air': 'RA', 'Exhaust': 'EA', 'Sprinkler': 'SP',
+                  'Hydrant': 'FH'}
+    plan_pdfs = sorted(f for f in pdfs
+                       if re.search(r'-plan-\d+-', os.path.basename(f))
+                       and '-elec-plan-' not in os.path.basename(f))
+    svc_rgb = {code: tuple(int(h[i:i + 2], 16) / 255 for i in (0, 2, 4))
+               for code, h in {'CW': '1E4FC4', 'HW': 'E5673A', 'D': '8A6D3B',
+                               'V': '2BB6A3', 'RW': '3AA0E5', 'SA': '8A7BD8',
+                               'RA': '6F8FC0', 'EA': '5B6470', 'SP': 'D93838',
+                               'FH': 'B02525'}.items()}
+    # The longest SINGLE-line run stroke (a run pen, >= 0.7 pt, with no
+    # parallel same-colour twin: a double-line duct carries no code) per
+    # service, in paper mm: a service whose runs are all shorter than the
+    # 25 mm minimum (kPlanInlineCodeMinRunMm) has nothing to carry a code.
+    longest = Counter()
+    keyed, inline = set(), Counter()
+    for pdf in plan_pdfs:
+        for l in pdftext(pdf).splitlines():
+            m = re.fullmatch(r'(?:[A-Z]{1,2} )?(' + '|'.join(label_code) +
+                             r')', l.strip())
+            if m:
+                keyed.add(label_code[m.group(1)])
+        with pdfplumber.open(pdf) as doc:
+            for pg in doc.pages:
+                segs = defaultdict(list)
+                for (x1, y1, x2, y2, w, col) in _page_lines(pg):
+                    if w < 0.7 or not isinstance(col, (list, tuple)) or \
+                            len(col) != 3:
+                        continue
+                    for code, rgb in svc_rgb.items():
+                        if all(abs(a - b) < 0.01 for a, b in zip(col, rgb)):
+                            segs[code].append((x1, y1, x2, y2))
+                for code, ss in segs.items():
+                    for (x1, y1, x2, y2) in ss:
+                        ln = ((x2 - x1) ** 2 + (y2 - y1) ** 2) ** 0.5
+                        if ln <= longest[code] * 72 / 25.4 or ln < 1:
+                            continue
+                        ux, uy = (x2 - x1) / ln, (y2 - y1) / ln
+                        twin = False
+                        for (a1, b1, a2, b2) in ss:
+                            if (a1, b1, a2, b2) == (x1, y1, x2, y2):
+                                continue
+                            l2 = ((a2 - a1) ** 2 + (b2 - b1) ** 2) ** 0.5
+                            if l2 < 0.8 * ln or \
+                                    abs((a2 - a1) * uy - (b2 - b1) * ux) > 0.02 * l2:
+                                continue
+                            off = abs((a1 - x1) * uy - (b1 - y1) * ux)
+                            if 0.3 < off < 40:
+                                twin = True
+                                break
+                        if not twin:
+                            longest[code] = ln * 25.4 / 72
+                run, prev = [], None
+                for ch in pg.chars + [None]:
+                    col = ch.get('non_stroking_color') if ch else None
+                    coloured = (ch is not None and isinstance(col, (list, tuple))
+                                and len(col) == 3 and max(col) > 0.05
+                                and abs(true_size(ch) - 9) < 0.3)
+                    # One token: consecutive coloured chars on one bearing,
+                    # each starting within a glyph of the last (two codes
+                    # printed back to back in the stream stay two tokens).
+                    if coloured and (not run or (
+                            ch['matrix'][:4] == run[-1]['matrix'][:4] and
+                            ((ch['matrix'][4] - run[-1]['matrix'][4]) ** 2 +
+                             (ch['matrix'][5] - run[-1]['matrix'][5]) ** 2)
+                            ** 0.5 < 1.2 * true_size(ch))):
+                        run.append(ch)
+                        continue
+                    if run:
+                        inline[''.join(c['text'] for c in run)] += 1
+                    run = [ch] if coloured else []
+    if not keyed:
+        emit('L1', 'N-A', 'plan set', 'no service legend on a plan')
+    for code in sorted(keyed):
+        if inline[code]:
+            emit('L1', 'PASS', code, f'{inline[code]} inline code(s) in the '
+                 'plan set')
+        elif longest[code] < 25:
+            emit('L1', 'N-A', code, 'no single-line run of this service '
+                 f'reaches 25 paper mm (longest {longest[code]:.1f} mm)')
+        else:
+            emit('L1', 'FAIL', code, 'keyed in a plan legend but no run in '
+                 'the plan set prints it inline')
+
     # 24 — cross-document figures.
     lines += ['', '## Item 24 - cross-document figures']
     for l in figures(bdir, project, pdfs):

@@ -21,6 +21,7 @@ import '../geometry/dxf_drawing.dart';
 import '../network/network.dart';
 import 'line_weights.dart';
 import 'plan_symbols.dart' show planComponentPrims;
+import 'riser_tags.dart' show riserServiceCode;
 import 'sld_sheet.dart';
 
 /// Consultant-draft round A (2026-11-28) — one row of a drawing's REVISION
@@ -602,10 +603,26 @@ String _pdfCirclePath(double cx, double cy, double r) {
       '${_n(cx + o)} ${_n(cy - r)} ${_n(cx + r)} ${_n(cy - o)} ${_n(cx + r)} ${_n(cy)} c S\n';
 }
 
+/// Consultant-draft round C (2026-11-28) — the width (points) of a legend
+/// row's swatch / glyph column when the plan prints inline service codes
+/// (the legend shows the code in a gap of each service swatch); 18 pt
+/// otherwise.
+const double kLegendSwatchInlinePt = 34.0;
+const double _kLegendSwatchPt = 18.0;
+
+/// Consultant-draft round C — the legend code's text height (points) and the
+/// gap its swatch leaves (the code's width + the plan's 0.3 text-size pad
+/// each side).
+const double kLegendInlineCodePt = 7.0;
+double legendInlineCodeGapPt(ServiceType s) =>
+    helveticaTextWidth(riserServiceCode(s), kLegendInlineCodePt) +
+    2 * 0.3 * kLegendInlineCodePt;
+
 String pdfLegend(
   DrawingChrome chrome, {
   required double originX,
   required double originY,
+  bool inlineCodes = false,
 }) {
   if (chrome.legendServices.isEmpty &&
       chrome.legendNotes.isEmpty &&
@@ -614,7 +631,7 @@ String pdfLegend(
   }
   final cs = StringBuffer();
   const rowH = 12.0;
-  const swatchW = 18.0;
+  final swatchW = inlineCodes ? kLegendSwatchInlinePt : _kLegendSwatchPt;
   // Round 33 — the note rows sit BELOW the service rows (origin = the last
   // note row), each a 7 pt text line.
   final notes = chrome.legendNotes;
@@ -650,7 +667,7 @@ String pdfLegend(
         }
       }
       cs.writeln('BT /F1 8 Tf 0 0 0 rg '
-          '${_n(originX + 18 + 6)} ${_n(y)} Td '
+          '${_n(originX + swatchW + 6)} ${_n(y)} Td '
           '(${_pdfText(chrome.legendSymbolName(i))}) Tj ET');
     }
     originY += symbols.length * _kLegendSymbolRowH;
@@ -670,9 +687,27 @@ String pdfLegend(
     // the cover's master legend. Solid services stay byte-identical.
     final dash = serviceDashPatternPdf(s);
     if (dash != null) cs.writeln('[${dash.map(_n).join(' ')}] 0 d');
-    cs.writeln('${_n(originX)} ${_n(y + 3)} m '
-        '${_n(originX + swatchW)} ${_n(y + 3)} l S');
+    if (!inlineCodes) {
+      cs.writeln('${_n(originX)} ${_n(y + 3)} m '
+          '${_n(originX + swatchW)} ${_n(y + 3)} l S');
+    } else {
+      // Round C — the swatch shows the service code in a gap, as the runs
+      // on the plan carry it.
+      final gap = legendInlineCodeGapPt(s);
+      final g0 = originX + (swatchW - gap) / 2, g1 = g0 + gap;
+      cs.writeln('${_n(originX)} ${_n(y + 3)} m ${_n(g0)} ${_n(y + 3)} l S');
+      cs.writeln('${_n(g1)} ${_n(y + 3)} m '
+          '${_n(originX + swatchW)} ${_n(y + 3)} l S');
+    }
     if (dash != null) cs.writeln('[] 0 d');
+    if (inlineCodes) {
+      final code = riserServiceCode(s);
+      final w = helveticaTextWidth(code, kLegendInlineCodePt);
+      cs.writeln('BT /F1 ${_n(kLegendInlineCodePt)} Tf '
+          '${_n(originX + swatchW / 2 - w / 2)} '
+          '${_n(y + 3 - 0.36 * kLegendInlineCodePt)} Td '
+          '(${_pdfText(code)}) Tj ET');
+    }
     cs.writeln('BT /F1 8 Tf 0 0 0 rg '
         '${_n(originX + swatchW + 6)} ${_n(y)} Td '
         '(${_pdfText(serviceChromeLabel(s))}) Tj ET');
@@ -1242,21 +1277,24 @@ LabelBox? pdfLegendBox(
   DrawingChrome chrome, {
   required double originX,
   required double originY,
+  bool inlineCodes = false,
 }) {
   final n = chrome.legendServices.length;
   final notes = chrome.legendNotes;
   final symbols = chrome.legendSymbols;
   if (n == 0 && notes.isEmpty && symbols.isEmpty) return null;
+  // Round C — the wider swatch column with inline codes ([pdfLegend]).
+  final sw = inlineCodes ? kLegendSwatchInlinePt : _kLegendSwatchPt;
   var w = helveticaTextWidth('LEGEND', 9);
   for (final s in chrome.legendServices) {
-    w = math.max(w, 18 + 6 + helveticaTextWidth(serviceChromeLabel(s), 8));
+    w = math.max(w, sw + 6 + helveticaTextWidth(serviceChromeLabel(s), 8));
   }
   for (final t in notes) {
     w = math.max(w, helveticaTextWidth(t, 7));
   }
   for (var i = 0; i < symbols.length; i++) {
     w = math.max(
-        w, 18 + 6 + helveticaTextWidth(chrome.legendSymbolName(i), 8));
+        w, sw + 6 + helveticaTextWidth(chrome.legendSymbolName(i), 8));
   }
   return (
     minX: originX - 2,
@@ -1531,6 +1569,7 @@ String dxfPlanChrome(
   required String projectName,
   String paperLabel = 'A3',
   String? scaleRowOverride,
+  bool inlineCodes = false,
 }) {
   if (chrome.isEmpty) return '';
   final b = StringBuffer();
@@ -1564,11 +1603,28 @@ String dxfPlanChrome(
     text(kDxfLayerLegend, minX, ly, txt, 'LEGEND');
     ly -= 7 * u;
     for (final svc in chrome.legendServices) {
-      line(kDxfLayerLegend, minX, ly + txt / 2, minX + 12 * u, ly + txt / 2,
-          // Round 17 — the swatch in the service's own linetype (declared by
-          // [dxfTablesSection]); CONTINUOUS stays the layer default.
-          linetype:
-              dxfLinetypeFor(svc) == 'CONTINUOUS' ? null : dxfLinetypeFor(svc));
+      final lt =
+          dxfLinetypeFor(svc) == 'CONTINUOUS' ? null : dxfLinetypeFor(svc);
+      if (!inlineCodes) {
+        line(kDxfLayerLegend, minX, ly + txt / 2, minX + 12 * u, ly + txt / 2,
+            // Round 17 — the swatch in the service's own linetype (declared
+            // by [dxfTablesSection]); CONTINUOUS stays the layer default.
+            linetype: lt);
+      } else {
+        // Consultant-draft round C — the 12 mm swatch (the PDF's 34 pt
+        // inline column) shows the service code in a gap, the PDF's text.
+        final sw = 12 * u;
+        final gap = legendInlineCodeGapPt(svc) * (25.4 / 72) * u;
+        final g0 = minX + (sw - gap) / 2, g1 = g0 + gap;
+        line(kDxfLayerLegend, minX, ly + txt / 2, g0, ly + txt / 2,
+            linetype: lt);
+        line(kDxfLayerLegend, g1, ly + txt / 2, minX + sw, ly + txt / 2,
+            linetype: lt);
+        final ch = kLegendInlineCodePt * (25.4 / 72) * u;
+        final code = riserServiceCode(svc);
+        text(kDxfLayerLegend, minX + sw / 2 - helveticaTextWidth(code, ch) / 2,
+            ly + txt / 2 - 0.36 * ch, ch, code);
+      }
       text(kDxfLayerLegend, minX + 15 * u, ly, txt, serviceChromeLabel(svc));
       ly -= 6 * u;
     }

@@ -121,9 +121,11 @@ String networkToDxf({
   Set<String> unlabelledIds = const {},
   Set<String> optionalLabelIds = const {},
   List<LabelBox> keyTableAvoidPx = const [],
+  bool inlineServiceCodes = false,
 }) {
   if (metersPerPixel != null && metersPerPixel > 0) {
     return _professionalDxf(
+      inlineServiceCodes: inlineServiceCodes,
       unlabelledIds: unlabelledIds,
       optionalLabelIds: optionalLabelIds,
       keyTableAvoidPx: keyTableAvoidPx,
@@ -397,6 +399,7 @@ String _professionalDxf({
   Set<String> unlabelledIds = const {},
   Set<String> optionalLabelIds = const {},
   List<LabelBox> keyTableAvoidPx = const [],
+  bool inlineServiceCodes = false,
 }) {
   final b = StringBuffer();
   void g(int code, Object value) {
@@ -681,6 +684,7 @@ String _professionalDxf({
       unlabelledIds: unlabelledIds,
       optionalLabelIds: optionalLabelIds,
       keyTableAvoidPx: keyTableAvoidPx,
+      inlineServiceCodes: inlineServiceCodes,
     );
     // Page point → sheet px → model mm (y-up): X = (x − offX) / scale ·
     // mmPerPx + minX · mmPerPx; Y = (y − (pageH − offY)) / scale · mmPerPx −
@@ -730,6 +734,7 @@ String _professionalDxf({
       unlabelledIds: unlabelledIds,
       optionalLabelIds: optionalLabelIds,
       keyTableAvoidPx: keyTableAvoidPx,
+      inlineServiceCodes: inlineServiceCodes,
     );
   }
 
@@ -831,6 +836,12 @@ String _professionalDxf({
                 half: ductHalfMm[e.id]!,
               ),
   ]);
+  // Consultant-draft round C — each run's inline service codes, from the
+  // ONE layout result the PDF draws.
+  final inlineCodesOf = <String, List<PlanInlineCode>>{};
+  for (final code in ann.inlineCodes) {
+    (inlineCodesOf[code.edgeId] ??= <PlanInlineCode>[]).add(code);
+  }
   // Edges: run LINEs (+ flow chevrons) and riser marker CIRCLEs, each at the
   // plotted marker size (R6: paper-sized like the plan PDF's).
   for (final e in net.edges) {
@@ -857,16 +868,32 @@ String _professionalDxf({
           g(21, o.y2);
         }
       } else {
-        g(0, 'LINE');
-        g(8, runLayer(e));
-        g(6, dxfLinetypeFor(e.service));
-        // Round 27 — no group-370 lineweight under AC1009 (R12 has none);
-        // round B — the class rides the layer (`runLayer`), its pen weight
-        // stated in the `999 LINEWEIGHT` block.
-        g(10, ax);
-        g(20, ay);
-        g(11, cx);
-        g(21, cy);
+        // Consultant-draft round C — the run in the pieces the PDF strokes
+        // (`planRunSegmentsWithGaps`), each inline service code a TEXT in
+        // its gap (the PDF's string, rotation and size).
+        final codes = inlineCodesOf[e.id] ?? const <PlanInlineCode>[];
+        for (final p in planRunSegmentsWithGaps(ax, ay, cx, cy, codes)) {
+          g(0, 'LINE');
+          g(8, runLayer(e));
+          g(6, dxfLinetypeFor(e.service));
+          // Round 27 — no group-370 lineweight under AC1009 (R12 has none);
+          // round B — the class rides the layer (`runLayer`), its pen weight
+          // stated in the `999 LINEWEIGHT` block.
+          g(10, p.x1);
+          g(20, p.y1);
+          g(11, p.x2);
+          g(21, p.y2);
+        }
+        for (final code in codes) {
+          g(0, 'TEXT');
+          g(8, kDxfLayerAnno);
+          g(62, serviceAciColorFor(e.service));
+          g(10, code.x);
+          g(20, code.y);
+          g(40, code.textSize);
+          g(1, code.text);
+          g(50, code.angleDeg.toStringAsFixed(1));
+        }
       }
       // A5 flow arrow on a sized, oriented, long-enough run.
       if (s != null && s.flowFromId != null) {
@@ -1067,7 +1094,8 @@ String _professionalDxf({
         unitsPerPaperMm: u,
         plotDenominator: scaleRowOverride != null ? null : plotN,
         scaleRowOverride: scaleRowOverride,
-        projectName: projectName));
+        projectName: projectName,
+        inlineCodes: inlineServiceCodes));
   }
 
   g(0, 'ENDSEC');

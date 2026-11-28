@@ -111,6 +111,7 @@ const double _kGridBubblePad = 2 * _kGridBubbleR + 2;
   required ReferenceGrid? grid,
   int? minScaleDenominator,
   PlanFixedFit? fixedFit,
+  bool inlineServiceCodes = false,
 }) {
   final pageW = paper.widthPt; // landscape sheet width, points
   final pageH = paper.heightPt; // landscape sheet height, points
@@ -170,7 +171,9 @@ const double _kGridBubblePad = 2 * _kGridBubbleR + 2;
       : null;
   final legendBox = hasChrome
       ? pdfLegendBox(chrome,
-          originX: margin + kLegendFrameInset, originY: margin + 28)
+          originX: margin + kLegendFrameInset,
+          originY: margin + 28,
+          inlineCodes: inlineServiceCodes)
       : null;
   final northReserveW =
       northBox != null ? (pageW - margin) - northBox.minX + 2 : 0.0;
@@ -293,8 +296,10 @@ PlanSheetPlot? planSheetPlot({
   ReferenceGrid? grid,
   PlanFixedFit? fixedFit,
   List<LabelBox> extraOccupiedPx = const [],
+  bool inlineServiceCodes = false,
 }) {
   final f = _planSheetFit(
+      inlineServiceCodes: inlineServiceCodes,
       net: net,
       sheetId: sheetId,
       floorIndex: floorIndex,
@@ -450,8 +455,10 @@ Uint8List planToPdf({
   Set<String> unlabelledIds = const {},
   Set<String> optionalLabelIds = const {},
   List<LabelBox> keyTableAvoidPx = const [],
+  bool inlineServiceCodes = false,
 }) =>
     _planPdfBuild(
+      inlineServiceCodes: inlineServiceCodes,
       net: net,
       sizing: sizing,
       edgeLengths: edgeLengths,
@@ -509,6 +516,7 @@ List<PlanDetailCallout> planSheetDetails({
   Map<String, String>? edgeTags,
   Map<String, String>? nodeTags,
   double? gravitySlope,
+  bool inlineServiceCodes = false,
 }) {
   if (metersPerPixel == null || metersPerPixel <= 0) return const [];
   final area = planDetailDrawingAreaMm(
@@ -521,6 +529,7 @@ List<PlanDetailCallout> planSheetDetails({
     var details = <PlanDetailCallout>[];
     for (var pass = 0; pass < 6; pass++) {
       final r = _planPdfBuild(
+    inlineServiceCodes: inlineServiceCodes,
         net: net,
         sizing: sizing,
         edgeLengths: edgeLengths,
@@ -613,6 +622,7 @@ List<PlanDetailCallout> planSheetDetails({
         edgeTags: edgeTags,
         edgeElevationLabels: edgeElevationLabels);
     final overlap = _planPdfBuild(
+    inlineServiceCodes: inlineServiceCodes,
       net: plot.net,
       sizing: plot.sizing,
       edgeLengths: plot.edgeLengths,
@@ -673,6 +683,7 @@ List<PlanDetailCallout> planSheetDetails({
   // whose packed details would overprint splitting back into one per
   // detail; letters, drawing numbers and match lines follow.
   final base = _planPdfBuild(
+    inlineServiceCodes: inlineServiceCodes,
     net: net,
     sizing: sizing,
     edgeLengths: edgeLengths,
@@ -695,6 +706,7 @@ List<PlanDetailCallout> planSheetDetails({
   );
   final planN = base.scaleDenominator;
   int mainOverlap(List<PlanDetailCallout> ds) => _planPdfBuild(
+    inlineServiceCodes: inlineServiceCodes,
         net: net,
         sizing: sizing,
         edgeLengths: edgeLengths,
@@ -796,6 +808,7 @@ List<PlanDetailCallout> planSheetDetails({
   // its own drawing number ([detailSheetRefOf]) and the pieces of a split
   // name each other with a MATCH LINE.
   final anchors = _planPdfBuild(
+    inlineServiceCodes: inlineServiceCodes,
     net: net,
     sizing: sizing,
     edgeLengths: edgeLengths,
@@ -885,10 +898,12 @@ const double kPlanDetailMarginMm = 4;
   Set<String> unlabelledIds = const {},
   Set<String> optionalLabelIds = const {},
   List<LabelBox> keyTableAvoidPx = const [],
+  bool inlineServiceCodes = false,
 }) {
   bool onFloor(NetNode n) => n.sheetId == sheetId && n.floorIndex == floorIndex;
 
   final fit0 = _planSheetFit(
+      inlineServiceCodes: inlineServiceCodes,
       net: net,
       sheetId: sheetId,
       floorIndex: floorIndex,
@@ -1100,6 +1115,7 @@ const double kPlanDetailMarginMm = 4;
     unlabelledIds: unlabelledIds,
     optionalLabelIds: optionalLabelIds,
     keyTableAvoidPx: keyTableAvoidPx,
+    inlineServiceCodes: inlineServiceCodes,
   );
   final scaleDenominator = (pointsPerMeter == null || metersPerPixel == null)
       ? null
@@ -1142,6 +1158,12 @@ const double kPlanDetailMarginMm = 4;
                 half: ductHalfPt[e.id]!,
               ),
   ]);
+  // Consultant-draft round C — each run's inline service codes (one layout
+  // result with the DXF).
+  final inlineCodesOf = <String, List<PlanInlineCode>>{};
+  for (final code in ann.inlineCodes) {
+    (inlineCodesOf[code.edgeId] ??= <PlanInlineCode>[]).add(code);
+  }
   // Edges: lines (runs) + riser markers.
   for (final e in net.edges) {
     final a = net.nodeById(e.fromId);
@@ -1171,9 +1193,27 @@ const double kPlanDetailMarginMm = 4;
         cs.writeln(pdfLineWidthOp(
             planLineClassMm(planLineClassFor(e, net, sizing))));
         if (dash != null) cs.writeln('[${dash.map(_n).join(' ')}] 0 d');
-        cs.writeln('${_n(tx(a.x))} ${_n(ty(a.y))} m '
-            '${_n(tx(c.x))} ${_n(ty(c.y))} l S');
+        final codes = inlineCodesOf[e.id];
+        if (codes == null) {
+          cs.writeln('${_n(tx(a.x))} ${_n(ty(a.y))} m '
+              '${_n(tx(c.x))} ${_n(ty(c.y))} l S');
+        } else {
+          // Consultant-draft round C — the run stroked around its inline
+          // service codes' gaps (`planRunSegmentsWithGaps`, the DXF's own
+          // pieces), each code printed in its gap in the service colour.
+          for (final p in planRunSegmentsWithGaps(
+              tx(a.x), ty(a.y), tx(c.x), ty(c.y), codes)) {
+            cs.writeln('${_n(p.x1)} ${_n(p.y1)} m ${_n(p.x2)} ${_n(p.y2)} l S');
+          }
+        }
         if (dash != null) cs.writeln('[] 0 d'); // back to solid
+        for (final code in codes ?? const <PlanInlineCode>[]) {
+          final rad = code.angleDeg * math.pi / 180;
+          final pc = math.cos(rad), ps = math.sin(rad);
+          cs.writeln('BT /F1 ${_fs(code.textSize)} Tf '
+              '${_n(pc)} ${_n(ps)} ${_n(-ps)} ${_n(pc)} '
+              '${_n(code.x)} ${_n(code.y)} Tm (${_pdfText(code.text)}) Tj ET');
+        }
       }
       // A5 flow arrow on a sized run with a known orientation and enough length.
       if (s != null && s.flowFromId != null) {
@@ -1324,7 +1364,9 @@ const double kPlanDetailMarginMm = 4;
             dateTextOverride: blockDate)
         .ops);
     cs.write(pdfLegend(chrome,
-        originX: margin + kLegendFrameInset, originY: margin + 28));
+        originX: margin + kLegendFrameInset,
+        originY: margin + 28,
+        inlineCodes: inlineServiceCodes));
     cs.write(pdfNorthArrow(chrome,
         cx: pageW - margin - 18, cy: pageH - margin - 40));
   }

@@ -28,6 +28,7 @@ import '../units.dart' show Length;
 import 'drawing_chrome.dart' show LabelBox, helveticaTextWidth, kMinPlotTextMm;
 import 'plan_detail.dart';
 import 'plan_symbols.dart';
+import 'riser_tags.dart' show riserServiceCode;
 
 /// Paper millimetres per PDF point.
 const double kPlanPaperMmPerPt = 25.4 / 72;
@@ -71,6 +72,91 @@ const double kPlanGridBubbleGapMm = 2 * kPlanPaperMmPerPt;
 /// ordinate (10 pt), and the half-length of its 45° oblique tick (2 pt).
 const double kPlanTieOffsetMm = 10 * kPlanPaperMmPerPt;
 const double kPlanTieTickMm = 2 * kPlanPaperMmPerPt;
+
+/// Consultant-draft round C (2026-11-28) — inline service letters: the
+/// shortest PAPER run (mm) that carries its service code in a gap of the
+/// line, the paper spacing between codes along a long run, and the clear
+/// pad each side of the code inside the gap (× text size).
+const double kPlanInlineCodeMinRunMm = 25;
+const double kPlanInlineCodeSpacingMm = 60;
+const double kPlanInlineCodeGapPadFactor = 0.3;
+
+/// Consultant-draft round C — the last-resort stations (fractions of the
+/// run) tried once by a run none of whose regular stations was clear.
+const List<double> kPlanInlineCodeLastResortStations = [
+  0.2,
+  0.45,
+  0.55,
+  0.8,
+  0.15,
+  0.3,
+  0.7,
+  0.85
+];
+
+/// Consultant-draft round C — the code's cap-height centre sits ON the run:
+/// its baseline is this many text sizes below the line (Helvetica capitals
+/// stand 0.72 em, so ±0.36 em about the line).
+const double kPlanInlineCodeBaselineFactor = 0.36;
+
+/// Consultant-draft round C — one inline service code on a single-line plan
+/// run: the edge it names, the text's baseline START ([x], [y]) and its
+/// upright rotation ([angleDeg], CCW, y-up), the [text]
+/// (`riserServiceCode`) and [textSize] in output units, and the gap the run
+/// leaves for it as fractions [t0]..[t1] of the run from its `fromId` end
+/// (frame-free, so the PDF and the DXF cut the same gap).
+class PlanInlineCode {
+  final String edgeId;
+  final double x;
+  final double y;
+  final double angleDeg;
+  final String text;
+  final double textSize;
+  final double t0;
+  final double t1;
+  const PlanInlineCode({
+    required this.edgeId,
+    required this.x,
+    required this.y,
+    required this.angleDeg,
+    required this.text,
+    required this.textSize,
+    required this.t0,
+    required this.t1,
+  });
+}
+
+/// Consultant-draft round C — the pieces a single-line run from ([ax], [ay])
+/// to ([bx], [by]) is stroked in, leaving each of [codes]' gaps open (the
+/// codes' `t0..t1` fractions, measured from the a end). No code ⇒ the one
+/// whole segment. The ONE helper the plan PDF and the plan DXF stroke from.
+List<LabelSegment> planRunSegmentsWithGaps(
+    double ax, double ay, double bx, double by, List<PlanInlineCode> codes) {
+  if (codes.isEmpty) return [(x1: ax, y1: ay, x2: bx, y2: by)];
+  final gaps = [
+    for (final c in codes) (math.max(0.0, c.t0), math.min(1.0, c.t1)),
+  ]..sort((p, q) => p.$1.compareTo(q.$1));
+  final out = <LabelSegment>[];
+  var t = 0.0;
+  // The run's own end points are kept exact (no `a + (b − a) · 1` drift).
+  ({double x, double y}) at(double f) => f <= 0
+      ? (x: ax, y: ay)
+      : f >= 1
+          ? (x: bx, y: by)
+          : (x: ax + (bx - ax) * f, y: ay + (by - ay) * f);
+  for (final (g0, g1) in gaps) {
+    if (g0 > t) {
+      final p = at(t), q = at(g0);
+      out.add((x1: p.x, y1: p.y, x2: q.x, y2: q.y));
+    }
+    if (g1 > t) t = g1;
+  }
+  if (t < 1) {
+    final p = at(t), q = at(1);
+    out.add((x1: p.x, y1: p.y, x2: q.x, y2: q.y));
+  }
+  return out;
+}
 
 /// How the plan PDF plots a sheet (R6): its standard plotted-scale
 /// denominator (`1 : N`) and the sheet area OUTSIDE its drawing frame + title
@@ -204,6 +290,21 @@ PlanAnnotations mapPlanAnnotations(PlanAnnotations a,
     ),
     unresolvedAnchorsPx: a.unresolvedAnchorsPx,
     elementAnchorsPx: a.elementAnchorsPx,
+    optionalPlaced: a.optionalPlaced,
+    optionalSkipped: a.optionalSkipped,
+    inlineCodes: [
+      for (final c in a.inlineCodes)
+        PlanInlineCode(
+          edgeId: c.edgeId,
+          x: fx(c.x),
+          y: fy(c.y),
+          angleDeg: c.angleDeg,
+          text: c.text,
+          textSize: c.textSize * k,
+          t0: c.t0,
+          t1: c.t1,
+        ),
+    ],
   );
 }
 
@@ -302,6 +403,11 @@ class PlanAnnotations {
   /// skipped (left as plan context; never keyed nor counted).
   final int optionalPlaced;
   final int optionalSkipped;
+
+  /// Consultant-draft round C — the inline service codes placed in gaps of
+  /// the single-line runs (empty unless `inlineServiceCodes`), placed LAST:
+  /// nothing above moves for them.
+  final List<PlanInlineCode> inlineCodes;
   const PlanAnnotations(
       {this.grid = const [],
       this.upDown = const [],
@@ -313,7 +419,8 @@ class PlanAnnotations {
       this.unresolvedAnchorsPx = const [],
       this.elementAnchorsPx = const [],
       this.optionalPlaced = 0,
-      this.optionalSkipped = 0});
+      this.optionalSkipped = 0,
+      this.inlineCodes = const []});
 }
 
 /// Round 24 — the minimum PAPER width (mm) at which a sized duct is drawn
@@ -478,6 +585,7 @@ PlanAnnotations layoutPlanAnnotations({
   Set<String> optionalLabelIds = const {},
   List<LabelBox> keyTableAvoidPx = const [],
   Map<String, String> flowFromIds = const {},
+  bool inlineServiceCodes = false,
 }) {
   // Drawing review R1 — an element anchored inside a detail boundary is
   // labelled on the detail sheet only (its symbol and pipes stay here).
@@ -732,9 +840,8 @@ PlanAnnotations layoutPlanAnnotations({
   }
   for (final l in extraMarks.lines) {
     final a = map(l.x1, l.y1), b = map(l.x2, l.y2);
-    mLines.add(
-        PlanMarkLine(a.x, a.y, b.x, b.y,
-            dashed: l.dashed, heavy: l.heavy, fine: l.fine));
+    mLines.add(PlanMarkLine(a.x, a.y, b.x, b.y,
+        dashed: l.dashed, heavy: l.heavy, fine: l.fine));
     layout.addRun(null, a.x, a.y, b.x, b.y);
   }
   for (final c in extraMarks.circles) {
@@ -1195,7 +1302,117 @@ PlanAnnotations layoutPlanAnnotations({
         ));
   }
 
+  // Consultant-draft round C (2026-11-28) — inline service letters, LAST
+  // (after the key table, whose blocks are registered boxes), so nothing
+  // placed above can move: each single-line run of at least
+  // kPlanInlineCodeMinRunMm on paper carries its service code in a gap of
+  // the line at stations (i + 1/3) / n (n = L / kPlanInlineCodeSpacingMm,
+  // at least one; the 1/3 point keeps off the tag's mid-run slot and the
+  // 2/3 flow chevron), else ±0.08 L either side, else none. A station is
+  // taken only where the code is clear of every box, placed label, other
+  // run, leader, grid line, the sheet / detail clip and its own chevron;
+  // never counted, never keyed. A double-line duct carries none.
+  final inlineCodes = <PlanInlineCode>[];
+  if (inlineServiceCodes) {
+    final pt = kPlanPaperMmPerPt * u;
+    final minRun = kPlanInlineCodeMinRunMm * u;
+    final spacing = kPlanInlineCodeSpacingMm * u;
+    final pad = kPlanInlineCodeGapPadFactor * ts;
+    final chevronMin = 30 * pt, chevronArm = 5 * pt;
+    for (final e in net.edges) {
+      if (e.kind != EdgeKind.run) continue;
+      if ((runHalfWidths[e.id] ?? 0) > 0) continue;
+      final a = net.nodeById(e.fromId);
+      final c = net.nodeById(e.toId);
+      if (a == null || c == null || !onFloor(a) || !onFloor(c)) continue;
+      final pa = map(a.x, a.y), pc = map(c.x, c.y);
+      final dx = pc.x - pa.x, dy = pc.y - pa.y;
+      final len = math.sqrt(dx * dx + dy * dy);
+      if (!(len >= minRun)) continue;
+      final text = riserServiceCode(e.service);
+      final w = helveticaTextWidth(text, ts);
+      final hg = w / 2 + pad;
+      // The run's bearing (a → b) and the code's upright reading angle.
+      final ca = dx / len, sa = dy / len;
+      var up = math.atan2(dy, dx);
+      if (up > math.pi / 2 || up <= -math.pi / 2) {
+        up += up > 0 ? -math.pi : math.pi;
+      }
+      final uc = math.cos(up), us = math.sin(up);
+      final upstream = flowFromIds[e.id];
+      // The exporters draw the chevron whenever the run has a flow sense
+      // (`flowFromId` set; an id that is not the a end — e.g. a detail
+      // sheet's clipped run — reads as flowing from the b end).
+      final hasChevron = upstream != null && len > chevronMin;
+      bool clearAt(double s) {
+        if (s - hg <= 0 || s + hg >= len) return false;
+        // Its own flow chevron (registered under its own id): by geometry.
+        if (hasChevron) {
+          final sUp = upstream == a.id ? s : len - s;
+          if ((sUp - len * 2 / 3).abs() < chevronArm + hg + 2 * pt) {
+            return false;
+          }
+        }
+        final f = s / len;
+        if (inDetail(a.x + (c.x - a.x) * f, a.y + (c.y - a.y) * f)) {
+          return false;
+        }
+        return !layout.orientedRectBlocked(
+            cx: pa.x + ca * s,
+            cy: pa.y + sa * s,
+            ca: ca,
+            sa: sa,
+            halfU: hg,
+            v0: -0.55 * ts,
+            v1: 0.55 * ts,
+            ownRunId: e.id,
+            clearance: 0.1 * ts);
+      }
+
+      final n = math.max(1, (len / spacing).floor());
+      var placedOnRun = 0;
+      for (var i = 0; i <= n; i++) {
+        // After the regular stations, a run that found no clear one tries
+        // the finer last-resort ladder once (so a service whose every run
+        // is crowded at 1/3 still reads somewhere).
+        if (i == n && placedOnRun > 0) break;
+        final t = (i + 1 / 3) / n;
+        double? s;
+        for (final f in i < n
+            ? [t, t - 0.08, t + 0.08]
+            : kPlanInlineCodeLastResortStations) {
+          if (clearAt(f * len)) {
+            s = f * len;
+            break;
+          }
+        }
+        if (s == null) continue;
+        final cx = pa.x + ca * s, cy = pa.y + sa * s;
+        // Baseline start: half the text width back along the upright
+        // bearing, the cap-height centre on the line.
+        final bl = -kPlanInlineCodeBaselineFactor * ts;
+        inlineCodes.add(PlanInlineCode(
+          edgeId: e.id,
+          x: cx - uc * w / 2 - us * bl,
+          y: cy - us * w / 2 + uc * bl,
+          angleDeg: up * 180 / math.pi,
+          text: text,
+          textSize: ts,
+          t0: (s - hg) / len,
+          t1: (s + hg) / len,
+        ));
+        // Registered, so a later code never lands on this one.
+        final hx = (ca * hg).abs() + (sa * 0.55 * ts).abs();
+        final hy = (sa * hg).abs() + (ca * 0.55 * ts).abs();
+        layout.addTextBox(
+            (minX: cx - hx, minY: cy - hy, maxX: cx + hx, maxY: cy + hy));
+        placedOnRun++;
+      }
+    }
+  }
+
   return PlanAnnotations(
+      inlineCodes: inlineCodes,
       grid: gridMarks,
       upDown: upDown,
       ties: ties,
