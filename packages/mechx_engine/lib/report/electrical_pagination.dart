@@ -29,6 +29,7 @@ import '../electrical/model.dart';
 import '../electrical/panel_results.dart' show ElectricalSystemResult;
 import '../geometry/building.dart';
 import 'drawing_chrome.dart' show DrawingChrome, kMinPlotLabelPt;
+import 'drawing_strings.dart' show kDefaultDrawingLanguage;
 import 'electrical_pdf_export.dart'
     show electricalSldSheetsToPdf, sldSinglePageMinLabelPt;
 import 'electrical_sld_drawing.dart';
@@ -90,6 +91,7 @@ List<SldSheet> paginatedElectricalRiserSheets({
           bool spine = true}) =>
       buildElectricalRiser(
           project: project,
+          language: chrome?.language ?? kDefaultDrawingLanguage,
           result: result,
           building: building,
           sourceChain: sourceChain && spine,
@@ -658,6 +660,7 @@ List<SldSheet> paginatedElectricalOverviewSheets({
   List<SldSheet> pagesFor(String? root) {
     final whole = buildElectricalOverview(
         project: project,
+          language: chrome?.language ?? kDefaultDrawingLanguage,
         result: result,
         sourceChain: sourceChain,
         subtreeRootId: root);
@@ -677,6 +680,7 @@ List<SldSheet> paginatedElectricalOverviewSheets({
     final compact = bestGrid(
         (typ, cols) => buildElectricalOverview(
             project: project,
+          language: chrome?.language ?? kDefaultDrawingLanguage,
             result: result,
             sourceChain: sourceChain,
             subtreeRootId: root,
@@ -688,6 +692,7 @@ List<SldSheet> paginatedElectricalOverviewSheets({
     SldSheet topPage({Set<String>? chunk, bool spine = true}) => bestGrid(
         (typ, cols) => buildElectricalOverview(
             project: project,
+          language: chrome?.language ?? kDefaultDrawingLanguage,
             result: result,
             sourceChain: sourceChain && spine,
             subtreeRootId: root,

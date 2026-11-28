@@ -525,8 +525,8 @@ void main() {
           services: const [ServiceType.coldWater]);
       final labels = sheet.prims.whereType<SldLabel>().toList();
       for (final (meaning, sense) in [
-        ('Riser up (naik)', 'UP'),
-        ('Riser down (turun)', 'DN'),
+        ('Riser naik / Riser up', 'UP'),
+        ('Riser turun / Riser down', 'DN'),
       ]) {
         final row = labels.firstWhere((l) => l.text == meaning);
         // The glyph cell: left of the code column on this row.

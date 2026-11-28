@@ -1749,7 +1749,8 @@ ReportSheetTitleBlock equipmentScheduleTitleBlock(
         DocumentControl doc, String projectName, String date) =>
     ReportSheetTitleBlock(
       projectName: projectName,
-      title: drawingSeriesTitle(DrawingSeries.equipmentSchedule),
+      title: drawingSeriesTitle(DrawingSeries.equipmentSchedule,
+          language: doc.drawingLanguage),
       drawingNumber: sheetDrawingNumber(
           base: doc.documentNumber, series: DrawingSeries.equipmentSchedule),
       revision: doc.revisionTag,
@@ -1874,12 +1875,23 @@ DrawingChrome issuableChrome(
     sizing: ref.read(sizingProvider),
     // Round 34 — the sprinkler head basis (K-factor + hazard class).
     sprinklerKFactor: ref.read(firePerHeadKFactorProvider),
-    sprinklerHazard: switch (ref.read(fireHazardProvider)) {
-      FireHazardClass.lightHazard => 'light hazard',
-      FireHazardClass.ordinaryHazard1 => 'ordinary hazard 1',
-      FireHazardClass.ordinaryHazard2 => 'ordinary hazard 2',
-      FireHazardClass.extraHazard => 'extra hazard',
-    },
+    sprinklerHazard: ref.read(documentControlProvider).drawingLanguage ==
+            DrawingLanguage.english
+        ? switch (ref.read(fireHazardProvider)) {
+            FireHazardClass.lightHazard => 'light hazard',
+            FireHazardClass.ordinaryHazard1 => 'ordinary hazard 1',
+            FireHazardClass.ordinaryHazard2 => 'ordinary hazard 2',
+            FireHazardClass.extraHazard => 'extra hazard',
+          }
+        // Consultant-draft round G — the note's language (Indonesian when
+        // bilingual, as every note).
+        : switch (ref.read(fireHazardProvider)) {
+            FireHazardClass.lightHazard => 'bahaya ringan',
+            FireHazardClass.ordinaryHazard1 => 'bahaya sedang 1',
+            FireHazardClass.ordinaryHazard2 => 'bahaya sedang 2',
+            FireHazardClass.extraHazard => 'bahaya berat',
+          },
+    language: ref.read(documentControlProvider).drawingLanguage,
   );
   final legendRows = planLegendSymbolRows(net,
       sheetId: sheetId,
@@ -2202,6 +2214,7 @@ Future<IssuedPlanSet> buildIssuedPlanSet(
         detailSheetRefOf: (k) => detailNumberFor(detailCount + k),
         chrome: issuableChrome(ref, sheetId: sheet.id, floorIndex: fIdx)
             .withTitle(drawingSeriesTitle(DrawingSeries.mechanicalPlan,
+            language: ref.read(documentControlProvider).drawingLanguage,
                 sheetName: sheet.name)),
         metersPerPixel: project.calibrationFor(sheet.id)?.metersPerPixel,
         underlay: planUnderlays[sheet.id],
@@ -2374,7 +2387,8 @@ IssuedPlanSheetFiles issuedPlanSheetFiles(
     sheetId: sheet.id,
     floorIndex: floorIndex,
   ).withTitle(
-    drawingSeriesTitle(DrawingSeries.mechanicalPlan, sheetName: sheet.name),
+    drawingSeriesTitle(DrawingSeries.mechanicalPlan,
+            language: ref.read(documentControlProvider).drawingLanguage, sheetName: sheet.name),
   );
   final metersPerPixel = project.calibrationFor(sheet.id)?.metersPerPixel;
   final underlay = set.underlays[sheet.id];
@@ -2472,12 +2486,14 @@ IssuedPlanSheetFiles issuedPlanSheetFiles(
     final typical = (set.typicalFloors[sheet.id]?.length ?? 0) >= 2;
     var dChrome = planChrome
         .withTitle(drawingSeriesTitle(DrawingSeries.mechanicalDetail,
+            language: ref.read(documentControlProvider).drawingLanguage,
             sheetName: set.detailSheetName(sheet.id, sheet.name)))
         .withDrawingNumber(dSheets[g].number)
         .withSheetCounter(detailSheetNo, set.detailCount);
     if (typical) {
       dChrome = dChrome.withLegendNotesReplaced(
-          planTypicalDetailNotes(dChrome.legendNotes));
+          planTypicalDetailNotes(dChrome.legendNotes,
+              language: dChrome.language));
     }
     final dTags = typical
         ? {for (final e in tags.entries) e.key: planTypicalTag(e.value)}
@@ -2693,16 +2709,17 @@ Future<bool> writeSubmittalPackageToDir(
   // too: G-001 cover, G-002 Daftar Gambar, G-003 notes + legend, each stamped
   // in its own title block and listed first on the register.
   final frontMatterNumbers = [
-    for (var i = 1; i <= kFrontMatterDiagramTitles.length; i++)
+    for (var i = 1; i <= frontMatterDiagramTitles(ref.read(documentControlProvider).drawingLanguage).length; i++)
       sheetDrawingNumber(
           base: doc.documentNumber, series: DrawingSeries.general, index: i),
   ];
   final drawingList = <DrawingListEntry>[
-    for (var i = 0; i < kFrontMatterDiagramTitles.length; i++)
+    for (var i = 0; i < frontMatterDiagramTitles(ref.read(documentControlProvider).drawingLanguage).length; i++)
       DrawingListEntry(
         number: frontMatterNumbers[i],
         title: drawingSeriesTitle(DrawingSeries.general,
-            sheetName: kFrontMatterDiagramTitles[i]),
+            language: ref.read(documentControlProvider).drawingLanguage,
+            sheetName: frontMatterDiagramTitles(ref.read(documentControlProvider).drawingLanguage)[i]),
         revision: rev,
         date: today,
       ),
@@ -2726,6 +2743,7 @@ Future<bool> writeSubmittalPackageToDir(
         // Round 14 (drafting-visual-6) — the SAME title the sheet's own title
         // block stamps ([drawingSeriesTitle]), so register == sheet.
         title: drawingSeriesTitle(DrawingSeries.mechanicalPlan,
+            language: ref.read(documentControlProvider).drawingLanguage,
             sheetName: s.name),
         revision: rev,
         date: today,
@@ -2738,6 +2756,7 @@ Future<bool> writeSubmittalPackageToDir(
       drawingList.add(DrawingListEntry(
         number: ds.number,
         title: drawingSeriesTitle(DrawingSeries.mechanicalDetail,
+            language: ref.read(documentControlProvider).drawingLanguage,
             sheetName: detailSheetName(s.id, s.name)),
         revision: rev,
         date: today,
@@ -2749,6 +2768,7 @@ Future<bool> writeSubmittalPackageToDir(
       DrawingListEntry(
         number: elecPlanChrome(id).drawingNumber ?? '',
         title: drawingSeriesTitle(DrawingSeries.electricalLayout,
+            language: ref.read(documentControlProvider).drawingLanguage,
             sheetName: sheetsFm.sheetById(id)?.name ?? id),
         revision: rev,
         date: today,
@@ -2761,7 +2781,8 @@ Future<bool> writeSubmittalPackageToDir(
         base: doc.documentNumber,
         series: DrawingSeries.mechanicalRiser,
       ),
-      title: drawingSeriesTitle(DrawingSeries.mechanicalRiser),
+      title: drawingSeriesTitle(DrawingSeries.mechanicalRiser,
+            language: ref.read(documentControlProvider).drawingLanguage),
       revision: rev,
       date: today,
     ),
@@ -2780,7 +2801,8 @@ Future<bool> writeSubmittalPackageToDir(
           base: doc.documentNumber,
           series: DrawingSeries.electricalDetail,
         ),
-        title: drawingSeriesTitle(DrawingSeries.electricalDetail),
+        title: drawingSeriesTitle(DrawingSeries.electricalDetail,
+            language: ref.read(documentControlProvider).drawingLanguage),
         revision: rev,
         date: today,
       ),
@@ -2791,7 +2813,8 @@ Future<bool> writeSubmittalPackageToDir(
           base: doc.documentNumber,
           series: DrawingSeries.electricalOverview,
         ),
-        title: drawingSeriesTitle(DrawingSeries.electricalOverview),
+        title: drawingSeriesTitle(DrawingSeries.electricalOverview,
+            language: ref.read(documentControlProvider).drawingLanguage),
         revision: rev,
         date: today,
       ),
@@ -2802,7 +2825,8 @@ Future<bool> writeSubmittalPackageToDir(
           base: doc.documentNumber,
           series: DrawingSeries.electricalRiser,
         ),
-        title: drawingSeriesTitle(DrawingSeries.electricalRiser),
+        title: drawingSeriesTitle(DrawingSeries.electricalRiser,
+            language: ref.read(documentControlProvider).drawingLanguage),
         revision: rev,
         date: today,
       ),
@@ -2814,7 +2838,8 @@ Future<bool> writeSubmittalPackageToDir(
             base: doc.documentNumber,
             series: DrawingSeries.electricalPowerOneLine,
           ),
-          title: drawingSeriesTitle(DrawingSeries.electricalPowerOneLine),
+          title: drawingSeriesTitle(DrawingSeries.electricalPowerOneLine,
+            language: ref.read(documentControlProvider).drawingLanguage),
           revision: rev,
           date: today,
         ),
@@ -2828,7 +2853,8 @@ Future<bool> writeSubmittalPackageToDir(
   drawingList.add(DrawingListEntry(
     number: sheetDrawingNumber(
         base: doc.documentNumber, series: DrawingSeries.equipmentSchedule),
-    title: drawingSeriesTitle(DrawingSeries.equipmentSchedule),
+    title: drawingSeriesTitle(DrawingSeries.equipmentSchedule,
+            language: ref.read(documentControlProvider).drawingLanguage),
     revision: rev,
     date: today,
   ));
@@ -2836,7 +2862,8 @@ Future<bool> writeSubmittalPackageToDir(
     drawingList.add(DrawingListEntry(
       number: sheetDrawingNumber(
           base: doc.documentNumber, series: DrawingSeries.panelSchedule),
-      title: drawingSeriesTitle(DrawingSeries.panelSchedule),
+      title: drawingSeriesTitle(DrawingSeries.panelSchedule,
+            language: ref.read(documentControlProvider).drawingLanguage),
       revision: rev,
       date: today,
     ));
@@ -2883,6 +2910,7 @@ Future<bool> writeSubmittalPackageToDir(
         : (eResultFm.order.isNotEmpty
               ? const <String>{'NYY', 'NYM'}
               : const <String>{}),
+    language: doc.drawingLanguage,
   );
   await File(out('00-cover-sheets.pdf')).writeAsBytes(
     sldSheetsToPdf(
@@ -2891,10 +2919,10 @@ Future<bool> writeSubmittalPackageToDir(
       // Drawing-review D1 — each front-matter page stamps its OWN number (a
       // long Daftar Gambar continues on further G-002 pages).
       diagramTitles: [
-        kFrontMatterDiagramTitles[0],
+        frontMatterDiagramTitles(ref.read(documentControlProvider).drawingLanguage)[0],
         for (var i = 0; i < drawingListPageCount(drawingList.length); i++)
-          kFrontMatterDiagramTitles[1],
-        kFrontMatterDiagramTitles[2],
+          frontMatterDiagramTitles(ref.read(documentControlProvider).drawingLanguage)[1],
+        frontMatterDiagramTitles(ref.read(documentControlProvider).drawingLanguage)[2],
       ],
       drawingNumbers: [
         frontMatterNumbers[0],
@@ -3120,6 +3148,7 @@ Future<bool> writeSubmittalPackageToDir(
       if (!ePlan.isEmpty) {
         final eChrome = elecPlanChrome(sheet.id).withTitle(
           drawingSeriesTitle(DrawingSeries.electricalLayout,
+            language: ref.read(documentControlProvider).drawingLanguage,
               sheetName: sheet.name),
         );
         await File(out('elec-$suffix.pdf')).writeAsBytes(

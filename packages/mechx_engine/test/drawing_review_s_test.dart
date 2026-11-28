@@ -87,7 +87,7 @@ void main() {
         areaMm: (minX: 10, minY: 10, maxX: 400, maxY: 250),
       );
       expect(plot.marks.texts.map((t) => t.text),
-          contains('MATCH LINE - LIHAT DETAIL B (M-502)'));
+          contains('GARIS SAMBUNG - LIHAT DETAIL B (M-502)'));
       final dashed = plot.marks.lines.where((l) => l.dashed).toList();
       expect(dashed, hasLength(1));
       // Vertical, at the cut, inside the frame.
@@ -238,13 +238,13 @@ void main() {
       final p1 = texts(part(1)), p2 = texts(part(2));
       expect(p1, contains('BAGIAN 1/2'));
       // Fix round 6 (T8) — several cut marks each name their pipe.
-      expect(p1.where((t) => t.startsWith('LANJUT KE Lantai 1 - BAGIAN 2')),
+      expect(p1.where((t) => t.startsWith('LANJUT KE LANTAI 1 - BAGIAN 2')),
           isNotEmpty);
       expect(p2, contains('BAGIAN 2/2'));
       // Fix round 3 (O2) — each continuation mark names the pipe it
-      // continues: 'LANJUTAN DARI Lantai 1 - BAGIAN 1 (<size-service-...>)'.
+      // continues: 'LANJUTAN DARI LANTAI 1 - BAGIAN 1 (<size-service-...>)'.
       final marks =
-          p2.where((t) => t.startsWith('LANJUTAN DARI Lantai 1 - BAGIAN 1'));
+          p2.where((t) => t.startsWith('LANJUTAN DARI LANTAI 1 - BAGIAN 1'));
       expect(marks, isNotEmpty);
       for (final m in marks) {
         expect(m, matches(RegExp(r'BAGIAN 1 \(\S*[A-Z]{1,3}\S*.*\)$')),

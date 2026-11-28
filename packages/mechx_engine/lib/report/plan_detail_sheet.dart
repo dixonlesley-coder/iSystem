@@ -151,10 +151,11 @@ List<LabelBox> planDetailOutsideFrames(List<LabelBox> frames, LabelBox area) {
 
 /// The caption strip under each frame: title + scale (16 mm), plus one line
 /// per distinct MATCH LINE neighbour of a split piece (S1).
-double planDetailCaptionMm(List<PlanDetailCallout> details) {
+double planDetailCaptionMm(List<PlanDetailCallout> details,
+    {DrawingLanguage language = kDefaultDrawingLanguage}) {
   var k = 0;
   for (final d in details) {
-    k = math.max(k, {for (final m in d.matches) m.caption}.length);
+    k = math.max(k, {for (final m in d.matches) m.captionIn(language)}.length);
   }
   return k == 0 ? 16 : 16 + 1.6 * kPlanLabelTextMm * k + 2;
 }
@@ -172,9 +173,11 @@ PlanDetailSheetPlot planDetailSheetPlot({
   required LabelBox areaMm,
   Map<String, String>? edgeTags,
   Map<String, String>? edgeElevationLabels,
+  DrawingLanguage language = kDefaultDrawingLanguage,
 }) {
   bool onFloor(NetNode n) => n.sheetId == sheetId && n.floorIndex == floorIndex;
   const ts = kPlanLabelTextMm;
+  final strings = DrawingStrings(language);
   final sizesM = [
     for (final d in details)
       (
@@ -183,7 +186,7 @@ PlanDetailSheetPlot planDetailSheetPlot({
       ),
   ];
   // S1 — a split piece's MATCH LINE caption takes a third caption line.
-  final capMm = planDetailCaptionMm(details);
+  final capMm = planDetailCaptionMm(details, language: language);
   // Drawing backlog I-3 (b) — several details on one sheet each at its OWN
   // scale (the one it was laid out and checked at,
   // [PlanDetailCallout.scale]) when every detail carries one and they all
@@ -379,15 +382,18 @@ PlanDetailSheetPlot planDetailSheetPlot({
       lines.add(PlanMarkLine(ax, ay, bx, by));
     }
     final capY = frame.maxY + 6.5;
-    final title = 'DETAIL ${d.letter}';
-    texts.add(PlanMarkText(frame.minX, capY, 5, title));
-    final scaleText = 'SKALA 1 : $n';
+    final title = drawingUpper('${strings.header(DwgText.titleDetail)} '
+        '${d.letter}');
+    texts.add(PlanMarkText(frame.minX, capY, kLetterTitleMm, title));
+    // A detail caption is a callout: Indonesian when bilingual (the window
+    // is as narrow as its plot; `SKALA / SCALE 1 : 50` ran into the next).
+    final scaleText = strings.callout(DwgText.detailScale, {'n': '$n'});
     texts.add(PlanMarkText(frame.minX, capY + 1.6 * ts, ts, scaleText));
     // Fix round 3 — measured (Helvetica) caption widths, and a bar that
     // would run past its frame's right edge (out of the sheet) is
     // right-aligned to the frame when that still clears the caption.
     final capEnd = frame.minX +
-        math.max(helveticaTextWidth(title, 5) * 1.06,
+        math.max(helveticaTextWidth(title, kLetterTitleMm) * 1.06,
             helveticaTextWidth(scaleText, ts));
     var barX = capEnd + 8;
     var barLen = planDetailScaleBarLength(n);
@@ -421,8 +427,9 @@ PlanDetailSheetPlot planDetailSheetPlot({
         final (x1, y1, x2, y2) = seg;
         lines.add(PlanMarkLine(x1, y1, x2, y2, dashed: true, heavy: true));
       }
-      if (captioned.add(m.caption)) {
-        texts.add(PlanMarkText(frame.minX, my0, ts, m.caption));
+      final mCaption = m.captionIn(language);
+      if (captioned.add(mCaption)) {
+        texts.add(PlanMarkText(frame.minX, my0, ts, mCaption));
         my0 += 1.6 * ts;
       }
     }
@@ -477,7 +484,7 @@ DrawingChrome? planDetailLegendChrome(
       narrowNotes: (notes) => planDetailNarrowCodeNotes(notes, codes));
   // Fix round 6 part 3 (T4) — the break mark is keyed only where drawn.
   return plot.breakMarks > 0
-      ? narrowed.withLegendNotes(const [kPlanBreakMarkNote])
+      ? narrowed.withLegendNotes([planBreakMarkNote(chrome.language)])
       : narrowed;
 }
 
@@ -493,7 +500,9 @@ List<String> planDetailNarrowCodeNotes(List<String> notes, Set<String?> codes) {
       final sp = p.indexOf(' ');
       if (sp <= 0) return false;
       final c = p.substring(0, sp);
-      return kFixturePlanCodeNames[c] == p.substring(sp + 1);
+      final en = kFixturePlanCodeNames[c];
+      return en != null &&
+          DrawingStrings.isFixtureName(c, p.substring(sp + 1), en);
     });
     if (!isCodeNote) {
       out.add(note);
@@ -576,6 +585,7 @@ PlanDetailSheetPlot _plotOnce({
           chrome: chrome),
       edgeTags: edgeTags,
       edgeElevationLabels: edgeElevationLabels,
+      language: chrome?.language ?? kDefaultDrawingLanguage,
     );
 
 /// The plan sheet's DETAIL sheet as a single-page PDF (see the library note).
@@ -689,7 +699,8 @@ String planDetailSheetToDxf({
     edgeLengths: p.edgeLengths,
     projectName: projectName,
     extraMarks: p.marks,
-    scaleRowOverride: kPlanDetailScaleRow,
+    scaleRowOverride: planDetailScaleRow(
+        detailChrome?.language ?? kDefaultDrawingLanguage),
     unlabelledIds: p.unlabelledIds,
     optionalLabelIds: p.optionalLabelIds,
     keyTableAvoidPx: p.keyTableAvoidPx,
@@ -776,17 +787,22 @@ String planTypicalTag(String s) =>
 /// of the single-floor CL datum (`CL = ... (Lantai 7 FFL +24.00)`): the
 /// level code `n` is each listed floor and every CL is above THAT floor's
 /// own FFL, so no one floor's FFL figure is printed.
-const String kPlanTypicalDetailNote =
-    'TIPIKAL: n = lantai yang tercantum / typical: n = each listed floor; '
-    "CL above each floor's own FFL";
+final String kPlanTypicalDetailNote =
+    planTypicalDetailNote(kDefaultDrawingLanguage);
+
+/// Consultant-draft round G — the typical-detail note in [language].
+String planTypicalDetailNote(DrawingLanguage language) =>
+    DrawingStrings(language).note(DwgText.noteTypical);
 
 /// Fix round 3 (O1) — a typical detail sheet's legend notes: the plan's
 /// notes with the single-floor CL datum note dropped and
 /// [kPlanTypicalDetailNote] added (once). Pure.
-List<String> planTypicalDetailNotes(List<String> notes) => [
+List<String> planTypicalDetailNotes(List<String> notes,
+        {DrawingLanguage language = kDefaultDrawingLanguage}) =>
+    [
       for (final n in notes)
-        if (!n.startsWith('CL = pipe centreline above')) n,
-      kPlanTypicalDetailNote,
+        if (!n.startsWith('CL = ')) n,
+      planTypicalDetailNote(language),
     ];
 
 /// Drawing backlog I-3 (c) — the sheet name of a TYPICAL detail issued once

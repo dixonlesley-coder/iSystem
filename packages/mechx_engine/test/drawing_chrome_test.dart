@@ -422,8 +422,8 @@ void main() {
       // Consultant-draft round A — NTS names the paper too.
       expect(s, contains('(NTS @ A3) Tj'));
       // Legend.
-      expect(s, contains('(LEGEND) Tj'));
-      expect(s, contains('(Cold water) Tj'));
+      expect(s, contains('(LEGENDA / LEGEND) Tj'));
+      expect(s, contains('(Air bersih / Cold water) Tj'));
       expect(s, contains('(Sprinkler) Tj'));
       // No divided bar at an arbitrary auto-fit ratio; the north 'N' stays.
       expect(s, isNot(contains('(SCALE  1 : 100) Tj')));
@@ -503,7 +503,7 @@ void main() {
       expect(s, contains('(P) Tj')); // PROJECT row
       expect(s, contains('(GF) Tj')); // TITLE row (from sheetName)
       expect(s, contains('(2026-06-27) Tj')); // DATE row (from dateString)
-      expect(s, contains('(LEGEND) Tj'));
+      expect(s, contains('(LEGENDA / LEGEND) Tj'));
       expect(s, contains('(N) Tj'));
     });
   });
@@ -533,7 +533,7 @@ void main() {
       // Chrome TEXT content.
       expect(dxf, contains('M-101'));
       expect(dxf, contains('Sheet 2 of 5'));
-      expect(dxf, contains('Cold water'));
+      expect(dxf, contains('Air bersih / Cold water'));
       expect(dxf, contains('SCALE  1 : 100'));
       // Still a valid skeleton.
       expect(dxf.trimRight(), endsWith('EOF'));

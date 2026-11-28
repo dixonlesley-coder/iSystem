@@ -519,7 +519,8 @@ String _sldPageContent({
     cs.writeln('0.20 0.20 0.20 RG 0.8 w');
     cs.writeln('${_n(lx)} ${_n(ly)} ${_n(lw)} ${_n(lh)} re S');
     cs.writeln('BT /F1 9 Tf 0 0 0 rg '
-        '${_n(lx + 6)} ${_n(ly + lh - 12)} Td (${_pdfText('LEGEND')}) Tj ET');
+        '${_n(lx + 6)} ${_n(ly + lh - 12)} Td '
+        '(${_pdfText((chrome?.strings ?? const DrawingStrings()).header(DwgText.legend))}) Tj ET');
     var row = 0;
     // F8 follow-up (2026-11-13) — an entry longer than the box wraps onto
     // the following lines, hanging after its `CODE  -  ` lead (the same
@@ -624,7 +625,10 @@ Uint8List electricalSldToPdf({
   final sheetResolved = sheet ??
       (overview
           ? buildElectricalOverview(
-              project: project!, result: result!, sourceChain: sourceChain)
+              project: project!,
+              result: result!,
+              sourceChain: sourceChain,
+              language: chrome?.language ?? kDefaultDrawingLanguage)
           : buildElectricalSld(project: project!, result: result!));
   return _assemblePdf([
     _sldPageContent(

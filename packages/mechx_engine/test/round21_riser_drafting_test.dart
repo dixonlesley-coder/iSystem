@@ -278,7 +278,7 @@ void main() {
           detailCallouts: true,
           notes: const ['Feed: direct mains', 'Occupancy: office']);
       final boxes = s.prims.whereType<SldRect>().toList();
-      final ket = _labels(s).firstWhere((l) => l.text == 'KETERANGAN');
+      final ket = _labels(s).firstWhere((l) => l.text == 'KETERANGAN / NOTES');
       final notesLeft = ket.x - 6;
       final details = _labels(s).where((l) => l.text.startsWith('DETAIL '));
       expect(details.length, 4);

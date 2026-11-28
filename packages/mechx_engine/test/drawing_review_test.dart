@@ -47,7 +47,7 @@ void main() {
       expect(
           drawingSeriesTitle(DrawingSeries.general,
               sheetName: kFrontMatterDiagramTitles[1]),
-          'DRAWING LIST / DAFTAR GAMBAR');
+          'DAFTAR GAMBAR / DRAWING LIST');
     });
 
     test('a front-matter set stamps each page its own drawing number', () {

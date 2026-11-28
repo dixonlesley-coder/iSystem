@@ -24,10 +24,11 @@ import '../standards/pipe_products.dart' show PipeProduct;
 import '../standards/sni.dart' show PlumbingFixture;
 import '../units.dart' show Length;
 import 'drawing_chrome.dart' show helveticaTextWidth;
+import 'drawing_strings.dart';
 import 'number_format.dart' show kAutoMark, kAutoMarkMeaning;
 import 'plan_symbols.dart'
     show
-        kPipeKeyTableTitle,
+        pipeKeyTableTitle,
         planComponentPrims,
         planFixturePrims,
         planFlexibleJointPrims,
@@ -358,6 +359,7 @@ SldSheet buildMechanicalRiserSld({
   int? columnPart,
   MechRiserPlant plant = MechRiserPlant.auto,
   Set<String> fireBreakTankIds = const {},
+  DrawingLanguage language = kDefaultDrawingLanguage,
 }) {
   // Drawing review S2 — a LONE floor page whose key circles still overprint
   // gets a taller band (1.5x, then 2x): the page is width-bound, so the
@@ -390,6 +392,7 @@ SldSheet buildMechanicalRiserSld({
         pitchScale: p,
         plantRow: plantRow,
         plantSplit: plant == MechRiserPlant.split,
+        language: language,
       );
   final lone = floorRange != null && floorRange.lo == floorRange.hi;
   // Drawing backlog L-2 (2026-11-13) — a SHORT multi-floor page (at most
@@ -810,7 +813,9 @@ SldSheet _buildMechanicalRiserSld({
   double pitchScale = 1.0,
   bool plantRow = false,
   bool plantSplit = false,
+  DrawingLanguage language = kDefaultDrawingLanguage,
 }) {
+  final strings = DrawingStrings(language);
   final prims = <SldPrim>[];
   var lanePitch = kRiserLanePitch * pitchScale;
   // Round 16 — the solve's flow direction drives the FUNCTION suffix.
@@ -876,7 +881,7 @@ SldSheet _buildMechanicalRiserSld({
       minY: 0,
       maxX: _gutterW + _drawW,
       maxY: _topPad + bandH,
-      legend: _fittingLegend(network, focus, const []),
+      legend: _fittingLegend(network, focus, const [], language),
       supplyNote: supplyNote,
     );
   }
@@ -1649,8 +1654,12 @@ SldSheet _buildMechanicalRiserSld({
     // twice, one above the other, with nothing to tell which pipe each
     // continues.
     final lanjutAt = <String, List<double>>{};
+    // Consultant-draft round G — the continuation mark from the ONE drawing
+    // string table (`LANJUT KE <FLOOR>` / `CONTINUED TO <FLOOR>`).
+    String continuedTo(String floor) =>
+        strings.callout(DwgText.continuedTo, {'to': floor});
     void lanjut(double x, double edgeY, bool up, int floor, NetEdge e) {
-      final base = 'LANJUT KE ${floorName(floor)}';
+      final base = continuedTo(floorName(floor));
       // Only marks close enough to pile onto each other (their risers less
       // than a mark's width apart) name their pipe.
       final reach = _labelWidth(base, 8) + 12;
@@ -1723,7 +1732,7 @@ SldSheet _buildMechanicalRiserSld({
             dashed: e.service == ServiceType.vent));
         placer.reserveLine(x, bottomEdgeY, x, topEdgeY);
         for (final f in [upper.floorIndex, lower.floorIndex]) {
-          (lanjutAt['LANJUT KE ${floorName(f)}'] ??= <double>[]).add(x);
+          (lanjutAt[continuedTo(floorName(f))] ??= <double>[]).add(x);
         }
         deferred.add(() {
           lanjut(x, topEdgeY, true, upper.floorIndex, e);
@@ -1749,7 +1758,7 @@ SldSheet _buildMechanicalRiserSld({
             layer: layer,
             dashed: e.service == ServiceType.vent));
         placer.reserveLine(here.dx, here.dy, here.dx, edgeY);
-        (lanjutAt['LANJUT KE ${floorName(farNode.floorIndex)}'] ??= <double>[])
+        (lanjutAt[continuedTo(floorName(farNode.floorIndex))] ??= <double>[])
             .add(here.dx);
         deferred.add(() {
           lanjut(here.dx, edgeY, up, farNode.floorIndex, e);
@@ -1800,8 +1809,9 @@ SldSheet _buildMechanicalRiserSld({
         // same PIPE KEY cell (the table splits a tag at its first ' - ').
         final via = pipe.isEmpty ? '' : ' ($pipe)';
         final text = plantSplit
-            ? 'LANJUTAN DARI $floor$via'
-            : 'LANJUTAN DARI $floor - BAGIAN 1$via';
+            ? '${strings.callout(DwgText.continuedFrom, {'from': floor})}$via'
+            : '${strings.callout(DwgText.continuedFrom, {'from': floor})} - '
+                '${strings.callout(DwgText.part, {'n': '1'})}$via';
         placer.place(p.dx + 4, p.dy - 4, text,
             size: 8,
             bold: true,
@@ -1853,8 +1863,10 @@ SldSheet _buildMechanicalRiserSld({
             ? ''
             : ' (${_pipeTag(sizing[e.id], e, function: riserFunctionFor(network, e, downfeed: downfeed, flowFrom: flowFromByEdge))})';
         final text = plantSplit
-            ? 'LANJUT KE $floor - PLANT$via'
-            : 'LANJUT KE $floor - BAGIAN 2$via';
+            ? '${strings.callout(DwgText.continuedTo, {'to': floor})} - '
+                'PLANT$via'
+            : '${strings.callout(DwgText.continuedTo, {'to': floor})} - '
+                '${strings.callout(DwgText.part, {'n': '2'})}$via';
         placer.place(xEdge - _labelWidth(text, 8), y - 6, text,
             size: 8,
             bold: true,
@@ -2068,7 +2080,8 @@ SldSheet _buildMechanicalRiserSld({
     const left = notesLeft;
     prims.add(SldRect(left, notesTop, _notesW, notesH, weight: SldWeight.thin));
     prims.add(
-        SldLabel(left + 6, notesTop + 12, 'KETERANGAN', size: 7, bold: true));
+        SldLabel(left + 6, notesTop + 12, strings.header(DwgText.notes),
+            size: 7, bold: true));
     var y = notesTop + 24.0;
     for (final line in notes) {
       prims.add(SldLabel(left + 6, y, line, size: 7));
@@ -2092,7 +2105,7 @@ SldSheet _buildMechanicalRiserSld({
       minY: 0,
       maxX: maxX,
       maxY: extrasBottom == extrasTop ? _topPad + 12 : extrasBottom + dy + 12,
-      legend: _fittingLegend(network, focus, moved),
+      legend: _fittingLegend(network, focus, moved, language),
       supplyNote: supplyNote,
     );
   }
@@ -2103,7 +2116,11 @@ SldSheet _buildMechanicalRiserSld({
   if (keyRows.isNotEmpty) {
     final top = extrasBottom == extrasTop ? extrasTop : extrasBottom + 16;
     extrasBottom = emitMechRiserKeyTable(prims,
-        rows: keyRows, left: 8, top: top, maxRight: contentMaxX);
+        rows: keyRows,
+        left: 8,
+        top: top,
+        maxRight: contentMaxX,
+        language: language);
   }
 
   // ── Bounds ──────────────────────────────────────────────────────────────────
@@ -2114,7 +2131,7 @@ SldSheet _buildMechanicalRiserSld({
     minY: 0,
     maxX: maxX,
     maxY: maxY,
-    legend: _fittingLegend(network, focus, prims),
+    legend: _fittingLegend(network, focus, prims, language),
     supplyNote: supplyNote,
     overlapCount: placer.unresolvedCount,
     keyCount: placer.keyOf.length,
@@ -2447,8 +2464,8 @@ const List<(String, String)> _kRiserTagGlossary = [
 /// detail callouts…), then a riser-tag key when riser ids (`CW-R1`) are drawn.
 /// A code the sheet never prints is not keyed, and nothing it prints is left
 /// unexplained.
-List<SldLegendEntry> _fittingLegend(
-    Network network, ServiceType? focus, List<SldPrim> prims) {
+List<SldLegendEntry> _fittingLegend(Network network, ServiceType? focus,
+    List<SldPrim> prims, DrawingLanguage language) {
   final out = <SldLegendEntry>[];
   // Service codes present (the focus, or every service that has an edge).
   final services = <ServiceType>{
@@ -2466,7 +2483,8 @@ List<SldLegendEntry> _fittingLegend(
   // air service with no `SA-R1` riser id earns no key).
   for (final s in ServiceType.values) {
     if (services.contains(s) && tokens.contains(riserServiceCode(s))) {
-      out.add(SldLegendEntry(riserServiceCode(s), _serviceMeaning(s)));
+      out.add(SldLegendEntry(riserServiceCode(s),
+          DrawingStrings(language).serviceName(s)));
     }
   }
   final keyed = {for (final e in out) e.code};
@@ -2492,20 +2510,6 @@ List<SldLegendEntry> _fittingLegend(
   return out;
 }
 
-String _serviceMeaning(ServiceType s) => switch (s) {
-      ServiceType.coldWater => 'Air bersih (cold water)',
-      ServiceType.hotWater => 'Hot water',
-      // B2: the Indonesian sheet-language meanings, matching the air-bersih
-      // entry (Diagram Air Kotor drawing convention).
-      ServiceType.drainage => 'Air kotor & bekas (drainage)',
-      ServiceType.vent => 'Ven (vent)',
-      ServiceType.rainwater => 'Air hujan (rainwater / storm)',
-      ServiceType.duct => 'Supply air',
-      ServiceType.returnAir => 'Return air',
-      ServiceType.exhaust => 'Exhaust air',
-      ServiceType.fireSprinkler => 'Sprinkler',
-      ServiceType.fireHydrant => 'Hydrant',
-    };
 
 /// Re-colour a symbol-library prim list with [role] (the plan-symbol library
 /// emits geometry-only prims; the riser drawing owns the plant/source split).
@@ -3970,10 +3974,11 @@ double emitMechRiserKeyTable(
   required double top,
   required double maxRight,
   double size = 8,
+  DrawingLanguage language = kDefaultDrawingLanguage,
 }) {
   if (rows.isEmpty) return top;
   const pitch = 12.0;
-  const title = kPipeKeyTableTitle;
+  final title = pipeKeyTableTitle(language);
   // ignore: parameter_assignments
 
   (String, String) split(String t) {
@@ -3992,7 +3997,13 @@ double emitMechRiserKeyTable(
         r.levels
       ],
   ];
-  const heads = ['KEY', 'SIZE-SERVICE-MATERIAL / TAG', 'LENGTH', 'LEVEL'];
+  final t = DrawingStrings(language);
+  final heads = [
+    t.header(DwgText.pipeKeyColKey),
+    t.header(DwgText.pipeKeyColTag),
+    t.header(DwgText.pipeKeyColLength),
+    t.header(DwgText.pipeKeyColLevel),
+  ];
   final colW = [
     for (var c = 0; c < 4; c++)
       [heads[c], for (final row in cells) row[c]]

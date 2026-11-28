@@ -64,6 +64,7 @@ import '../standards/puil.dart'
     show BreakerCurve, BreakerClass, BreakerClassCode;
 import '../units.dart' show ApparentPower, Current, Length, Power;
 import 'drawing_chrome.dart' show helveticaTextWidth;
+import 'drawing_strings.dart';
 import 'number_format.dart' show groupThousands, signedElevationText;
 import 'plan_symbols.dart' show planLengthLabel;
 import 'sld_sheet.dart';
@@ -2820,7 +2821,15 @@ SldSheet buildElectricalOverview({
   Set<String>? rootChildIds,
   Map<String, List<String>> typicalGroups = const {},
   int? gridColumns,
+  DrawingLanguage language = kDefaultDrawingLanguage,
 }) {
+  final strings = DrawingStrings(language);
+  // The page match notes (their text extends the page bounds below).
+  final matchNotes = <String>{};
+  String matchNote(String t) {
+    matchNotes.add(t);
+    return t;
+  }
   // children map over the feeder graph; parent + essential via shared helpers.
   final fullParentOf = _parentOf(project, result);
   // Drawing backlog C-3 — a TYPICAL group ([electricalOverviewTypicalGroups])
@@ -3112,7 +3121,7 @@ SldSheet buildElectricalOverview({
         // Drawing backlog C-3 — a typical node's members' feeders print once
         // each, in the table under the tree; its drop names the table.
         final lbl = typicalOnPage.containsKey(child)
-            ? 'FEEDER: LIHAT TABEL / SEE TABLE'
+            ? strings.callout(DwgText.feederSeeTable)
             : _feederConnLabel(feederCircuitOf, feederResultOf, child,
                 parentThreePhase: _parentIsThreePhase(parentOf, result, child));
         if (lbl == null) continue;
@@ -3279,7 +3288,9 @@ SldSheet buildElectricalOverview({
       prims.add(SldLine(x + _ovW / 2, y + _ovH, x + _ovW / 2, y + _ovH + 14,
           weight: SldWeight.medium, role: role));
       prims.add(SldLabel(
-          x + _ovW / 2 + 4, y + _ovH + 12, 'LANJUT KE DIAGRAM ${p.name}',
+          x + _ovW / 2 + 4,
+          y + _ovH + 12,
+          matchNote(strings.callout(DwgText.continuedToDiagram, {'to': p.name})),
           size: _ovFeederLabelSize, role: role));
     } else if (siblingChunk.isNotEmpty) {
       String nm(String k) => typicalGroups.containsKey(k)
@@ -3290,7 +3301,9 @@ SldSheet buildElectricalOverview({
           ? nm(siblingChunk.first)
           : '${nm(siblingChunk.first)} .. ${nm(siblingChunk.last)}';
       prims.add(SldLabel(
-          x + _ovW + 6, y + _ovH / 2 + 3, 'LANJUT: $range (lembar lain)',
+          x + _ovW + 6,
+          y + _ovH / 2 + 3,
+          matchNote(strings.callout(DwgText.continuedOther, {'range': range})),
           size: _ovFeederLabelSize, role: role));
     }
     final par = fullParentOf[id];
@@ -3298,7 +3311,8 @@ SldSheet buildElectricalOverview({
       final parName = result.panels[par]?.name ?? par;
       prims.add(SldLine(x + _ovW / 2, y - 14, x + _ovW / 2, y,
           weight: SldWeight.medium, role: role));
-      prims.add(SldLabel(x + _ovW / 2 + 4, y - 6, 'DARI $parName',
+      prims.add(SldLabel(x + _ovW / 2 + 4, y - 6,
+          matchNote(strings.callout(DwgText.fromBoard, {'from': parName})),
           size: _ovFeederLabelSize, role: role));
     }
   }
@@ -3414,9 +3428,7 @@ SldSheet buildElectricalOverview({
   if (subtreeRootId != null || maxDepth != null || rootChildIds != null) {
     for (final pr in prims) {
       if (pr is SldLabel &&
-          (pr.text.startsWith('LANJUT KE DIAGRAM') ||
-              pr.text.startsWith('LANJUT: ') ||
-              pr.text.startsWith('DARI '))) {
+          matchNotes.contains(pr.text)) {
         minY = math.min(minY, pr.y - pr.size - 8);
         maxY = math.max(maxY, pr.y + 2);
         maxX = math.max(maxX, pr.x + _riserLabelWidth(pr.text, pr.size));
@@ -3974,7 +3986,9 @@ SldSheet buildElectricalRiser({
   Map<int, String> levelNotes = const {},
   Map<String, String> typicalFeederLengths = const {},
   Map<String, String> offPageFeedNotes = const {},
+  DrawingLanguage language = kDefaultDrawingLanguage,
 }) {
+  final strings = DrawingStrings(language);
   final parentOf = _parentOf(project, result);
   final essential = essentialPanelIds(project, result);
   final panelModelById = {for (final p in project.panels) p.id: p};
@@ -4634,7 +4648,9 @@ SldSheet buildElectricalRiser({
     // boards drawn on the other sheets.
     final note = bandNotes[i];
     if (note != null) {
-      prims.add(SldLabel(6, y + 47, 'LANJUT (lembar lain):', size: 7));
+      prims.add(SldLabel(
+          6, y + 47, strings.callout(DwgText.continuedOtherList),
+          size: 7));
       prims.add(SldLabel(6, y + 57, note, size: 7));
     }
     // Round 46 (elec-props-12-riser-same-band-ancestor-chain-illegible) — a
@@ -4666,7 +4682,9 @@ SldSheet buildElectricalRiser({
     }
     if (fedFrom.isNotEmpty) {
       final dy = (note != null ? 24.0 : 0.0) + lnDy;
-      prims.add(SldLabel(6, y + 47 + dy, 'DARI (lembar lain):', size: 7));
+      prims.add(SldLabel(
+          6, y + 47 + dy, strings.callout(DwgText.fromOtherList),
+          size: 7));
       var row = 0;
       for (var k = 0; k < fedFrom.length; k++) {
         prims.add(SldLabel(6, y + 57 + dy + 10.0 * row++, fedFrom[k].text,
@@ -4874,7 +4892,7 @@ SldSheet buildElectricalRiser({
       merged.add(r);
     }
     for (final (x, y, floor, role, dir) in merged) {
-      final text = 'LANJUT KE ${floorName(floor)}';
+      final text = strings.callout(DwgText.continuedTo, {'to': floorName(floor)});
       final w = _riserLabelWidth(text, _fanLabelSize);
       _RiserBox boxAt(double sy) =>
           _RiserBox(x + 3, sy - _fanLabelSize, x + 3 + w, sy);

@@ -24,6 +24,7 @@ import '../standards/custom_fixture.dart';
 import '../standards/sni.dart' show PlumbingFixture;
 import '../units.dart';
 import 'drawing_chrome.dart' show LabelBox, helveticaTextWidth;
+import 'drawing_strings.dart';
 import 'number_format.dart' show signedElevationText;
 import 'sld_sheet.dart';
 
@@ -699,8 +700,10 @@ List<String> planSheetNotes({
   Map<String, EdgeSizing> sizing = const {},
   double? sprinklerKFactor,
   String? sprinklerHazard,
+  DrawingLanguage language = kDefaultDrawingLanguage,
 }) {
   final notes = <String>[];
+  final t = DrawingStrings(language);
   final codes = fixtureTags.values.toSet().toList()
     ..sort((a, b) {
       final ka = kFixturePlanCodeNames.keys.toList();
@@ -709,14 +712,16 @@ List<String> planSheetNotes({
   // A custom-library code is its own name (self-describing): no key entry.
   codes.removeWhere((c) => !kFixturePlanCodeNames.containsKey(c));
   if (codes.isNotEmpty) {
-    notes.add(codes.map((c) => '$c ${kFixturePlanCodeNames[c]}').join(' - '));
+    notes.add(codes
+        .map((c) => '$c ${t.fixtureName(c, kFixturePlanCodeNames[c]!)}')
+        .join(' - '));
   }
   if (hasCentrelineLabels && floorFflM != null && floorFflM.isFinite) {
     final where = [
       if (floorName != null && floorName.isNotEmpty) floorName,
       'FFL ${signedElevationText(floorFflM)}',
     ].join(' ');
-    notes.add("CL = pipe centreline above this floor's FFL ($where)");
+    notes.add(t.note(DwgText.noteCentreline, {'where': where}));
   }
   // Round 34 — a floor with sprinkler heads states the head basis once: the
   // project K-factor (and hazard class) the remote-area check used, flagged
@@ -732,8 +737,8 @@ List<String> planSheetNotes({
     final hazard = (sprinklerHazard == null || sprinklerHazard.isEmpty)
         ? ''
         : ', $sprinklerHazard';
-    notes.add('Sprinkler heads: K ${k.toStringAsFixed(0)} '
-        '(L/min/bar^0.5)$hazard - VERIFY head model');
+    notes.add(t.note(DwgText.noteSprinklerHeads,
+        {'k': k.toStringAsFixed(0), 'hazard': hazard}));
   }
   final slope = gravitySlope;
   if (slope != null && slope > 0 && slope.isFinite) {
@@ -751,8 +756,8 @@ List<String> planSheetNotes({
       }
     }
     if (steeper) {
-      notes.add('Drain fall: <= DN65 at 1:50 min, DN75-150 at 1:100 min, '
-          'else ${gravitySlopeLabel(slope)}');
+      notes.add(t.note(
+          DwgText.noteDrainFall, {'slope': '${gravitySlopeLabel(slope)}'}));
     }
   }
   return notes;
@@ -931,8 +936,10 @@ PlanKeyTable? placePlanKeyTable(
   required double textSize,
   required LabelBox bounds,
   List<LabelBox> avoid = const [],
+  DrawingLanguage language = kDefaultDrawingLanguage,
 }) {
   if (keys.isEmpty) return null;
+  final title = pipeKeyTableTitle(language);
   final ts = textSize;
   double w(String t) => helveticaTextWidth(t, ts);
   (String, String) split(String t) {
@@ -945,7 +952,7 @@ PlanKeyTable? placePlanKeyTable(
 
   final entries = keys.keyOf.entries.toList()
     ..sort((a, b) => a.value.compareTo(b.value));
-  const heads = ['KEY', 'SIZE-SERVICE-MATERIAL / TAG', 'LENGTH / LEVEL'];
+  final heads = pipeKeyPlanHeads(language);
   final rows = [
     for (final e in entries) ['${e.value}', split(e.key).$1, split(e.key).$2],
   ];
@@ -958,7 +965,7 @@ PlanKeyTable? placePlanKeyTable(
   // title (which states the one-key-per-tag rule), so the title never runs
   // past the space the table reserves.
   final tableW = math.max(colW.fold(0.0, (a, b) => a + b),
-      helveticaTextWidth(kPipeKeyTableTitle, ts) + ts);
+      helveticaTextWidth(title, ts) + ts);
   double blockH(int n) => (n + 2) * pitch + 0.5 * ts;
   // Is the box [b] clear of every mark, run and grid line (and of the blocks
   // already chosen)?
@@ -1052,7 +1059,7 @@ PlanKeyTable? placePlanKeyTable(
   final texts = <PlacedLabelLine>[];
   final rules = <LabelSegment>[];
   for (final (x0, yTop, i0, n) in plan) {
-    texts.add((text: kPipeKeyTableTitle, x: x0, y: yTop - ts));
+    texts.add((text: title, x: x0, y: yTop - ts));
     final gridTop = yTop - pitch - 0.3 * ts;
     final gridBot = gridTop - (n + 1) * pitch;
     for (final r in [0, 1, n + 1]) {
@@ -2588,5 +2595,24 @@ Map<String, String> planEdgeElevationLabels(
 /// row per distinct tag, its number printed on every segment that carries
 /// it); the title says so, so a key number seen on two circles reads as the
 /// rule.
-const String kPipeKeyTableTitle =
-    'KETERANGAN PIPA / PIPE KEY (same tag = same key)';
+final String kPipeKeyTableTitle = pipeKeyTableTitle(kDefaultDrawingLanguage);
+
+/// Consultant-draft round G — the pipe-key table title in [language]: the
+/// header (`KETERANGAN PIPA / PIPE KEY`, upper-case) and its one-key-per-tag
+/// rule (a note: Indonesian when bilingual, sentence case).
+String pipeKeyTableTitle(DrawingLanguage language) {
+  final t = DrawingStrings(language);
+  return '${t.header(DwgText.pipeKeyTitle)} '
+      '(${t.note(DwgText.pipeKeyRule)})';
+}
+
+/// Consultant-draft round G — the plan pipe-key column headers in
+/// [language]: KEY | SIZE-SERVICE-MATERIAL / TAG | LENGTH / LEVEL.
+List<String> pipeKeyPlanHeads(DrawingLanguage language) {
+  final t = DrawingStrings(language);
+  return [
+    t.header(DwgText.pipeKeyColKey),
+    t.header(DwgText.pipeKeyColTag),
+    t.header(DwgText.pipeKeyColLengthLevel),
+  ];
+}

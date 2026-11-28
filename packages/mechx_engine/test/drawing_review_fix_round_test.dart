@@ -158,7 +158,7 @@ void main() {
       ]);
       final dxf =
           electricalPlanToDxf(data: d, projectName: 'P', sheetName: 'S');
-      expect(dxf, contains('Beban / titik'));
+      expect(dxf, contains('Titik beban / Load point'));
       expect(dxf.contains('\nKabel\n'), isFalse);
       expect(dxf.contains('\nPanel\n'), isFalse);
     });
@@ -268,7 +268,7 @@ void main() {
           metersPerPixel: mpp,
           details: d,
           chrome: detail));
-      expect(pdf, contains('(Cold water)'));
+      expect(pdf, contains('(Air bersih / Cold water)'));
       expect(pdf, isNot(contains('(Rainwater)')));
       expect(pdf, isNot(contains('Roof drain')));
       final dxf = planDetailSheetToDxf(
@@ -283,7 +283,7 @@ void main() {
           metersPerPixel: mpp,
           details: d,
           chrome: detail);
-      expect(dxf, contains('Cold water'));
+      expect(dxf, contains('Air bersih / Cold water'));
       expect(dxf, isNot(contains('Rainwater')));
     });
   });

@@ -343,7 +343,7 @@ void main() {
       expect(pdf.startsWith('%PDF-1.4'), isTrue);
       // The mechanical diagram title + the KETERANGAN legend ride the export.
       expect(pdf, contains('DIAGRAM SISTEM AIR BERSIH'));
-      expect(pdf, contains('LEGEND'));
+      expect(pdf, contains('LEGENDA / LEGEND'));
       // drafting-8: the legend keys the tag's own codes — the riser prints
       // 50-CW-PPR-GRAVITASI, so its material + function codes are explained.
       expect(pdf, contains('Gravity feed from the roof tank'));
@@ -362,7 +362,7 @@ void main() {
       expect(dxf, contains('SECTION'));
       expect(dxf.trimRight(), endsWith('EOF'));
       expect(dxf, contains('DIAGRAM SISTEM AIR BERSIH'));
-      expect(dxf, contains('LEGEND'));
+      expect(dxf, contains('LEGENDA / LEGEND'));
     });
 
     test('round B2: a thick riser line rides <layer>-MAIN in the DXF', () {
@@ -815,7 +815,7 @@ void main() {
         ],
       );
       final text = _labels(s);
-      expect(text, contains('KETERANGAN'));
+      expect(text, contains('KETERANGAN / NOTES'));
       expect(text, contains('Feed: gravity downfeed (roof tank)'));
       expect(text, contains('Roof tank: 5 m3'));
       // The block border rect (width 240 — the notes block) was emitted and the
@@ -924,8 +924,8 @@ void main() {
         'drainage/vent/rainwater', () {
       final s = buildMechanicalRiserSld(network: _stackNet(), building: _levels);
       final meanings = {for (final e in s.legend) e.code: e.meaning};
-      expect(meanings['D'], 'Air kotor & bekas (drainage)');
-      expect(meanings['V'], 'Ven (vent)');
+      expect(meanings['D'], 'Air kotor & bekas / Drainage');
+      expect(meanings['V'], 'Ven / Vent');
     });
 
     test('focus filter keeps only that service (drainage absent => fewer prims)',

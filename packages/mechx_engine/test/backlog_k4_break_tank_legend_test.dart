@@ -31,7 +31,7 @@ void main() {
       fireBreakTankComponents: split.fireBreakTankComponents,
     ));
     expect(split.fireBreakTankComponents, isEmpty);
-    expect(rows, contains(('RT', 'Roof tank')));
+    expect(rows, contains(('RT', 'Tangki atap / Roof tank')));
     expect(rows.where((r) => r.$1 == 'BT'), isEmpty);
     // Same rows as the pre-K-4 call.
     expect(
@@ -52,8 +52,8 @@ void main() {
       fireBreakTankComponents: split.fireBreakTankComponents,
     );
     final rows = _equipmentRows(sections);
-    final rt = rows.indexOf(('RT', 'Roof tank'));
-    final bt = rows.indexOf(('BT', 'Fire break tank'));
+    final rt = rows.indexOf(('RT', 'Tangki atap / Roof tank'));
+    final bt = rows.indexOf(('BT', 'Tangki antara kebakaran / Fire break tank'));
     expect(rt, greaterThanOrEqualTo(0));
     expect(bt, rt + 1);
     // The row is drawn with the break tank's own (roof-tank) glyph.
@@ -80,9 +80,9 @@ void main() {
       components: split.components,
       fireBreakTankComponents: split.fireBreakTankComponents,
     ));
-    // Before K-4: ('RT', 'Roof tank'). After: ('BT', 'Fire break tank').
-    expect(rows.where((r) => r.$2 == 'Roof tank'), isEmpty);
-    expect(rows, contains(('BT', 'Fire break tank')));
+    // Before K-4: ('RT', 'Tangki atap / Roof tank'). After: ('BT', 'Tangki antara kebakaran / Fire break tank').
+    expect(rows.where((r) => r.$2.endsWith('Roof tank')), isEmpty);
+    expect(rows, contains(('BT', 'Tangki antara kebakaran / Fire break tank')));
     // The G-003 sheet prints the same strings.
     final texts = [
       for (final p in buildGeneralNotesSheet(
@@ -91,7 +91,7 @@ void main() {
       ).prims)
         if (p is SldLabel) p.text,
     ];
-    expect(texts, containsAll(['BT', 'Fire break tank']));
-    expect(texts, isNot(contains('Roof tank')));
+    expect(texts, containsAll(['BT', 'Tangki antara kebakaran / Fire break tank']));
+    expect(texts, isNot(contains('Tangki atap / Roof tank')));
   });
 }

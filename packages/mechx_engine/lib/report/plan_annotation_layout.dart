@@ -27,6 +27,8 @@ import '../sizing/network_sizing.dart' show EdgeSizing;
 import '../units.dart' show Length;
 import 'drawing_chrome.dart'
     show LabelBox, PlanKnockout, helveticaTextWidth, kMinPlotTextMm;
+import 'drawing_strings.dart';
+import 'lettering.dart';
 import 'plan_detail.dart';
 import 'plan_symbols.dart';
 import 'riser_tags.dart' show riserServiceCode;
@@ -36,7 +38,7 @@ const double kPlanPaperMmPerPt = 25.4 / 72;
 
 /// Plotted height of a plan run / riser / equipment tag and of the UP/DN
 /// marks: 9 pt (3.175 mm) — above the ISO 3098 2.5 mm minimum.
-const double kPlanLabelTextMm = 9 * kPlanPaperMmPerPt;
+const double kPlanLabelTextMm = kLetterPlanTagPt * kPlanPaperMmPerPt;
 
 /// Drawing review R1 — the radius of a detail bubble (5 mm) and the height
 /// of its letter (4 mm).
@@ -674,6 +676,7 @@ PlanAnnotations layoutPlanAnnotations({
   Map<String, String> flowFromIds = const {},
   bool inlineServiceCodes = false,
   bool inlineCodesOnePerChain = false,
+  DrawingLanguage language = kDefaultDrawingLanguage,
 }) {
   // Drawing review R1 — an element anchored inside a detail boundary is
   // labelled on the detail sheet only (its symbol and pipes stay here).
@@ -820,7 +823,7 @@ PlanAnnotations layoutPlanAnnotations({
     // The bubble (letter) + caption at the first clear corner.
     final rb = kPlanDetailBubbleMm * u;
     final lts = kPlanDetailLetterMm * u;
-    final capW = helveticaTextWidth(d.caption, ts);
+    final capW = helveticaTextWidth(d.captionIn(language), ts);
     LabelBox? bubbleBox, capBox;
     double bx = 0, by = 0, capX = 0;
     var placed = false;
@@ -935,7 +938,7 @@ PlanAnnotations layoutPlanAnnotations({
     mCircles.add(PlanMarkCircle(bx, by, rb));
     mTexts.add(PlanMarkText(bx - helveticaTextWidth(d.letter, lts) / 2,
         by - 0.36 * lts, lts, d.letter));
-    mTexts.add(PlanMarkText(capX, by - 0.36 * ts, ts, d.caption));
+    mTexts.add(PlanMarkText(capX, by - 0.36 * ts, ts, d.captionIn(language)));
   }
   for (final l in extraMarks.lines) {
     final a = map(l.x1, l.y1), b = map(l.x2, l.y2);
@@ -1379,6 +1382,7 @@ PlanAnnotations layoutPlanAnnotations({
     }
     final pad = 80 * ts;
     keyTable = placePlanKeyTable(layout, keys,
+        language: language,
         textSize: ts,
         // Fix round 6 part 3 (Obs 11) — no block inside a detail window.
         avoid: [

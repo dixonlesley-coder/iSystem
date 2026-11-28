@@ -676,12 +676,20 @@ ElectricalPlanAnnotations layoutElectricalPlanAnnotations(
 
 /// Fix round F5 (2026-11-13) — the electrical layout legend's rows.
 enum ElectricalPlanLegendRow {
-  panel('Panel'),
-  load('Beban / titik'),
-  cable('Kabel');
+  panel('Panel', 'Panel'),
+  load('Titik beban', 'Load point'),
+  cable('Kabel', 'Cable');
 
-  final String text;
-  const ElectricalPlanLegendRow(this.text);
+  /// Consultant-draft round G — the (Indonesian, English) row name.
+  final String id, en;
+  const ElectricalPlanLegendRow(this.id, this.en);
+
+  /// The row name in the default drawing language.
+  String get text => textIn(kDefaultDrawingLanguage);
+
+  /// The row name in [language] ([DrawingStrings.nameOf]).
+  String textIn(DrawingLanguage language) =>
+      DrawingStrings(language).nameOf(id, en);
 }
 
 /// The legend rows of one electrical layout sheet: exactly the device kinds
@@ -887,6 +895,7 @@ Uint8List electricalPlanToPdf({
   PlanUnderlay? underlay,
   PaperSize paper = PaperSize.a3Landscape,
 }) {
+  final lang = chrome?.language ?? kDefaultDrawingLanguage;
   final pageW = paper.widthPt;
   final pageH = paper.heightPt;
   const margin = _kElecPlanMargin;
@@ -1103,7 +1112,8 @@ Uint8List electricalPlanToPdf({
     const lx = margin + 6;
     var ly = margin + 44;
     cs.writeln('BT /F1 9 Tf 0 0 0 rg '
-        '${_n(lx)} ${_n(ly + 14)} Td (${_pdfText('LEGENDA')}) Tj ET');
+        '${_n(lx)} ${_n(ly + 14)} Td '
+        '(${_pdfText(DrawingStrings(lang).header(DwgText.legend))}) Tj ET');
     setInk(_kNormalInk);
     cs.writeln(pdfLineWidthOp(kLwBranchMm)); // round B: legend swatches
     for (final row in legendRows) {
@@ -1116,7 +1126,7 @@ Uint8List electricalPlanToPdf({
           cs.writeln(
               '${_n(lx)} ${_n(ly + 6)} m ${_n(lx + 12)} ${_n(ly + 6)} l S');
       }
-      label(lx + 18, ly + 2, row.text, size: 8);
+      label(lx + 18, ly + 2, row.textIn(lang), size: 8);
       ly -= 13;
     }
   }
@@ -1190,6 +1200,7 @@ String electricalPlanToDxf({
   int? plottedScaleDenominator,
   VectorPlanUnderlay? underlay,
 }) {
+  final lang = chrome?.language ?? kDefaultDrawingLanguage;
   final world =
       metersPerPixel != null && metersPerPixel.isFinite && metersPerPixel > 0;
   final drawUnderlay = world && underlay != null;
@@ -1396,11 +1407,21 @@ String electricalPlanToDxf({
   final pname = projectName.isNotEmpty ? projectName : 'Untitled project';
   box(layers.frame, 0, frameTop, a(360), frameH);
   // Drawing-review D6 — the PDF title block's PROJECT / TITLE cell labels.
-  text(layers.frame, a(8), frameTop + a(10), 'PROJECT', size: a(5));
-  text(layers.frame, a(8), frameTop + a(32), 'TITLE', size: a(5));
+  text(layers.frame, a(8), frameTop + a(10),
+      titleBlockLabelText('PROJECT', lang),
+      size: a(5));
+  text(layers.frame, a(8), frameTop + a(32), titleBlockLabelText('TITLE', lang),
+      size: a(5));
   text(layers.frame, a(8), frameTop + a(22), pname, size: a(16));
-  text(layers.frame, a(8), frameTop + a(44),
-      'DENAH INSTALASI LISTRIK - $sheetName',
+  // Consultant-draft round G — the PDF title block's own TITLE (the chrome's
+  // register title), else the series title in the drawing language.
+  text(
+      layers.frame,
+      a(8),
+      frameTop + a(44),
+      chrome?.drawingTitle ??
+          drawingSeriesTitle(DrawingSeries.electricalLayout,
+              sheetName: sheetName, language: lang),
       size: a(10));
   if (rows.isNotEmpty) {
     final rowH = a(18.0);
@@ -1453,7 +1474,8 @@ String electricalPlanToDxf({
   if (legendRows.isNotEmpty) {
     final lx = a(380.0);
     var ly = frameTop + a(14);
-    text(layers.frame, lx, ly, 'LEGENDA', size: a(9));
+    text(layers.frame, lx, ly, DrawingStrings(lang).header(DwgText.legend),
+        size: a(9));
     ly += a(3);
     for (final row in legendRows) {
       ly += a(13);
@@ -1465,7 +1487,7 @@ String electricalPlanToDxf({
         case ElectricalPlanLegendRow.cable:
           line(layers.feeder, lx, ly - a(4), lx + a(12), ly - a(4));
       }
-      text(layers.frame, lx + a(18), ly, row.text, size: a(8));
+      text(layers.frame, lx + a(18), ly, row.textIn(lang), size: a(8));
     }
   }
   // … and the SAME honest scale bar (a real-metre rung at the plotted 1 : N,

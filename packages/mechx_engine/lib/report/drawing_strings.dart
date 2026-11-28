@@ -1,0 +1,473 @@
+/// Consultant-draft round G (2026-11-28) — the ONE string table of the
+/// issued drawings, keyed by the project's drawing language.
+///
+/// Every language-bearing string an issued sheet prints (sheet titles, legend
+/// headings and names, note lines, table headers, continuation marks, detail
+/// captions, the title-block labels, the front-matter labels) comes from
+/// [DrawingStrings], so the PDF and the DXF of a sheet — which both print
+/// from one layout result — read the same text, and a set never mixes
+/// languages:
+///
+///  * [DrawingLanguage.indonesian] prints the Indonesian side only;
+///  * [DrawingLanguage.english] prints the English side only;
+///  * [DrawingLanguage.bilingual] (the default) prints `INDONESIAN / ENGLISH`
+///    for titles, headers and legend names, and Indonesian for notes and
+///    callouts (a note is a sentence, not a label to match against a
+///    register; printing it twice would double every legend).
+///
+/// Titles, table headers, legend headings, detail captions, callouts and note
+/// headings print upper-case through [drawingUpper], which keeps unit tokens
+/// (`DN50`, `mm`, `m`, `L/s`, `kPa`, `kW`, `Ø`) exactly as written.
+///
+/// Engineering tags (`CW-L1 · DN50`), sizes and numbers are never keyed here.
+/// Pure Dart, no Flutter.
+library;
+
+import '../network/network.dart'
+    show NodeComponent, NodeComponentInfo, ServiceType;
+
+/// The language an issued drawing set prints in.
+enum DrawingLanguage {
+  indonesian('id'),
+  english('en'),
+  bilingual('bilingual');
+
+  const DrawingLanguage(this.storageName);
+
+  /// The `.mechx` / autosave token.
+  final String storageName;
+
+  /// Tolerant parse of a stored token: unknown / missing ⇒ the default.
+  static DrawingLanguage parse(Object? raw) {
+    for (final l in DrawingLanguage.values) {
+      if (l.storageName == raw) return l;
+    }
+    return kDefaultDrawingLanguage;
+  }
+}
+
+/// The default drawing language (today's ID / EN sheets).
+const DrawingLanguage kDefaultDrawingLanguage = DrawingLanguage.bilingual;
+
+/// Stable keys of the drawing string table.
+enum DwgText {
+  // ── Headings / table headers ──────────────────────────────────────────────
+  legend,
+  notes,
+  pipeKeyTitle,
+  pipeKeyRule,
+  pipeKeyColKey,
+  pipeKeyColTag,
+  pipeKeyColLengthLevel,
+  pipeKeyColLength,
+  pipeKeyColLevel,
+  scale,
+  detailScale, // {n}
+  asShown,
+  // ── Callouts (`{x}` placeholders) ─────────────────────────────────────────
+  continuedTo, // {to}
+  continuedFrom, // {from}
+  continuedToDiagram, // {to}
+  part, // {n}
+  detailSee, // {letter} {sheet}
+  matchLineSee, // {letter} {sheet}
+  feederSeeTable,
+  continuedOther, // {range}
+  fromBoard, // {from}
+  continuedOtherList,
+  fromOtherList,
+  // ── Sheet titles ──────────────────────────────────────────────────────────
+  titlePlan,
+  titleDetail,
+  titleDetailTypical,
+  titleElectricalLayout,
+  titleMechanicalRiser,
+  titleElectricalSld,
+  titleBuildingSingleLine,
+  titleElectricalRiser,
+  titlePowerOneLine,
+  titleEquipmentSchedule,
+  titlePanelSchedules,
+  titleCoverSheet,
+  titleDrawingList,
+  titleGeneralNotes,
+  titleGeneral,
+  // ── Plan legend notes ─────────────────────────────────────────────────────
+  noteCentreline, // {where}
+  noteSprinklerHeads, // {k} {hazard}
+  noteDrainFall, // {slope}
+  noteBreakMark,
+  noteTypical,
+  // ── Riser feed notes ──────────────────────────────────────────────────────
+  feedUpfeed,
+  feedUpfeedDetailed,
+  feedDownfeed,
+  feedDownfeedDetailed,
+  feedBooster,
+  feedBoosterDetailed,
+  feedMains,
+  feedMainsDetailed,
+  // ── Title-block row labels + revision table header ────────────────────────
+  tbProject,
+  tbAddress,
+  tbOwner,
+  tbClient,
+  tbConsultant,
+  tbTitle,
+  tbDwgNo,
+  tbRev,
+  tbStatus,
+  tbScale,
+  tbDate,
+  tbDrawn,
+  tbChecked,
+  tbApproved,
+  tbSheet,
+  tbRevDate,
+  tbRevDescription,
+  // ── Front matter ──────────────────────────────────────────────────────────
+  coverProject,
+  coverDocumentTitle,
+  coverGeneratedBy,
+  listNumber,
+  listTitle,
+  listDate,
+  listContinued,
+  generalNotesHeading,
+  legendHeading,
+  legendServices,
+  legendEquipment,
+  legendMarkers,
+  legendCables,
+  markerRiserUp,
+  markerRiserDown,
+  markerFlow,
+  markerFixture,
+}
+
+/// The (Indonesian, English) pair of every [DwgText]. Placeholders `{name}`
+/// are the same on both sides.
+const Map<DwgText, (String, String)> kDrawingText = {
+  DwgText.legend: ('LEGENDA', 'LEGEND'),
+  DwgText.notes: ('KETERANGAN', 'NOTES'),
+  DwgText.pipeKeyTitle: ('KETERANGAN PIPA', 'PIPE KEY'),
+  DwgText.pipeKeyRule: ('tag sama = kunci sama', 'same tag = same key'),
+  DwgText.pipeKeyColKey: ('NO', 'KEY'),
+  DwgText.pipeKeyColTag: ('TAG', 'TAG'),
+  DwgText.pipeKeyColLengthLevel: ('PANJANG-ELEVASI', 'LENGTH-LEVEL'),
+  DwgText.pipeKeyColLength: ('PANJANG', 'LENGTH'),
+  DwgText.pipeKeyColLevel: ('ELEVASI', 'LEVEL'),
+  DwgText.scale: ('SKALA', 'SCALE'),
+  DwgText.detailScale: ('SKALA 1 : {n}', 'SCALE 1 : {n}'),
+  DwgText.asShown: ('SESUAI GAMBAR', 'AS SHOWN'),
+  DwgText.continuedTo: ('LANJUT KE {to}', 'CONTINUED TO {to}'),
+  DwgText.continuedFrom: ('LANJUTAN DARI {from}', 'CONTINUED FROM {from}'),
+  DwgText.continuedToDiagram: ('LANJUT KE DIAGRAM {to}',
+      'CONTINUED ON DIAGRAM {to}'),
+  DwgText.part: ('BAGIAN {n}', 'PART {n}'),
+  DwgText.detailSee: ('DETAIL {letter} - LIHAT {sheet}',
+      'DETAIL {letter} - SEE {sheet}'),
+  DwgText.matchLineSee: ('GARIS SAMBUNG - LIHAT DETAIL {letter} ({sheet})',
+      'MATCH LINE - SEE DETAIL {letter} ({sheet})'),
+  DwgText.feederSeeTable: ('FEEDER: LIHAT TABEL', 'FEEDER: SEE TABLE'),
+  DwgText.continuedOther: ('LANJUT: {range} (lembar lain)',
+      'CONTINUED: {range} (other sheet)'),
+  DwgText.fromBoard: ('DARI {from}', 'FROM {from}'),
+  DwgText.continuedOtherList: ('LANJUT (lembar lain):',
+      'CONTINUED (other sheet):'),
+  DwgText.fromOtherList: ('DARI (lembar lain):', 'FROM (other sheet):'),
+  DwgText.titlePlan: ('DENAH', 'PLAN'),
+  DwgText.titleDetail: ('DETAIL', 'DETAIL'),
+  DwgText.titleDetailTypical: ('DETAIL - TIPIKAL', 'DETAIL - TYPICAL'),
+  DwgText.titleElectricalLayout: ('DENAH INSTALASI LISTRIK',
+      'ELECTRICAL LAYOUT'),
+  DwgText.titleMechanicalRiser: ('DIAGRAM RISER MEKANIKAL',
+      'MECHANICAL RISER SLD'),
+  DwgText.titleElectricalSld: ('DIAGRAM PANEL', 'ELECTRICAL SLD'),
+  DwgText.titleBuildingSingleLine: ('DIAGRAM SATU GARIS GEDUNG',
+      'BUILDING SINGLE-LINE'),
+  DwgText.titleElectricalRiser: ('DIAGRAM RISER LISTRIK', 'ELECTRICAL RISER'),
+  DwgText.titlePowerOneLine: ('DIAGRAM DAYA', 'POWER ONE-LINE'),
+  DwgText.titleEquipmentSchedule: ('JADWAL PERALATAN', 'EQUIPMENT SCHEDULE'),
+  DwgText.titlePanelSchedules: ('JADWAL PANEL', 'PANEL SCHEDULES'),
+  DwgText.titleCoverSheet: ('SAMPUL', 'COVER SHEET'),
+  DwgText.titleDrawingList: ('DAFTAR GAMBAR', 'DRAWING LIST'),
+  DwgText.titleGeneralNotes: ('CATATAN UMUM & LEGENDA',
+      'GENERAL NOTES & LEGEND'),
+  DwgText.titleGeneral: ('UMUM', 'GENERAL'),
+  DwgText.noteCentreline: (
+    'CL = sumbu pipa di atas FFL lantai ini ({where})',
+    "CL = pipe centreline above this floor's FFL ({where})"
+  ),
+  DwgText.noteSprinklerHeads: (
+    'Kepala sprinkler: K {k} (L/min/bar^0.5){hazard} - VERIFIKASI model kepala',
+    'Sprinkler heads: K {k} (L/min/bar^0.5){hazard} - VERIFY head model'
+  ),
+  DwgText.noteDrainFall: (
+    'Kemiringan pipa buangan: <= DN65 min 1:50, DN75-150 min 1:100, '
+        'selainnya {slope}',
+    'Drain fall: <= DN65 at 1:50 min, DN75-150 at 1:100 min, else {slope}'
+  ),
+  DwgText.noteBreakMark: (
+    '// = pipa berlanjut di luar detail (putus)',
+    '// = pipe continues beyond the detail (break)'
+  ),
+  DwgText.noteTypical: (
+    'TIPIKAL: n = lantai yang tercantum; CL di atas FFL masing-masing lantai',
+    "TYPICAL: n = each listed floor; CL above each floor's own FFL"
+  ),
+  DwgText.feedUpfeed: ('Suplai: upfeed / booster', 'Feed: upfeed / booster'),
+  DwgText.feedUpfeedDetailed: (
+    'Suplai: upfeed / pompa booster',
+    'Feed: upfeed / booster pump'
+  ),
+  DwgText.feedDownfeed: (
+    'Suplai: downfeed gravitasi',
+    'Feed: gravity downfeed'
+  ),
+  DwgText.feedDownfeedDetailed: (
+    'Suplai: downfeed gravitasi (tangki atap)',
+    'Feed: gravity downfeed (roof tank)'
+  ),
+  DwgText.feedBooster: ('Suplai: pompa booster', 'Feed: booster pump'),
+  DwgText.feedBoosterDetailed: (
+    'Suplai: pompa booster (tanpa tangki atap)',
+    'Feed: booster pump (no roof tank)'
+  ),
+  DwgText.feedMains: ('Suplai: langsung dari PDAM', 'Feed: direct mains'),
+  DwgText.feedMainsDetailed: (
+    'Suplai: langsung dari PDAM (meter air)',
+    'Feed: direct mains (water meter)'
+  ),
+  DwgText.tbProject: ('PROYEK', 'PROJECT'),
+  DwgText.tbAddress: ('ALAMAT', 'ADDRESS'),
+  DwgText.tbOwner: ('PEMILIK', 'OWNER'),
+  DwgText.tbClient: ('KLIEN', 'CLIENT'),
+  DwgText.tbConsultant: ('KONSULTAN', 'CONSULTANT'),
+  DwgText.tbTitle: ('JUDUL', 'TITLE'),
+  DwgText.tbDwgNo: ('NO. GAMBAR', 'DWG NO'),
+  DwgText.tbRev: ('REV', 'REV'),
+  DwgText.tbStatus: ('STATUS', 'STATUS'),
+  DwgText.tbScale: ('SKALA', 'SCALE'),
+  DwgText.tbDate: ('TANGGAL', 'DATE'),
+  DwgText.tbDrawn: ('DIGAMBAR', 'DRAWN'),
+  DwgText.tbChecked: ('DIPERIKSA', 'CHECKED'),
+  DwgText.tbApproved: ('DISETUJUI', 'APPROVED'),
+  DwgText.tbSheet: ('LEMBAR', 'SHEET'),
+  DwgText.tbRevDate: ('TANGGAL', 'DATE'),
+  DwgText.tbRevDescription: ('URAIAN', 'DESCRIPTION'),
+  DwgText.coverProject: ('PROYEK', 'PROJECT'),
+  DwgText.coverDocumentTitle: ('DOKUMEN PERENCANAAN', 'DESIGN SUBMITTAL'),
+  DwgText.coverGeneratedBy: ('Digenerasi oleh iSystem', 'Generated by iSystem'),
+  DwgText.listNumber: ('NO. GBR', 'DWG NO.'),
+  DwgText.listTitle: ('JUDUL', 'TITLE'),
+  DwgText.listDate: ('TANGGAL', 'DATE'),
+  DwgText.listContinued: ('LANJUTAN', 'CONT.'),
+  DwgText.generalNotesHeading: ('CATATAN UMUM', 'GENERAL NOTES'),
+  DwgText.legendHeading: ('LEGENDA', 'LEGEND'),
+  DwgText.legendServices: ('SISTEM', 'SERVICES'),
+  DwgText.legendEquipment: ('PERALATAN & FITTING', 'EQUIPMENT'),
+  DwgText.legendMarkers: ('PENANDA', 'MARKERS'),
+  DwgText.legendCables: ('KABEL', 'CABLES'),
+  DwgText.markerRiserUp: ('Riser naik', 'Riser up'),
+  DwgText.markerRiserDown: ('Riser turun', 'Riser down'),
+  DwgText.markerFlow: ('Arah aliran', 'Flow direction'),
+  DwgText.markerFixture: ('Titik alat', 'Fixture terminal'),
+};
+
+/// The (Indonesian, English) name of each service on a legend.
+const Map<ServiceType, (String, String)> kDrawingServiceNames = {
+  ServiceType.coldWater: ('Air bersih', 'Cold water'),
+  ServiceType.hotWater: ('Air panas', 'Hot water'),
+  ServiceType.drainage: ('Air kotor & bekas', 'Drainage'),
+  ServiceType.vent: ('Ven', 'Vent'),
+  ServiceType.rainwater: ('Air hujan', 'Rainwater'),
+  ServiceType.duct: ('Udara pasok', 'Supply air'),
+  ServiceType.returnAir: ('Udara balik', 'Return air'),
+  ServiceType.exhaust: ('Udara buang', 'Exhaust air'),
+  ServiceType.fireSprinkler: ('Sprinkler', 'Sprinkler'),
+  ServiceType.fireHydrant: ('Hidran', 'Hydrant'),
+};
+
+/// The (Indonesian, English) name of each plan symbol on a legend (the
+/// English side is [NodeComponent.label], unchanged).
+const Map<NodeComponent, String> kDrawingComponentNamesId = {
+  NodeComponent.pump: 'Pompa',
+  NodeComponent.roofTank: 'Tangki atap',
+  NodeComponent.groundTank: 'Tangki bawah',
+  NodeComponent.boosterSet: 'Pompa booster',
+  NodeComponent.gateValve: 'Katup gerbang',
+  NodeComponent.checkValve: 'Katup searah',
+  NodeComponent.prv: 'Katup PRV',
+  NodeComponent.balancingValve: 'Katup penyeimbang',
+  NodeComponent.roofDrain: 'Drain atap',
+  NodeComponent.floorDrain: 'Floor drain',
+  NodeComponent.cleanout: 'Cleanout',
+  NodeComponent.riser: 'Riser',
+  NodeComponent.waterMeter: 'Meter air',
+  NodeComponent.strainer: 'Saringan',
+  NodeComponent.expansionTank: 'Tangki ekspansi',
+  NodeComponent.airVent: 'Pelepas udara',
+  NodeComponent.waterOutlet: 'Keran air',
+  NodeComponent.sprinklerHead: 'Kepala sprinkler',
+  NodeComponent.fireExtinguisher: 'APAR',
+  NodeComponent.hydrantBox: 'Kotak hidran',
+  NodeComponent.hoseReel: 'Hose reel',
+  NodeComponent.fireDeptConnection: 'Siamese (sambungan Damkar)',
+  NodeComponent.pillarHydrant: 'Hidran pilar',
+  NodeComponent.supplyDiffuser: 'Difuser pasok',
+  NodeComponent.returnGrille: 'Grille balik',
+  NodeComponent.exhaustGrille: 'Grille buang',
+  NodeComponent.linearDiffuser: 'Difuser linear',
+  NodeComponent.volumeDamper: 'Damper volume',
+  NodeComponent.fireDamper: 'Damper api',
+  NodeComponent.motorizedDamper: 'Damper motor',
+  NodeComponent.vavBox: 'Kotak VAV',
+  NodeComponent.ahu: 'AHU',
+  NodeComponent.fcu: 'FCU',
+  NodeComponent.supplyFan: 'Kipas pasok',
+  NodeComponent.exhaustFan: 'Kipas buang',
+  NodeComponent.acCassette: 'AC kaset',
+  NodeComponent.acSplitWall: 'AC split dinding',
+  NodeComponent.acDucted: 'AC ducted',
+  NodeComponent.waterHeater: 'Pemanas air',
+};
+
+/// Indonesian legend names of the derived symbol names a plan keys (the
+/// English side is the name itself).
+const Map<String, String> kDrawingDerivedNamesId = {
+  'Fire break tank': 'Tangki antara kebakaran',
+};
+
+/// Indonesian names of the fixture plan codes (`WC water closet`); the
+/// English side is the engine's `kFixturePlanCodeNames` value.
+const Map<String, String> kDrawingFixtureNamesId = {
+  'WC': 'kloset',
+  'UR': 'urinal',
+  'LAV': 'wastafel',
+  'SH': 'pancuran',
+  'BT': 'bak mandi',
+  'KS': 'bak cuci dapur',
+  'HB': 'kran taman',
+  'FD': 'floor drain',
+  'HYD': 'kotak hidran',
+  'HR': 'hose reel',
+};
+
+/// The unit / tag tokens [drawingUpper] never upper-cases (compared after the
+/// token's surrounding punctuation is stripped).
+const Set<String> kDrawingUnitTokens = {
+  'mm', 'm', 'cm', 'km', 'mm2', 'm2', 'm3', 'L', 'l', 'L/s', 'l/s', 'L/min',
+  'm/s', 'm3/h', 'm3/s', 'kPa', 'Pa', 'MPa', 'bar', 'kW', 'W', 'kVA', 'VA',
+  'kVAr', 'kV', 'V', 'A', 'kA', 'Hz', 'h', 's', 'min', 'kg', 'psi', 'CMH',
+  'CFM', 'BTU/h', 'PK', 'pt', '%',
+};
+
+/// Upper-case [text] for a drawing title / header / caption, keeping every
+/// unit token ([kDrawingUnitTokens]: `m` never becomes `M`), every token
+/// carrying a digit (`DN50`, `600x600`, `Ø200`, `1:50`, `L/min/bar^0.5`) and
+/// the diameter sign as written. Pure; idempotent.
+String drawingUpper(String text) {
+  final out = StringBuffer();
+  final re = RegExp(r'\S+|\s+');
+  for (final m in re.allMatches(text)) {
+    final tok = m.group(0)!;
+    if (tok.trim().isEmpty) {
+      out.write(tok);
+      continue;
+    }
+    final core = tok.replaceAll(RegExp(r'^[(\[,;:]+|[)\],;:.]+$'), '');
+    final keep = kDrawingUnitTokens.contains(core) ||
+        RegExp(r'\d').hasMatch(core) ||
+        core.contains('Ø') ||
+        core.contains('/bar');
+    out.write(keep ? tok : tok.toUpperCase());
+  }
+  return out.toString();
+}
+
+String _fill(String t, Map<String, String> args) {
+  var s = t;
+  args.forEach((k, v) => s = s.replaceAll('{$k}', v));
+  return s;
+}
+
+/// The drawing string table for one [language].
+class DrawingStrings {
+  final DrawingLanguage language;
+  const DrawingStrings([this.language = kDefaultDrawingLanguage]);
+
+  /// The table's (ID, EN) pair for [k], placeholders filled.
+  (String, String) pair(DwgText k, [Map<String, String> args = const {}]) {
+    final (id, en) = kDrawingText[k]!;
+    return (_fill(id, args), _fill(en, args));
+  }
+
+  /// Compose a pair for a TITLE / HEADER: bilingual `ID / EN` (one side when
+  /// both read the same), upper-case through [drawingUpper].
+  String headerOf(String id, String en) => drawingUpper(switch (language) {
+        DrawingLanguage.indonesian => id,
+        DrawingLanguage.english => en,
+        DrawingLanguage.bilingual =>
+          id.toUpperCase() == en.toUpperCase() ? id : '$id / $en',
+      });
+
+  /// A title / table header / legend heading / caption.
+  String header(DwgText k, [Map<String, String> args = const {}]) {
+    final (id, en) = pair(k, args);
+    return headerOf(id, en);
+  }
+
+  /// Compose a pair for a NAME (a legend row): sentence case kept,
+  /// bilingual `Id / En`.
+  String nameOf(String id, String en) => switch (language) {
+        DrawingLanguage.indonesian => id,
+        DrawingLanguage.english => en,
+        DrawingLanguage.bilingual =>
+          id.toLowerCase() == en.toLowerCase() ? en : '$id / $en',
+      };
+
+  /// A NOTE line or callout (sentence case): bilingual prints Indonesian.
+  String note(DwgText k, [Map<String, String> args = const {}]) {
+    final (id, en) = pair(k, args);
+    return language == DrawingLanguage.english ? en : id;
+  }
+
+  /// A CALLOUT (continuation mark, detail caption): the note rule, upper-case.
+  String callout(DwgText k, [Map<String, String> args = const {}]) =>
+      drawingUpper(note(k, args));
+
+  /// A title-block row LABEL. Bilingual prints the English label (the 56 pt
+  /// label cell holds one 7 pt word, not `PROYEK / PROJECT`; doubling the row
+  /// pitch would re-flow every sheet), so a bilingual block reads as today.
+  String titleBlockLabel(DwgText k) {
+    final (id, en) = pair(k);
+    return language == DrawingLanguage.indonesian ? id : en;
+  }
+
+  /// The legend name of [s].
+  String serviceName(ServiceType s) {
+    final (id, en) = kDrawingServiceNames[s]!;
+    return nameOf(id, en);
+  }
+
+  /// The legend name of a plan symbol whose English name is [en] (a
+  /// component's label or a derived name) for component [c].
+  String componentName(NodeComponent c, {String? en}) {
+    final english = en ?? c.label;
+    final id = kDrawingDerivedNamesId[english] ??
+        (en != null && en != c.label ? english : kDrawingComponentNamesId[c]!);
+    return nameOf(id, english);
+  }
+
+  /// A fixture code's name in the legend's code NOTE (`WC kloset`): the
+  /// note rule, Indonesian when bilingual.
+  String fixtureName(String code, String en) =>
+      language == DrawingLanguage.english
+          ? en
+          : (kDrawingFixtureNamesId[code] ?? en);
+
+  /// Is [name] the code note's name of fixture [code] in ANY language?
+  static bool isFixtureName(String code, String name, String en) =>
+      name == en || name == kDrawingFixtureNamesId[code];
+}

@@ -380,6 +380,7 @@ Future<void> exportElectricalPlanPdf(WidgetRef ref) => runExportGuarded(
           dateString: DateTime.now().toIso8601String().split('T').first,
           chrome: electricalLayoutChrome(ref, sheet.id).withTitle(
               drawingSeriesTitle(DrawingSeries.electricalLayout,
+            language: ref.read(documentControlProvider).drawingLanguage,
                   sheetName: sheet.name)),
           metersPerPixel: mech.calibrationFor(sheet.id)?.metersPerPixel,
           underlay: await buildPlanUnderlay(sheet),
@@ -427,6 +428,7 @@ Future<void> exportElectricalPlanDxf(WidgetRef ref) => runExportGuarded(
         final projectName = electricalSheetProjectName(ref) ?? 'electrical';
         final chrome = electricalLayoutChrome(ref, sheet.id).withTitle(
             drawingSeriesTitle(DrawingSeries.electricalLayout,
+            language: ref.read(documentControlProvider).drawingLanguage,
                 sheetName: sheet.name));
         final metersPerPixel = mech.calibrationFor(sheet.id)?.metersPerPixel;
         final underlay = await buildPlanUnderlay(sheet);

@@ -19,6 +19,7 @@ import 'dart:math' as math;
 
 import 'drawing_chrome.dart'
     show LabelBox, helveticaTextWidth, kPlanScaleLadder;
+import 'drawing_strings.dart';
 
 /// The enlarged standard scales a detail may plot at, LARGEST drawing first
 /// (the pick takes the first that fits).
@@ -85,8 +86,14 @@ class PlanDetailCallout {
       y >= rectPx.minY &&
       y <= rectPx.maxY;
 
-  /// The bubble caption printed beside the boundary (ASCII; PDF == DXF).
-  String get caption => 'DETAIL $letter - LIHAT $sheetRef';
+  /// The bubble caption printed beside the boundary (ASCII; PDF == DXF) in
+  /// the default drawing language.
+  String get caption => captionIn(kDefaultDrawingLanguage);
+
+  /// Consultant-draft round G — the bubble caption in [language] (one
+  /// string-table entry: `DETAIL A - LIHAT M-502` / `DETAIL A - SEE M-502`).
+  String captionIn(DrawingLanguage language) => DrawingStrings(language)
+      .callout(DwgText.detailSee, {'letter': letter, 'sheet': sheetRef});
 }
 
 /// Drawing review S1 — a shared cut between two pieces of a split detail:
@@ -99,8 +106,13 @@ class PlanDetailMatch {
   const PlanDetailMatch(this.x1, this.y1, this.x2, this.y2,
       {required this.letter, required this.sheetRef});
 
-  /// The match-line caption printed under the detail (ASCII; PDF == DXF).
-  String get caption => 'MATCH LINE - LIHAT DETAIL $letter ($sheetRef)';
+  /// The match-line caption printed under the detail (ASCII; PDF == DXF) in
+  /// the default drawing language.
+  String get caption => captionIn(kDefaultDrawingLanguage);
+
+  /// Consultant-draft round G — the match-line caption in [language].
+  String captionIn(DrawingLanguage language) => DrawingStrings(language)
+      .callout(DwgText.matchLineSee, {'letter': letter, 'sheet': sheetRef});
 }
 
 /// Drawing review S1 — split a detail box that is still too dense for its own
@@ -228,9 +240,13 @@ List<PlanMarkLine> planBreakMarkLines(double x, double y, double tx, double ty,
   return out;
 }
 
-/// Fix round 6 part 3 (T4) — the legend note of the break mark.
-const String kPlanBreakMarkNote =
-    '// = pipe continues beyond the detail (break)';
+/// Fix round 6 part 3 (T4) — the legend note of the break mark (default
+/// drawing language; [planBreakMarkNote] for another).
+final String kPlanBreakMarkNote = planBreakMarkNote(kDefaultDrawingLanguage);
+
+/// Consultant-draft round G — the break-mark legend note in [language].
+String planBreakMarkNote(DrawingLanguage language) =>
+    DrawingStrings(language).note(DwgText.noteBreakMark);
 
 class PlanMarkCircle {
   final double cx, cy, r;
@@ -638,9 +654,21 @@ PlanMarks planDetailScaleBar(
 /// (`AS SHOWN` on a detail sheet, whose details each carry their own scale)
 /// and no sheet-wide scale bar is drawn.
 class PlanFixedFit {
-  final String scaleRow;
-  const PlanFixedFit({this.scaleRow = kPlanDetailScaleRow});
+  final String? _scaleRow;
+  const PlanFixedFit({String? scaleRow}) : _scaleRow = scaleRow;
+
+  /// The SCALE row in the default drawing language.
+  String get scaleRow => scaleRowIn(kDefaultDrawingLanguage);
+
+  /// Consultant-draft round G — the SCALE row in [language] (an explicit
+  /// row wins).
+  String scaleRowIn(DrawingLanguage language) =>
+      _scaleRow ?? planDetailScaleRow(language);
 }
 
 /// The SCALE row of a detail sheet (each detail states its own scale).
-const String kPlanDetailScaleRow = 'AS SHOWN';
+final String kPlanDetailScaleRow = planDetailScaleRow(kDefaultDrawingLanguage);
+
+/// Consultant-draft round G — the detail sheet's SCALE row in [language].
+String planDetailScaleRow(DrawingLanguage language) =>
+    DrawingStrings(language).header(DwgText.asShown);

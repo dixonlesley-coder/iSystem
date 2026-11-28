@@ -333,6 +333,8 @@ result exists, so a blank launch is byte-identical (goldens shift only by the sm
 
 **Consultant-draft round F (2026-11-28)**: inline service codes keep a real margin off every tag (one fallback try per uncoded service; one code per same-service chain on a detail sheet; not computed in layout-only probes), point tags keep a gap from rotated tags, the title block prints the whole address (3 lines, label cell 56 pt) and its plan-DXF twin is the PDF block at the value em with every TEXT fitted and the chrome below any parked key table (pre-check TB3), the cover wraps a long address, M-601 carries the identity rows + revision table (`ReportSheetTitleBlock.identity`), the background is knocked out under annotations in PDF and DXF (`planKnockoutQuads` / `clipSegmentOutsideKnockouts`), riser leaders print on the annotation pen (`SldLine.annotation`), and every SLD / electrical-layout DXF states its layer pens.
 
+**Consultant-draft round G — text conventions (2026-11-28)**: a project-level drawing language (Bilingual default / Indonesian / English; `DocumentControl.drawingLanguage`, `.mechx` `drawingLanguage`, Document control card) reaches every issued sheet through `DrawingChrome.language`, and every language-bearing drawing string comes from ONE engine table (`report/drawing_strings.dart`: titles / headers `ID / EN` upper-case via `drawingUpper`, notes and callouts Indonesian when bilingual, title-block labels English when bilingual); the lettering ladder is named in `report/lettering.dart` (title 5 mm, sub-title 3.5 mm, annotation 2.5 mm; plan tags 9 pt kept); pre-check TX1.
+
 ## Conventions
 
 - **Riverpod**: `Notifier`/`NotifierProvider` for mutable state, `Provider` for

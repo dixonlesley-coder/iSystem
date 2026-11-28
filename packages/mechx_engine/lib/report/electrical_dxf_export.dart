@@ -35,6 +35,7 @@ import 'drawing_chrome.dart'
         kSchematicPaperLabel,
         kTitleBlockRevColW,
         kTitleBlockRevDateColW,
+        titleBlockLabelText,
         titleBlockScaleText,
         dxfLayerNameFor,
         dxfLinetypeFor,
@@ -46,6 +47,7 @@ import 'drawing_chrome.dart'
         sldLegendLineCount,
         serviceAciColorFor,
         wrapTitleLines;
+import 'drawing_strings.dart';
 import 'electrical_sld_drawing.dart';
 import 'line_weights.dart'
     show
@@ -372,7 +374,10 @@ String electricalSldToDxf({
   final built = sheet ??
       (overview
           ? buildElectricalOverview(
-              project: project!, result: result!, sourceChain: sourceChain)
+              project: project!,
+              result: result!,
+              sourceChain: sourceChain,
+              language: chrome?.language ?? kDefaultDrawingLanguage)
           : buildElectricalSld(project: project!, result: result!));
   // [projectName] overrides the derived name — a prebuilt sheet (mechanical
   // riser) carries no [project], so the app passes the live name to avoid the
@@ -578,10 +583,14 @@ SldSheet _emitSldPage(
   d.box(layers.frame, sheetResolved.minX, frameTop, tbW, tbH);
   // Drawing-review D6 — the PROJECT / TITLE cell labels the PDF title block
   // prints, so both formats carry the same strings.
-  d.text(layers.frame, sheetResolved.minX + 8, frameTop + 10, 'PROJECT',
+  final lang = chrome?.language ?? kDefaultDrawingLanguage;
+  d.text(layers.frame, sheetResolved.minX + 8, frameTop + 10,
+      titleBlockLabelText('PROJECT', lang),
       size: 5);
   d.text(layers.frame, sheetResolved.minX + 8, frameTop + 22, pname, size: 16);
-  d.text(layers.frame, sheetResolved.minX + 8, frameTop + 32, 'TITLE', size: 5);
+  d.text(layers.frame, sheetResolved.minX + 8, frameTop + 32,
+      titleBlockLabelText('TITLE', lang),
+      size: 5);
   d.text(layers.frame, sheetResolved.minX + 8, frameTop + 44, diagramTitle,
       size: 12);
   for (var i = 0; i < noteLines.length; i++) {
@@ -661,7 +670,9 @@ SldSheet _emitSldPage(
         frameTop,
         math.max(300.0, 16 + kSldLegendWrapEm * em),
         math.max(96, 22.0 + lines * 14));
-    d.text(layers.frame, lx + 8, frameTop + 16, 'LEGEND', size: 11);
+    d.text(layers.frame, lx + 8, frameTop + 16,
+        DrawingStrings(lang).header(DwgText.legend),
+        size: 11);
     var row = 0;
     for (final e in sheetResolved.legend) {
       final w = sldLegendEntryLines(e);

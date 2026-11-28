@@ -15,7 +15,11 @@ library;
 import 'package:flutter/widgets.dart' show immutable;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mechx_engine/report/drawing_chrome.dart'
-    show ChromeRevision, DrawingChrome;
+    show
+        ChromeRevision,
+        DrawingChrome,
+        DrawingLanguage,
+        kDefaultDrawingLanguage;
 import 'package:mechx_engine/standards/sni.dart' show Revision;
 
 import '../ui/strings/app_strings.dart';
@@ -45,6 +49,10 @@ class DocumentControl {
   /// `Revision` value object the calc reports already render.
   final List<Revision> revisions;
 
+  /// Consultant-draft round G (2026-11-28) — the language every issued
+  /// drawing prints in (Indonesian / English / bilingual, the default).
+  final DrawingLanguage drawingLanguage;
+
   const DocumentControl({
     this.documentNumber,
     this.revisionTag,
@@ -57,6 +65,7 @@ class DocumentControl {
     this.projectAddress,
     this.issueStatus,
     this.revisions = const [],
+    this.drawingLanguage = kDefaultDrawingLanguage,
   });
 
   /// A copy with [revisions] replaced. The identity fields are NOT covered
@@ -83,6 +92,7 @@ class DocumentControl {
     Object? projectAddress = _keep,
     Object? issueStatus = _keep,
     List<Revision>? revisions,
+    DrawingLanguage? drawingLanguage,
   }) {
     String? pick(Object? v, String? current) =>
         identical(v, _keep) ? current : v as String?;
@@ -98,6 +108,7 @@ class DocumentControl {
       projectAddress: pick(projectAddress, this.projectAddress),
       issueStatus: pick(issueStatus, this.issueStatus),
       revisions: revisions ?? this.revisions,
+      drawingLanguage: drawingLanguage ?? this.drawingLanguage,
     );
   }
 }
@@ -118,6 +129,7 @@ DrawingChrome applyDocumentIdentity(DrawingChrome chrome, DocumentControl doc) =
         for (final r in doc.revisions)
           ChromeRevision(rev: r.rev, date: r.date, description: r.description),
       ],
+      language: doc.drawingLanguage,
     );
 
 /// Quick-fill issue statuses the Document control card offers (the field
@@ -177,6 +189,7 @@ class DocumentControlController extends Notifier<DocumentControl> {
         d.issueStatus ?? '\u0002',
         for (final r in d.revisions)
           '${r.rev}\u0001${r.date}\u0001${r.description}',
+        d.drawingLanguage.storageName,
       ].join('\u0000');
 
   /// Set / clear the document number. An empty/whitespace string clears it
@@ -215,6 +228,11 @@ class DocumentControlController extends Notifier<DocumentControl> {
   /// [kIssueStatusPresets]).
   void setIssueStatus(String? value) =>
       _commit(state._withField(issueStatus: _normalize(value)));
+
+  /// Consultant-draft round G — the drawing language of every issued sheet
+  /// (one undo step).
+  void setDrawingLanguage(DrawingLanguage language) =>
+      _commit(state._withField(drawingLanguage: language));
 
   /// Append one revision row (date + description, optional [rev] tag) to the
   /// history.

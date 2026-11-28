@@ -638,7 +638,7 @@ void main() {
       final mdpPage = pages.singleWhere((p) => boards(p).contains('MDP'));
       // The parent's issued page names the sub-main drawn on the column
       // pages (the r1 regression drew MDP alone: no feeder, stub or note).
-      expect(texts(mdpPage), contains('LANJUT (lembar lain):'));
+      expect(texts(mdpPage), contains('LANJUT (LEMBAR LAIN):'));
       expect(texts(mdpPage), contains('SDP-0'));
       expect(texts(mdpPage), contains('LANJUT KE L1'));
       for (var i = 0; i < n; i++) {
@@ -653,7 +653,7 @@ void main() {
       expect(columnPages.length, greaterThan(1));
       // Each column page names the sibling units drawn on the other sheets.
       for (final p in columnPages) {
-        expect(texts(p), contains('LANJUT (lembar lain):'));
+        expect(texts(p), contains('LANJUT (LEMBAR LAIN):'));
       }
     });
   });

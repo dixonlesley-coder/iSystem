@@ -233,7 +233,7 @@ void main() {
       }
       final feeders = t.where((x) => x.contains('MCB')).toList();
       expect(feeders, hasLength(6)); // one per member, all in the table
-      expect(t, contains('FEEDER: LIHAT TABEL / SEE TABLE'));
+      expect(t, contains('FEEDER: LIHAT TABEL'));
     });
 
     test('a wide flat tier packs into a grid of rows (one feeder tag each)',

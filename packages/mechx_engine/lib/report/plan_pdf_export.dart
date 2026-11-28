@@ -201,7 +201,8 @@ const double _kGridBubblePad = 2 * _kGridBubbleR + 2;
       paperLabel: paper.label,
       minDenominator: minScaleDenominator);
   scale = fixedFit != null ? 1 / kPlanPaperMmPerPt : snap.scale;
-  final scaleRow = fixedFit?.scaleRow ?? snap.scaleRow;
+  final scaleRow = fixedFit?.scaleRowIn(chrome?.language ?? kDefaultDrawingLanguage) ??
+      snap.scaleRow;
   final pointsPerMeter = fixedFit != null ? null : snap.pointsPerMeter;
   final scaleBarBox = pointsPerMeter == null
       ? null
@@ -622,7 +623,8 @@ List<PlanDetailCallout> planSheetDetails({
         details: ds,
         areaMm: area,
         edgeTags: edgeTags,
-        edgeElevationLabels: edgeElevationLabels);
+        edgeElevationLabels: edgeElevationLabels,
+        language: chrome?.language ?? kDefaultDrawingLanguage);
     final overlap = _planPdfBuild(
     inlineServiceCodes: inlineServiceCodes,
       net: plot.net,
@@ -764,7 +766,8 @@ List<PlanDetailCallout> planSheetDetails({
         sizesM: [for (final d in kept) sizeOf(d)],
         scales: [for (final d in kept) d.scale!],
         area: area,
-        captionMm: planDetailCaptionMm(kept));
+        captionMm: planDetailCaptionMm(kept,
+            language: chrome?.language ?? kDefaultDrawingLanguage));
     bins = [
       for (final bin in bins)
         if (bin.length > 1 &&
@@ -1127,6 +1130,7 @@ const double kPlanDetailMarginMm = 4;
     // legend reserve still follows [inlineServiceCodes] (`_planSheetFit`).
     inlineServiceCodes: inlineServiceCodes && !layoutOnly,
     inlineCodesOnePerChain: inlineCodesOnePerChain,
+    language: chrome?.language ?? kDefaultDrawingLanguage,
   );
   final scaleDenominator = (pointsPerMeter == null || metersPerPixel == null)
       ? null

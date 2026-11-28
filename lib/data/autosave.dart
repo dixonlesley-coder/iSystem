@@ -229,6 +229,7 @@ ProjectDocument buildDocument(ProviderReader read) {
       consultantName: read(documentControlProvider).consultantName,
       projectAddress: read(documentControlProvider).projectAddress,
       issueStatus: read(documentControlProvider).issueStatus,
+      drawingLanguage: read(documentControlProvider).drawingLanguage,
       revisions: read(documentControlProvider).revisions,
       // Acknowledged advisories + their I4 audit metadata (H1 + I4) round-trip
       // with the project.
@@ -409,6 +410,7 @@ void applyDocument(ProviderReader read, ProjectDocument doc) {
     consultantName: s.consultantName,
     projectAddress: s.projectAddress,
     issueStatus: s.issueStatus,
+    drawingLanguage: s.drawingLanguage,
     revisions: s.revisions,
   ));
   // Restore acknowledged advisories + their I4 audit metadata (H1 + I4; absent

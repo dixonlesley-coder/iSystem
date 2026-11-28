@@ -125,7 +125,7 @@ void main() {
       expect(double.parse(zero.group(2)!), greaterThan(margin));
       // The LEGEND title starts kLegendFrameInset inside the left frame line.
       final legend =
-          RegExp(r'([0-9.]+) ([0-9.]+) Td \(LEGEND\) Tj').firstMatch(pdf)!;
+          RegExp(r'([0-9.]+) ([0-9.]+) Td \(LEGENDA / LEGEND\) Tj').firstMatch(pdf)!;
       expect(double.parse(legend.group(1)!), margin + kLegendFrameInset);
     });
 

@@ -27,8 +27,8 @@ import 'drawing_chrome.dart'
     show
         DrawingChrome,
         helveticaTextWidth,
-        serviceChromeLabel,
         serviceDashPatternPdf;
+import 'drawing_strings.dart';
 import 'number_format.dart' show kAutoMark, kAutoMarkMeaning;
 import 'plan_symbols.dart' show planComponentPrims, planFixturePrims;
 import 'riser_tags.dart' show riserServiceCode;
@@ -149,11 +149,38 @@ const List<String> kDefaultGeneralNotes = [
 /// The title-block TITLE row per front-matter page (kept short for the small
 /// title-block cell; the full bilingual heading is drawn large in each sheet's
 /// own body).
-const List<String> kFrontMatterDiagramTitles = [
-  'COVER SHEET',
-  'DRAWING LIST / DAFTAR GAMBAR',
-  'GENERAL NOTES & LEGEND',
+final List<String> kFrontMatterDiagramTitles =
+    frontMatterDiagramTitles(kDefaultDrawingLanguage);
+
+/// Consultant-draft round G — the front-matter titles in [language] (the
+/// ONE drawing string table; bilingual `SAMPUL / COVER SHEET`, ...).
+List<String> frontMatterDiagramTitles(DrawingLanguage language) {
+  final t = DrawingStrings(language);
+  return [
+    t.header(DwgText.titleCoverSheet),
+    t.header(DwgText.titleDrawingList),
+    t.header(DwgText.titleGeneralNotes),
+  ];
+}
+
+/// Consultant-draft round G — the Indonesian side of
+/// [kDefaultGeneralNotes], line for line.
+const List<String> kDefaultGeneralNotesId = [
+  'Semua dimensi dalam milimeter (mm) kecuali dinyatakan lain.',
+  'Jangan mengukur dari gambar ini; verifikasi semua dimensi di lapangan.',
+  'Perencanaan mengikuti standar SNI / PUIL; lihat laporan perhitungan.',
+  'Ukuran pipa / duct / kabel nominal; konfirmasi dengan jadwal peralatan.',
+  'Koordinasikan semua jalur MEP dengan gambar arsitektur + struktur.',
+  'Laporkan setiap ketidaksesuaian kepada perencana sebelum pelaksanaan.',
+  'Lihat Daftar Gambar untuk set gambar lengkap yang diterbitkan.',
 ];
+
+/// The default general notes in [language] (notes: Indonesian when
+/// bilingual).
+List<String> defaultGeneralNotes(DrawingLanguage language) =>
+    language == DrawingLanguage.english
+        ? kDefaultGeneralNotes
+        : kDefaultGeneralNotesId;
 
 // ── Master legend builder ────────────────────────────────────────────────────
 
@@ -177,8 +204,10 @@ List<MasterLegendSection> buildMasterLegendSections({
   Iterable<String> cableFamilies = const [],
   Iterable<NodeComponent> fireBreakTankComponents = const [],
   bool autoMark = false,
+  DrawingLanguage language = kDefaultDrawingLanguage,
 }) {
   final out = <MasterLegendSection>[];
+  final t = DrawingStrings(language);
 
   // SERVICES — one row per service present, ordered by the enum.
   final svc = services.toSet();
@@ -190,12 +219,12 @@ List<MasterLegendSection> buildMasterLegendSections({
               ? LegendGlyphKind.lineDashed
               : LegendGlyphKind.line,
           code: riserServiceCode(s),
-          meaning: serviceChromeLabel(s),
+          meaning: t.serviceName(s),
           service: s,
         ),
   ];
   if (svcRows.isNotEmpty) {
-    out.add(MasterLegendSection('SISTEM / SERVICES', svcRows));
+    out.add(MasterLegendSection(t.header(DwgText.legendServices), svcRows));
   }
 
   // EQUIPMENT & FITTINGS — one row per component present, ordered by the enum.
@@ -214,37 +243,45 @@ List<MasterLegendSection> buildMasterLegendSections({
           kind: LegendGlyphKind.component,
           component: c,
           code: componentLegendCode(c),
-          meaning: componentLegendName(c),
+          meaning: t.nameOf(kDrawingComponentNamesId[c]!, componentLegendName(c)),
         ),
       if (breakAfter.isNotEmpty && c == breakAfter.last)
         MasterLegendEntry(
           kind: LegendGlyphKind.component,
           component: breakAfter.first,
           code: kFireBreakTankLegendCode,
-          meaning: kFireBreakTankLabel,
+          meaning: t.componentName(breakAfter.first, en: kFireBreakTankLabel),
         ),
     ],
   ];
   if (compRows.isNotEmpty) {
-    out.add(MasterLegendSection('PERALATAN & FITTING / EQUIPMENT', compRows));
+    out.add(
+        MasterLegendSection(t.header(DwgText.legendEquipment), compRows));
   }
 
   // MARKERS — the plan symbols keyed nowhere on the plan today (N24).
-  out.add(const MasterLegendSection('PENANDA / MARKERS', [
+  String marker(DwgText k) {
+    final (id, en) = t.pair(k);
+    return t.nameOf(id, en);
+  }
+
+  out.add(MasterLegendSection(t.header(DwgText.legendMarkers), [
     MasterLegendEntry(
-        kind: LegendGlyphKind.riserUp, code: 'UP', meaning: 'Riser up (naik)'),
+        kind: LegendGlyphKind.riserUp,
+        code: 'UP',
+        meaning: marker(DwgText.markerRiserUp)),
     MasterLegendEntry(
         kind: LegendGlyphKind.riserDown,
         code: 'DN',
-        meaning: 'Riser down (turun)'),
+        meaning: marker(DwgText.markerRiserDown)),
     MasterLegendEntry(
         kind: LegendGlyphKind.flowChevron,
         code: '>',
-        meaning: 'Flow direction (arah aliran)'),
+        meaning: marker(DwgText.markerFlow)),
     MasterLegendEntry(
         kind: LegendGlyphKind.fixtureTriangle,
         code: 'FIX',
-        meaning: 'Fixture terminal (titik alat)'),
+        meaning: marker(DwgText.markerFixture)),
   ]));
   // Fix round 6 (C5) — the set prints the app-sized capacity mark: define it.
   if (autoMark) {
@@ -258,7 +295,7 @@ List<MasterLegendSection> buildMasterLegendSections({
   // CABLES — one row per family, each its own construction (N24).
   final fams = cableFamilies.toSet().toList()..sort();
   if (fams.isNotEmpty) {
-    out.add(MasterLegendSection('KABEL / CABLES', [
+    out.add(MasterLegendSection(t.header(DwgText.legendCables), [
       for (final f in fams)
         MasterLegendEntry(
             kind: LegendGlyphKind.none,
@@ -284,7 +321,8 @@ List<MasterLegendEntry> planLegendSubset({
           services: services,
           components: components,
           fireBreakTankComponents: fireBreakTankComponents))
-        if (s.title != 'KABEL / CABLES') ...s.entries,
+        if (s.title != const DrawingStrings().header(DwgText.legendCables))
+          ...s.entries,
     ];
 
 /// Backlog K-4 — the master legend's drafting code for a fire zone break
@@ -338,11 +376,14 @@ SldSheet buildCoverSheet({
   String? revision,
   String? date,
   String discipline = 'MEP (Mekanikal - Elektrikal - Plambing)',
-  String documentTitle = 'DESIGN SUBMITTAL / DOKUMEN PERENCANAAN',
+  String? documentTitle,
   int? drawingCount,
   String? preparedBy,
+  DrawingLanguage language = kDefaultDrawingLanguage,
 }) {
   const cx = _sheetW / 2;
+  final t = DrawingStrings(language);
+  String lab(String id, String en) => t.headerOf(id, en);
   final prims = <SldPrim>[];
   void label(double x, double y, String t, double size, {bool bold = false}) =>
       prims.add(SldLabel(x, y, t, size: size, bold: bold));
@@ -352,7 +393,8 @@ SldSheet buildCoverSheet({
   // Top rule + a small discipline tag.
   prims.add(const SldLine(_marginL, 60, _sheetW - _marginL, 60,
       weight: SldWeight.medium));
-  centre(110, documentTitle, 20, bold: true);
+  centre(110, documentTitle ?? t.header(DwgText.coverDocumentTitle), 20,
+      bold: true);
   centre(150, discipline, 13);
 
   // Project name — the hero line, boxed.
@@ -360,34 +402,40 @@ SldSheet buildCoverSheet({
   prims.add(const SldRect(boxL, boxTop, boxR - boxL, boxBot - boxTop,
       weight: SldWeight.medium));
   centre(275, projectName, 26, bold: true);
-  centre(310, 'PROYEK / PROJECT', 11);
+  centre(310, t.header(DwgText.coverProject), 11);
 
   // Identity register — label/value rows, ruled.
   bool has(String? v) => v != null && v.trim().isNotEmpty;
-  final rows = <(String, String)>[
+  // Consultant-draft round G — every register label from the drawing
+  // string table ([lab]); the flag marks a round-A identity row (its value
+  // may wrap).
+  final rows = <(String, String, bool)>[
     // Consultant-draft round A — the project identity rows, each only when
     // set (a cover without them is unchanged).
-    if (has(projectAddress)) ('ALAMAT / ADDRESS', projectAddress!.trim()),
-    if (has(ownerName)) ('PEMILIK / OWNER', ownerName!.trim()),
+    if (has(projectAddress))
+      (lab('ALAMAT', 'ADDRESS'), projectAddress!.trim(), true),
+    if (has(ownerName)) (lab('PEMILIK', 'OWNER'), ownerName!.trim(), true),
     if (clientName != null && clientName.trim().isNotEmpty)
-      ('PEMBERI TUGAS / CLIENT', clientName.trim()),
+      (lab('PEMBERI TUGAS', 'CLIENT'), clientName.trim(), false),
     if (has(consultantName))
-      ('KONSULTAN / CONSULTANT', consultantName!.trim()),
+      (lab('KONSULTAN', 'CONSULTANT'), consultantName!.trim(), true),
     if (drawingNumber != null && drawingNumber.trim().isNotEmpty)
-      ('NO. GAMBAR / DRAWING NO.', drawingNumber.trim()),
+      (lab('NO. GAMBAR', 'DRAWING NO.'), drawingNumber.trim(), false),
     if (revision != null && revision.trim().isNotEmpty)
-      ('REVISI / REVISION', revision.trim()),
-    if (has(issueStatus)) ('STATUS / ISSUE STATUS', issueStatus!.trim()),
-    if (date != null && date.trim().isNotEmpty) ('TANGGAL / DATE', date.trim()),
+      (lab('REVISI', 'REVISION'), revision.trim(), false),
+    if (has(issueStatus))
+      (lab('STATUS', 'ISSUE STATUS'), issueStatus!.trim(), true),
+    if (date != null && date.trim().isNotEmpty)
+      (lab('TANGGAL', 'DATE'), date.trim(), false),
     // Round 17 (drafting-visual-3-8) — the figure is the number of DRAWINGS
     // in the Daftar Gambar (a paginated board-schedule set is one drawing of
     // several pages, and the three front-matter sheets are not drawings), so
     // the row says so; 'JUMLAH LEMBAR / SHEETS' told a document controller a
     // sheet count the issued PDFs did not match.
     if (drawingCount != null)
-      ('JUMLAH GAMBAR / DRAWINGS', drawingCount.toString()),
+      (lab('JUMLAH GAMBAR', 'DRAWINGS'), drawingCount.toString(), false),
     if (preparedBy != null && preparedBy.trim().isNotEmpty)
-      ('DIGAMBAR / PREPARED BY', preparedBy.trim()),
+      (lab('DIGAMBAR', 'PREPARED BY'), preparedBy.trim(), false),
   ];
   const regL = 260.0, regR = _sheetW - 260, regTop = 400.0;
   const labelColW = 300.0;
@@ -399,8 +447,8 @@ SldSheet buildCoverSheet({
   const valueW = regR - (regL + labelColW) - 10;
   double bw(String t, double size) => helveticaTextWidth(t, size) * 1.08;
   final valueLines = <({double size, List<String> lines})>[];
-  for (final (k, v) in rows) {
-    if (!_kCoverIdentityLabels.contains(k) || bw(v, 13) <= valueW) {
+  for (final (_, v, identity) in rows) {
+    if (!identity || bw(v, 13) <= valueW) {
       valueLines.add((size: 13.0, lines: [v]));
       continue;
     }
@@ -425,7 +473,7 @@ SldSheet buildCoverSheet({
       : (regBottomLimit - regTop - extraUnits) / rows.length;
   var yTop = regTop;
   for (var i = 0; i < rows.length; i++) {
-    final (k, _) = rows[i];
+    final (k, _, _) = rows[i];
     final vl = valueLines[i];
     final h = rowH + (vl.lines.length - 1) * vl.size * 1.2;
     final yMid = yTop + rowH * 0.62;
@@ -449,7 +497,8 @@ SldSheet buildCoverSheet({
   }
 
   // Footer tagline.
-  centre(_sheetH - 30, 'Digenerasi oleh iSystem / Generated by iSystem', 10);
+  centre(_sheetH - 30, t.nameOf(t.pair(DwgText.coverGeneratedBy).$1,
+      t.pair(DwgText.coverGeneratedBy).$2), 10);
 
   return SldSheet(
     prims: prims,
@@ -486,13 +535,6 @@ List<String> _wrapWords(String text, bool Function(String) fits) {
   return lines.isEmpty ? [''] : lines;
 }
 
-/// The cover register rows added by consultant-draft round A.
-const _kCoverIdentityLabels = {
-  'ALAMAT / ADDRESS',
-  'PEMILIK / OWNER',
-  'KONSULTAN / CONSULTANT',
-  'STATUS / ISSUE STATUS',
-};
 
 /// The DAFTAR GAMBAR (drawing list / index): a ruled table — No. / DWG NO /
 /// TITLE / REV / DATE — one row per [drawings] entry. Empty list ⇒ a titled
@@ -502,14 +544,17 @@ SldSheet buildDrawingListSheet(
   String projectName = '',
   int firstNo = 1,
   bool continued = false,
+  DrawingLanguage language = kDefaultDrawingLanguage,
 }) {
   final prims = <SldPrim>[];
+  final t = DrawingStrings(language);
   void label(double x, double y, String t, double size, {bool bold = false}) =>
       prims.add(SldLabel(x, y, t, size: size, bold: bold));
 
   final heading = continued
-      ? 'DAFTAR GAMBAR / DRAWING LIST (LANJUTAN / CONT.)'
-      : 'DAFTAR GAMBAR / DRAWING LIST';
+      ? '${t.header(DwgText.titleDrawingList)} '
+          '(${t.header(DwgText.listContinued)})'
+      : t.header(DwgText.titleDrawingList);
   label(_centeredX(heading, 20, _sheetW / 2), 70, heading, 20, bold: true);
   if (projectName.trim().isNotEmpty) {
     label(_centeredX(projectName, 12, _sheetW / 2), 100, projectName, 12);
@@ -530,10 +575,10 @@ SldSheet buildDrawingListSheet(
   rowRule(headTop);
   const headMid = headTop + rowH * 0.62;
   label(cNo, headMid, 'NO.', 11, bold: true);
-  label(cNum, headMid, 'NO. GAMBAR', 11, bold: true);
-  label(cTitle, headMid, 'JUDUL / TITLE', 11, bold: true);
+  label(cNum, headMid, t.header(DwgText.listNumber), 11, bold: true);
+  label(cTitle, headMid, t.header(DwgText.listTitle), 11, bold: true);
   label(cRev, headMid, 'REV', 11, bold: true);
-  label(cDate, headMid, 'TANGGAL', 11, bold: true);
+  label(cDate, headMid, t.header(DwgText.listDate), 11, bold: true);
   rowRule(headTop + rowH);
 
   for (var i = 0; i < drawings.length; i++) {
@@ -581,6 +626,7 @@ int drawingListPageCount(int rows) =>
 List<SldSheet> buildDrawingListSheets(
   List<DrawingListEntry> drawings, {
   String projectName = '',
+  DrawingLanguage language = kDefaultDrawingLanguage,
 }) =>
     [
       for (var p = 0; p < drawingListPageCount(drawings.length); p++)
@@ -592,6 +638,7 @@ List<SldSheet> buildDrawingListSheets(
           projectName: projectName,
           firstNo: p * kDrawingListRowsPerPage + 1,
           continued: p > 0,
+          language: language,
         ),
     ];
 
@@ -605,22 +652,24 @@ SldSheet buildGeneralNotesSheet({
   Iterable<String> cableFamilies = const [],
   Iterable<NodeComponent> fireBreakTankComponents = const [],
   bool autoMark = false,
-  List<String> notes = kDefaultGeneralNotes,
+  List<String>? notes,
+  DrawingLanguage language = kDefaultDrawingLanguage,
 }) {
   final prims = <SldPrim>[];
   void label(double x, double y, String t, double size, {bool bold = false}) =>
       prims.add(SldLabel(x, y, t, size: size, bold: bold));
-
-  label(_centeredX('GENERAL NOTES & LEGEND / CATATAN UMUM & KETERANGAN', 18,
-          _sheetW / 2), 60,
-      'GENERAL NOTES & LEGEND / CATATAN UMUM & KETERANGAN', 18, bold: true);
+  final strings = DrawingStrings(language);
+  final noteLines = notes ?? defaultGeneralNotes(language);
+  final heading = strings.header(DwgText.titleGeneralNotes);
+  label(_centeredX(heading, 18, _sheetW / 2), 60, heading, 18, bold: true);
 
   // ── Left column: general notes ────────────────────────────────────────────
   const notesL = _marginL + 6.0;
-  label(notesL, 108, 'CATATAN UMUM / GENERAL NOTES', 13, bold: true);
+  label(notesL, 108, strings.header(DwgText.generalNotesHeading), 13,
+      bold: true);
   var ny = 138.0;
-  for (var i = 0; i < notes.length; i++) {
-    label(notesL, ny, '${i + 1}.  ${notes[i]}', 10);
+  for (var i = 0; i < noteLines.length; i++) {
+    label(notesL, ny, '${i + 1}.  ${noteLines[i]}', 10);
     ny += 26;
   }
   final leftBottom = ny;
@@ -630,7 +679,7 @@ SldSheet buildGeneralNotesSheet({
   const glyphCx = legendL + 22;
   const codeX = legendL + 52;
   const meaningX = legendL + 128;
-  label(legendL, 108, 'KETERANGAN / LEGEND', 13, bold: true);
+  label(legendL, 108, strings.header(DwgText.legendHeading), 13, bold: true);
   var ry = 140.0;
   final sections = buildMasterLegendSections(
     services: services,
@@ -638,6 +687,7 @@ SldSheet buildGeneralNotesSheet({
     cableFamilies: cableFamilies,
     fireBreakTankComponents: fireBreakTankComponents,
     autoMark: autoMark,
+    language: language,
   );
   for (final section in sections) {
     label(legendL, ry, section.title, 11, bold: true);
@@ -684,7 +734,8 @@ List<SldSheet> buildSubmittalFrontMatter({
   Iterable<String> cableFamilies = const [],
   Iterable<NodeComponent> fireBreakTankComponents = const [],
   bool autoMark = false,
-  List<String> notes = kDefaultGeneralNotes,
+  List<String>? notes,
+  DrawingLanguage language = kDefaultDrawingLanguage,
 }) =>
     [
       buildCoverSheet(
@@ -699,8 +750,10 @@ List<SldSheet> buildSubmittalFrontMatter({
         date: date,
         preparedBy: preparedBy,
         drawingCount: drawings.isEmpty ? null : drawings.length,
+        language: language,
       ),
-      ...buildDrawingListSheets(drawings, projectName: projectName),
+      ...buildDrawingListSheets(drawings,
+          projectName: projectName, language: language),
       buildGeneralNotesSheet(
         services: services,
         components: components,
@@ -708,6 +761,7 @@ List<SldSheet> buildSubmittalFrontMatter({
         fireBreakTankComponents: fireBreakTankComponents,
         autoMark: autoMark,
         notes: notes,
+        language: language,
       ),
     ];
 
