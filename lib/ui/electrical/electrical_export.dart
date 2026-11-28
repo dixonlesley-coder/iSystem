@@ -397,8 +397,10 @@ Future<void> exportElectricalPlanPdf(WidgetRef ref) => runExportGuarded(
     );
 
 /// H1 — export the plan-accurate electrical layout for the current sheet/floor
-/// as a DXF drawing (E-* class layers). The DXF is vector-only; the floor-plan
-/// underlay rides the PDF variant (matching the mechanical exporters).
+/// as a DXF drawing (E-* class layers). Consultant-draft round D — a vector
+/// (DXF / DWG) floor-plan background rides the DXF too, on `G-ANNO-UNDR`,
+/// exactly as the PDF twin strokes it; a raster (PDF-backed) background stays
+/// PDF-only (an R12 file has no IMAGE entity).
 Future<void> exportElectricalPlanDxf(WidgetRef ref) => runExportGuarded(
       ref,
       name: 'electrical layout plan',
@@ -427,6 +429,7 @@ Future<void> exportElectricalPlanDxf(WidgetRef ref) => runExportGuarded(
             drawingSeriesTitle(DrawingSeries.electricalLayout,
                 sheetName: sheet.name));
         final metersPerPixel = mech.calibrationFor(sheet.id)?.metersPerPixel;
+        final underlay = await buildPlanUnderlay(sheet);
         final dxf = electricalPlanToDxf(
           data: data,
           projectName: projectName,
@@ -436,6 +439,7 @@ Future<void> exportElectricalPlanDxf(WidgetRef ref) => runExportGuarded(
           // 1 : N of the PDF twin (its own fit: underlay frame + the real
           // title block), so the DXF and PDF stamp one scale.
           metersPerPixel: metersPerPixel,
+          underlay: underlay is VectorPlanUnderlay ? underlay : null,
           plottedScaleDenominator: metersPerPixel == null
               ? null
               : electricalPlanPlottedScaleDenominator(
@@ -446,7 +450,7 @@ Future<void> exportElectricalPlanDxf(WidgetRef ref) => runExportGuarded(
                       DateTime.now().toIso8601String().split('T').first,
                   chrome: chrome,
                   metersPerPixel: metersPerPixel,
-                  underlay: await buildPlanUnderlay(sheet),
+                  underlay: underlay,
                 ),
         );
         return _save(ref, dxf,

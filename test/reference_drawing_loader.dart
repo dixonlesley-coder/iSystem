@@ -3,6 +3,8 @@
 // test (`issued_drawing_parity_test.dart`): each of the five fixtures loaded
 // through the same store intents the `reference_*_app_test.dart` suites use,
 // with the project identity a user types (name, Document control sign-off).
+import 'dart:io';
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
@@ -20,6 +22,7 @@ import 'package:mechx/store/models/sheet.dart';
 import 'package:mechx/store/network_store.dart';
 import 'package:mechx/store/project_store.dart';
 import 'package:mechx/store/sheets_store.dart';
+import 'package:mechx_engine/geometry/dxf_drawing.dart' show DxfBounds;
 import 'package:mechx_engine/sizing/fire_sprinkler.dart' show FireHazardClass;
 import 'package:mechx_engine/units.dart' show Length;
 
@@ -186,10 +189,48 @@ final List<RefDrawingSpec> kRefDrawingSpecs = [
 Future<void> loadRefDrawingSpec(ProviderContainer c, RefDrawingSpec spec,
     {bool showcase = false}) async {
   final b = spec.build();
+  // Consultant-draft round D — the showcase sheets carry an architectural
+  // background (a small generated R12 DXF per sheet, registered on the
+  // sheet frame), so the issued plans print the screened-grey underlay.
+  Directory? bgDir;
+  if (showcase) {
+    // One fixed folder per building (rewritten each load, never piling up).
+    bgDir = Directory('${Directory.systemTemp.path}/mechx_ref_background/'
+        '${spec.key}')
+      ..createSync(recursive: true);
+  }
+  String? backgroundFor(String sheetId) {
+    final dir = bgDir;
+    if (dir == null) return null;
+    final pts = <(double, double)>[
+      for (final n in b.network.nodes)
+        if (n.sheetId == sheetId) (n.x, n.y),
+      for (final r in spec.rooms)
+        if (r.sheetId == sheetId) ...[(r.ax, r.ay), (r.bx, r.by)],
+      for (final p in b.electrical.panels) ...[
+        if (p.layoutPos?.sheetId == sheetId)
+          (p.layoutPos!.x, p.layoutPos!.y),
+        for (final w in p.circuits)
+          if (w.loadPos?.sheetId == sheetId) (w.loadPos!.x, w.loadPos!.y),
+      ],
+    ];
+    final path = '${dir.path}/$sheetId.dxf';
+    File(path).writeAsStringSync(referenceBackgroundDxf(spec.sheetPx, pts));
+    return path;
+  }
+
   c.read(sheetsControllerProvider.notifier).loadSheets(
     [
       for (final s in b.sheets)
-        Sheet(id: s.id, name: s.name, sizePx: spec.sheetPx),
+        Sheet(
+          id: s.id,
+          name: s.name,
+          sizePx: spec.sheetPx,
+          dxfPath: backgroundFor(s.id),
+          dxfFrame: showcase
+              ? DxfBounds(0, 0, spec.sheetPx.width, spec.sheetPx.height)
+              : null,
+        ),
     ],
     sheetFloors: {for (final s in b.sheets) s.id: s.floorIndex},
   );
@@ -252,4 +293,81 @@ void applyRefShowcaseIdentity(ProviderContainer c) {
     ..setIssueStatus('UNTUK TENDER')
     ..addRevision('2026-10-15', 'Konsep desain MEP', rev: '0')
     ..addRevision('2026-11-20', 'Untuk tender', rev: 'A');
+}
+
+/// Consultant-draft round D — a small architectural background for one
+/// showcase sheet, as a minimal R12 DXF (ENTITIES only, every edge a LINE,
+/// columns as CIRCLEs). Pure: the same inputs give the same text.
+///
+/// World units are SHEET PIXELS with y UP (the sheet is loaded with
+/// `dxfFrame = DxfBounds(0, 0, W, H)`, so world (x, H − y) lands exactly on
+/// sheet pixel (x, y)). It draws
+///   * an outer rectangle on the sheet frame (which also fixes the drawing
+///     bounds to the frame),
+///   * the building outline at the drawn content's bounding box [points]
+///     (sheet px, y down) grown by 40 px,
+///   * a core box (a fifth of the outline, centred) and
+///   * a 4 x 3 grid of column circles (radius 8 px) on the outline.
+/// An empty [points] draws the frame only.
+String referenceBackgroundDxf(Size sheetPx, List<(double, double)> points) {
+  final w = sheetPx.width, h = sheetPx.height;
+  final b = StringBuffer();
+  void g(int code, Object v) {
+    b.writeln(code);
+    b.writeln(v is double ? v.toStringAsFixed(3) : v);
+  }
+
+  // Sheet px (y down) → world (y up).
+  double wy(double y) => h - y;
+  void line(double x1, double y1, double x2, double y2) {
+    g(0, 'LINE');
+    g(8, 'A-WALL');
+    g(10, x1);
+    g(20, wy(y1));
+    g(11, x2);
+    g(21, wy(y2));
+  }
+
+  void rect(double x0, double y0, double x1, double y1) {
+    line(x0, y0, x1, y0);
+    line(x1, y0, x1, y1);
+    line(x1, y1, x0, y1);
+    line(x0, y1, x0, y0);
+  }
+
+  g(0, 'SECTION');
+  g(2, 'ENTITIES');
+  rect(0, 0, w, h);
+  if (points.isNotEmpty) {
+    var x0 = double.infinity, y0 = double.infinity;
+    var x1 = double.negativeInfinity, y1 = double.negativeInfinity;
+    for (final (x, y) in points) {
+      x0 = math.min(x0, x);
+      y0 = math.min(y0, y);
+      x1 = math.max(x1, x);
+      y1 = math.max(y1, y);
+    }
+    // Clamped inside the frame by a column radius, so nothing leaves it.
+    const pad = 40.0, r = 8.0;
+    x0 = math.max(r, x0 - pad);
+    y0 = math.max(r, y0 - pad);
+    x1 = math.min(w - r, x1 + pad);
+    y1 = math.min(h - r, y1 + pad);
+    rect(x0, y0, x1, y1);
+    final cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
+    final cw = (x1 - x0) / 10, ch = (y1 - y0) / 10;
+    rect(cx - cw, cy - ch, cx + cw, cy + ch);
+    for (var i = 0; i < 4; i++) {
+      for (var j = 0; j < 3; j++) {
+        g(0, 'CIRCLE');
+        g(8, 'A-COLS');
+        g(10, x0 + (x1 - x0) * i / 3);
+        g(20, wy(y0 + (y1 - y0) * j / 2));
+        g(40, r);
+      }
+    }
+  }
+  g(0, 'ENDSEC');
+  g(0, 'EOF');
+  return b.toString();
 }

@@ -1225,6 +1225,14 @@ Uint8List electricalPlanToPdf({
 /// the PDF call's own arguments (underlay frame + real title block) so the
 /// two stamp the identical rung; null falls back to the A3 extent estimate. Uncalibrated (null)
 /// keeps the legacy sheet-pixel drawing with SCALE NTS, byte-identical.
+///
+/// Consultant-draft round D — a vector [underlay] (the sheet's DXF / DWG
+/// architectural background, the SAME one the PDF twin strokes) is emitted
+/// FIRST on [kDxfLayerUnderlay] (ACI 8, declared in TABLES and stated at the
+/// 0.13 mm background pen in a `999 LINEWEIGHT` comment) through the shared
+/// [dxfUnderlayEntities], in the world-millimetre mode only (the legacy
+/// sheet-pixel drawing has no registered frame to carry it). A null underlay
+/// is byte-identical.
 String electricalPlanToDxf({
   required ElectricalPlanData data,
   required String projectName,
@@ -1233,9 +1241,11 @@ String electricalPlanToDxf({
   SldDxfLayers layers = SldDxfLayers.electrical,
   double? metersPerPixel,
   int? plottedScaleDenominator,
+  VectorPlanUnderlay? underlay,
 }) {
   final world =
       metersPerPixel != null && metersPerPixel.isFinite && metersPerPixel > 0;
+  final drawUnderlay = world && underlay != null;
   final mmPerPx = world ? metersPerPixel * 1000 : 1.0;
   // Paper-mm → model units: the plotted-scale denominator of the drawing's mm
   // extent on A3 (the ladder the plan PDF snaps to). Legacy annotation sizes
@@ -1258,6 +1268,11 @@ String electricalPlanToDxf({
     for (final r in data.routes) {
       grow(r.x1, r.y1);
       grow(r.x2, r.y2);
+    }
+    // Round D — the underlay frame joins the extent, as in the PDF's fit.
+    if (drawUnderlay) {
+      grow(0, 0);
+      grow(underlay.sheetWidthPx, underlay.sheetHeightPx);
     }
     if (x0.isFinite) {
       plotN = plottedScaleDenominator ??
@@ -1317,6 +1332,12 @@ String electricalPlanToDxf({
 
   g(0, 'SECTION');
   g(2, 'ENTITIES');
+
+  // Round D — the architectural background FIRST, so every electrical
+  // entity lands above it (same frame as [gx]: X = x·mmPerPx, Y = −y·mmPerPx).
+  if (drawUnderlay) {
+    b.write(dxfUnderlayEntities(underlay, unitsPerSheetPx: mmPerPx));
+  }
 
   int? redIf(bool essential) => essential ? 1 : null;
 
@@ -1534,13 +1555,18 @@ String electricalPlanToDxf({
   final classLayers = layers.classLayers();
   final tables = dxfTablesSection(layers: [
     for (final (name, aci) in classLayers) (name, aci, 'CONTINUOUS'),
+    // Round D — the grey background layer, declared only when emitted.
+    if (drawUnderlay) (kDxfLayerUnderlay, kDxfUnderlayAci, 'CONTINUOUS'),
   ]);
   // drafting-5: a minimal HEADER declaring the R12 format.
   // Round 27 (export-files-2-4) — no R2000 $INSUNITS / R14 $MEASUREMENT in
   // an AC1009 file: the world-mm drawing states its plotted 1 : N on the
   // title block's SCALE row instead.
   const header = '0\nSECTION\n2\nHEADER\n9\n\$ACADVER\n1\nAC1009\n0\nENDSEC\n';
-  return header + tables + b.toString();
+  // Round D — the background layer's pen stated once (R12 has no group 370).
+  final weights =
+      drawUnderlay ? dxfLineweightComments(const [kDxfLayerUnderlay]) : '';
+  return header + weights + tables + b.toString();
 }
 
 List<(String, String)> _dxfChromeRows(DrawingChrome? chrome,

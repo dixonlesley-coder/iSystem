@@ -322,7 +322,7 @@ void main() {
       final s = latin1.decode(withUnderlay(vector));
       final grey = s.indexOf('0.75 0.75 0.75 RG'); // 25 % ink
       expect(grey, greaterThanOrEqualTo(0));
-      expect(s, contains('0.50 w')); // the thin underlay stroke
+      expect(s, contains('0.75 0.75 0.75 RG\n0.37 w')); // background pen 0.13 mm
       // Painted FIRST: before the cold-water stroke colour is ever set.
       // E3: cold-water deepened to the canvas #1E4FC4 (0x1E/0x4F/0xC4 /255 ->
       // 2 dp = 0.12 0.31 0.77), distinct from the app's systemBlue accent.

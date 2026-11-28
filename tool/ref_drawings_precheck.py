@@ -502,14 +502,17 @@ def key_circle_run_hits(pdf, frac=0.85):
     4's glyph test (R3) shrinks the digit quads, so a pipe through the
     circle beside its digit (tower M-512 Detail C, key 7) escaped it. A
     stroke counts when it comes within [frac] r of the centre; the key's
-    own leader ends ON the circle (distance r) and never counts."""
+    own leader ends ON the circle (distance r) and never counts.
+    Consultant-draft round D - the screened architectural background (0.75
+    grey) prints BENEATH every annotation and is reserved by none, so a
+    background line under a key is not a stroke through it."""
     out = {}
     with pdfplumber.open(pdf) as doc:
         for i, pg in enumerate(doc.pages, 1):
             H = float(pg.height)
             chars = [ch for ch in pg.chars if ch['text'].strip()]
             quads = [glyph_quad(ch, H) for ch in chars]
-            segs = _page_lines(pg)
+            segs = [sg for sg in _page_lines(pg) if not _bg_grey(sg[5])]
             hits = []
             for cx, cy, r in page_circles(pg):
                 own = [k for k in range(len(chars))
@@ -592,9 +595,36 @@ def _page_lines(pg):
 
 
 def _grey(col):
-    """The setting-out grid's chain grey (a tag may cross a grid line)."""
+    """The setting-out grid's chain grey (0.55) or the screened architectural
+    background grey (0.75, consultant-draft round D) - a tag may cross a
+    grid line or the background linework printed beneath it."""
     return (isinstance(col, (list, tuple)) and len(col) == 3 and
-            all(abs(c - 0.55) < 0.02 for c in col))
+            (all(abs(c - 0.55) < 0.02 for c in col) or
+             all(abs(c - 0.75) < 0.02 for c in col)))
+
+
+def _bg_grey(col):
+    """The screened architectural background grey (0.75) only."""
+    return (isinstance(col, (list, tuple)) and len(col) == 3 and
+            all(abs(c - 0.75) < 0.02 for c in col))
+
+
+def dxf_layer_entity_count(path, layer):
+    """How many ENTITIES-section entities of [path] sit on [layer]."""
+    with open(path, encoding='utf-8', errors='replace') as f:
+        raw = f.read().splitlines()
+    n, in_ent, cur = 0, False, None
+    for i in range(0, len(raw) - 1, 2):
+        code, val = raw[i].strip(), raw[i + 1].strip()
+        if code == '2' and cur == 'SECTION':
+            in_ent = val == 'ENTITIES'
+        if code == '0':
+            cur = val
+            if val == 'ENDSEC':
+                in_ent = False
+        elif code == '8' and in_ent and val == layer:
+            n += 1
+    return n
 
 
 def _seg_hits_quad(x1, y1, x2, y2, q):
@@ -2308,6 +2338,46 @@ def run_building(root, b):
                 f'{w} pt x{c}' for w, c in sorted(off.items())[:8]))
         else:
             emit('LW1', 'PASS', lab, f'{n} strokes on the five pens')
+
+    # BG1 (consultant-draft round D) — the architectural background: on
+    # every plan sheet (mechanical plan, its DETAIL sheets, the electrical
+    # layout) the PDF prints 0.75-grey background strokes IF AND ONLY IF the
+    # DXF twin carries G-ANNO-UNDR entities, and every such stroke is at
+    # most 0.4 pt (the 0.13 mm = 0.37 pt background pen).
+    lines += ['', '## BG1 - background in both formats or neither, at the '
+              'background pen']
+    for pdf in sorted(f for f in pdfs
+                      if '-plan-' in os.path.basename(f) or
+                      '-detail' in os.path.basename(f)):
+        dxf = os.path.splitext(pdf)[0] + '.dxf'
+        lab = short(stem_of(pdf), project)
+        if not os.path.exists(dxf):
+            emit('BG1', 'N-A', lab, 'no DXF twin')
+            continue
+        n_pdf, widest = 0, 0.0
+        with pdfplumber.open(pdf) as doc:
+            for pg in doc.pages:
+                strokes = [(w, col) for (_, _, _, _, w, col)
+                           in _page_lines(pg)]
+                strokes += [(c.get('linewidth') or 0.0,
+                             c.get('stroking_color')) for c in pg.curves
+                            if c.get('stroke', True)]
+                for w, col in strokes:
+                    if _bg_grey(col):
+                        n_pdf += 1
+                        widest = max(widest, w)
+        n_dxf = dxf_layer_entity_count(dxf, 'G-ANNO-UNDR')
+        if not n_pdf and not n_dxf:
+            emit('BG1', 'N-A', lab, 'no background in either format')
+        elif bool(n_pdf) != bool(n_dxf):
+            emit('BG1', 'FAIL', lab, f'PDF {n_pdf} background strokes, DXF '
+                 f'{n_dxf} G-ANNO-UNDR entities')
+        elif widest > 0.4:
+            emit('BG1', 'FAIL', lab, f'background stroke {widest:.2f} pt '
+                 '> 0.4 pt')
+        else:
+            emit('BG1', 'PASS', lab, f'PDF {n_pdf} strokes <= {widest:.2f} '
+                 f'pt, DXF {n_dxf} G-ANNO-UNDR entities')
 
     # L1 (consultant-draft round C) — every service a mechanical plan legend
     # keys prints at least one INLINE service code somewhere in the plan set

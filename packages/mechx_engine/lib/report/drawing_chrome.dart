@@ -2425,11 +2425,15 @@ void _pdfCircleOps(StringBuffer cs, double cx, double cy, double r) {
   cs.writeln('S');
 }
 
-/// The underlay ink: 25 % grey at a thin 0.5 pt — unmistakably background, so
+/// The underlay ink: 25 % grey at the BACKGROUND pen ([kLwBackgroundMm],
+/// 0.13 mm = 0.37 pt; consultant-draft round D) — unmistakably background, so
 /// the coloured network strokes always read on top (a draughting *style*
-/// choice, not an engineering value).
-const double _kUnderlayGrey = 0.75;
-const double _kUnderlayStrokeW = 0.5;
+/// choice, not an engineering value). The DXF twin plots it on
+/// [kDxfLayerUnderlay] at the same 0.13 mm (`dxfLayerLineweightMm`).
+const double kUnderlayGrey = 0.75;
+const double _kUnderlayGrey = kUnderlayGrey;
+final double kUnderlayStrokePt = lwPt(kLwBackgroundMm);
+final double _kUnderlayStrokeW = kUnderlayStrokePt;
 
 /// PDF content-stream ops stroking [u]'s DXF linework as the pale-grey
 /// underlay — an exporter writes this FIRST so every network stroke, label and

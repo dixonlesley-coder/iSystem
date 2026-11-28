@@ -19,6 +19,7 @@
 //   REF_EXPORT=1 REF_EXPORT_DIR=/abs/out flutter test \
 //       test/reference_drawing_set_export_test.dart
 // Output: $REF_EXPORT_DIR/<building>/ (default build/ref_drawings).
+import 'dart:convert' show latin1;
 import 'dart:io';
 
 // ignore: implementation_imports
@@ -91,6 +92,24 @@ void main() {
       }
       final files = dir.listSync().whereType<File>().toList();
       expect(files, isNotEmpty);
+      // Consultant-draft round D — the showcase office's plans (mechanical
+      // and electrical layout) print the architectural background in BOTH
+      // formats: the 0.75-grey 0.37 pt strokes in the PDF, G-ANNO-UNDR
+      // entities in the DXF twin. The M-5nn detail sheets carry none.
+      if (spec.key == 'office') {
+        final plans = files.where((f) =>
+            RegExp(r'-plan-\d+-[^/]*\.pdf$').hasMatch(f.path) &&
+            !f.path.contains('-detail'));
+        expect(plans, isNotEmpty);
+        for (final pdf in plans) {
+          final dxf = File(pdf.path.replaceFirst(RegExp(r'\.pdf$'), '.dxf'));
+          expect(latin1.decode(pdf.readAsBytesSync()),
+              contains('0.75 0.75 0.75 RG\n0.37 w\n'),
+              reason: pdf.path);
+          expect(dxf.readAsStringSync(), contains('\n8\nG-ANNO-UNDR\n'),
+              reason: dxf.path);
+        }
+      }
     }, skip: !_enabled);
   }
 }

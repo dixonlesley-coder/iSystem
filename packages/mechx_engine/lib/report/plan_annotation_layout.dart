@@ -716,6 +716,13 @@ PlanAnnotations layoutPlanAnnotations({
       layout.addRun(null, ax, ay, bx, by);
     }
   }
+  // Consultant-draft round D — the bubble leaders already drawn. A leader's
+  // clearance box is tested from 15 % of its length (its own boundary is no
+  // obstacle), so a long candidate could cross an earlier, shorter leader
+  // inside that exempt start (the showcase office, refitted to its
+  // background frame: detail B over A). A candidate that properly crosses
+  // a placed leader is refused outright.
+  final placedLeaders = <(double, double, double, double)>[];
   for (final d in details) {
     if (d.keyed) continue;
     final r = d.rectPx;
@@ -785,8 +792,11 @@ PlanAnnotations layoutPlanAnnotations({
           maxX: math.max(sx0, lx),
           maxY: math.max(sy0, ly)
         );
-        final leaderClear =
-            !far || (!layout.hitsRun(lb, clearance: 0) && !layout.hitsBox(lb));
+        final leaderClear = !far ||
+            (!layout.hitsRun(lb, clearance: 0) &&
+                !layout.hitsBox(lb) &&
+                !placedLeaders
+                    .any((p) => _leadersCross(p, (cx, cy, lx, ly))));
         // Fix round 6 part 2 (T10) — the bubble is tested against every run
         // and flow chevron on the FIRST ring too (it used to skip the run test
         // there, so bubble B sat on the FH-L1 run over its chevron). Its box
@@ -832,6 +842,7 @@ PlanAnnotations layoutPlanAnnotations({
       // Round B — a leader: the annotation pen.
       mLines.add(PlanMarkLine(leadX, leadY, ex, ey, fine: true));
       layout.addRun(null, leadX, leadY, ex, ey);
+      placedLeaders.add((leadX, leadY, ex, ey));
     }
     mCircles.add(PlanMarkCircle(bx, by, rb));
     mTexts.add(PlanMarkText(bx - helveticaTextWidth(d.letter, lts) / 2,
@@ -1424,4 +1435,22 @@ PlanAnnotations layoutPlanAnnotations({
       elementAnchorsPx: anchors,
       optionalPlaced: optionalPlaced,
       optionalSkipped: optionalSkipped);
+}
+
+/// Consultant-draft round D — a PROPER crossing of two leader segments
+/// (shared endpoints and collinear touches do not count).
+bool _leadersCross(
+    (double, double, double, double) a, (double, double, double, double) b) {
+  final (ax, ay, bx, by) = a;
+  final (cx, cy, dx, dy) = b;
+  double orient(
+          double px, double py, double qx, double qy, double rx, double ry) =>
+      (qx - px) * (ry - py) - (qy - py) * (rx - px);
+  final d1 = orient(cx, cy, dx, dy, ax, ay);
+  final d2 = orient(cx, cy, dx, dy, bx, by);
+  final d3 = orient(ax, ay, bx, by, cx, cy);
+  final d4 = orient(ax, ay, bx, by, dx, dy);
+  const eps = 1e-9;
+  return ((d1 > eps && d2 < -eps) || (d1 < -eps && d2 > eps)) &&
+      ((d3 > eps && d4 < -eps) || (d3 < -eps && d4 > eps));
 }

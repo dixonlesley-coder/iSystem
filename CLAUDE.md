@@ -327,6 +327,8 @@ result exists, so a blank launch is byte-identical (goldens shift only by the sm
 
 **Consultant-draft round C — inline service letters (2026-11-28)**: on the issued plans and M-5nn detail sheets every single-line run of at least 25 paper mm carries its service code (CW / HW / D / V / RW / SA / RA / EA / SP / FH) in a gap of the line, placed LAST by `layoutPlanAnnotations(inlineServiceCodes:)` only where the shared reservation is clear (nothing earlier moves) and drawn by the PDF and DXF from one result (`PlanAnnotations.inlineCodes`, `planRunSegmentsWithGaps`); the legend swatch widens to 34 pt and shows the code; the app's issued plan set passes the flag (default off, byte-identical); pre-check class L1 holds every legend service printed inline somewhere in the plan set.
 
+**Consultant-draft round D — architectural background (2026-11-28)**: an imported DXF / DWG / PDF floor plan prints FIRST beneath every issued plan in screened grey (0.75) at the 0.13 mm background pen (`kUnderlayStrokePt`), on DXF layer `G-ANNO-UNDR`; a PDF-backed page is reduced to faded luminance grey (`fadeBgraToRgb`); the electrical-layout DXF now carries the same vector background as its PDF (`electricalPlanToDxf(underlay:)`), so a plan's PDF and DXF carry it together or not at all (raster stays PDF-only, detail sheets carry none); the showcase office loads a generated background (`referenceBackgroundDxf`), and detail-bubble leaders never cross; pre-check BG1.
+
 ## Conventions
 
 - **Riverpod**: `Notifier`/`NotifierProvider` for mutable state, `Provider` for

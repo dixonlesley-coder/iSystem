@@ -3139,6 +3139,9 @@ Future<bool> writeSubmittalPackageToDir(
             // is the PDF twin's own fit (same args, underlay frame + real
             // title block included), so the two sheets stamp one scale.
             metersPerPixel: metersPerPixel,
+            // Consultant-draft round D — the same vector background the PDF
+            // twin strokes (a raster one stays PDF-only).
+            underlay: underlay is VectorPlanUnderlay ? underlay : null,
             plottedScaleDenominator: electricalPlanPlottedScaleDenominator(
               data: ePlan,
               projectName: base,
