@@ -14,6 +14,8 @@ library;
 
 import 'package:flutter/widgets.dart' show immutable;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:mechx_engine/report/drawing_chrome.dart'
+    show ChromeRevision, DrawingChrome;
 import 'package:mechx_engine/standards/sni.dart' show Revision;
 
 import '../ui/strings/app_strings.dart';
@@ -31,6 +33,14 @@ class DocumentControl {
   final String? checkedBy;
   final String? approvedBy;
 
+  /// Consultant-draft round A (2026-11-28) — the project identity every
+  /// issued drawing's title block prints (OWNER / CONSULTANT / ADDRESS /
+  /// STATUS rows) and the cover lists; each null ⇒ no row.
+  final String? ownerName;
+  final String? consultantName;
+  final String? projectAddress;
+  final String? issueStatus;
+
   /// The revision history (date + description), oldest-first — the same
   /// `Revision` value object the calc reports already render.
   final List<Revision> revisions;
@@ -42,24 +52,82 @@ class DocumentControl {
     this.preparedBy,
     this.checkedBy,
     this.approvedBy,
+    this.ownerName,
+    this.consultantName,
+    this.projectAddress,
+    this.issueStatus,
     this.revisions = const [],
   });
 
-  /// A copy with [revisions] replaced. The six identity fields are NOT covered
+  /// A copy with [revisions] replaced. The identity fields are NOT covered
   /// here (unlike `CommercialSettings.copyWith`): each is independently
   /// nullable, so a plain `field ?? this.field` copyWith couldn't distinguish
-  /// "leave unchanged" from "clear to null" — the string setters below build
-  /// the replacement directly instead.
-  DocumentControl copyWithRevisions(List<Revision> revisions) => DocumentControl(
-        documentNumber: documentNumber,
-        revisionTag: revisionTag,
-        clientName: clientName,
-        preparedBy: preparedBy,
-        checkedBy: checkedBy,
-        approvedBy: approvedBy,
-        revisions: revisions,
-      );
+  /// "leave unchanged" from "clear to null" — the string setters below go
+  /// through [_withField] instead.
+  DocumentControl copyWithRevisions(List<Revision> revisions) =>
+      _withField(revisions: revisions);
+
+  static const Object _keep = Object();
+
+  /// The ONE copy the setters use: a field left at [_keep] keeps its value, a
+  /// passed value (null included) replaces it.
+  DocumentControl _withField({
+    Object? documentNumber = _keep,
+    Object? revisionTag = _keep,
+    Object? clientName = _keep,
+    Object? preparedBy = _keep,
+    Object? checkedBy = _keep,
+    Object? approvedBy = _keep,
+    Object? ownerName = _keep,
+    Object? consultantName = _keep,
+    Object? projectAddress = _keep,
+    Object? issueStatus = _keep,
+    List<Revision>? revisions,
+  }) {
+    String? pick(Object? v, String? current) =>
+        identical(v, _keep) ? current : v as String?;
+    return DocumentControl(
+      documentNumber: pick(documentNumber, this.documentNumber),
+      revisionTag: pick(revisionTag, this.revisionTag),
+      clientName: pick(clientName, this.clientName),
+      preparedBy: pick(preparedBy, this.preparedBy),
+      checkedBy: pick(checkedBy, this.checkedBy),
+      approvedBy: pick(approvedBy, this.approvedBy),
+      ownerName: pick(ownerName, this.ownerName),
+      consultantName: pick(consultantName, this.consultantName),
+      projectAddress: pick(projectAddress, this.projectAddress),
+      issueStatus: pick(issueStatus, this.issueStatus),
+      revisions: revisions ?? this.revisions,
+    );
+  }
 }
+
+/// Consultant-draft round A — [chrome] stamped with [doc]'s project identity
+/// (owner / consultant / address / issue status) and its recorded revisions,
+/// so every issued drawing's title block prints the SAME identity rows and
+/// revision table. Every app chrome builder (plan, electrical layout, riser,
+/// single-line, electrical export, front matter) goes through this. Nothing
+/// set ⇒ the chrome's rows are unchanged.
+DrawingChrome applyDocumentIdentity(DrawingChrome chrome, DocumentControl doc) =>
+    chrome.withDocumentIdentity(
+      ownerName: doc.ownerName,
+      consultantName: doc.consultantName,
+      projectAddress: doc.projectAddress,
+      issueStatus: doc.issueStatus,
+      revisions: [
+        for (final r in doc.revisions)
+          ChromeRevision(rev: r.rev, date: r.date, description: r.description),
+      ],
+    );
+
+/// Quick-fill issue statuses the Document control card offers (the field
+/// stays free text).
+const kIssueStatusPresets = <String>[
+  'UNTUK TENDER',
+  'UNTUK KONSTRUKSI',
+  'UNTUK PERSETUJUAN',
+  'AS BUILT',
+];
 
 /// The mutable document-control identity. Edited by a future "Document
 /// control" inspector card; loaded / saved with the project via
@@ -103,75 +171,56 @@ class DocumentControlController extends Notifier<DocumentControl> {
         d.preparedBy ?? '\u0002',
         d.checkedBy ?? '\u0002',
         d.approvedBy ?? '\u0002',
-        for (final r in d.revisions) '${r.date}\u0001${r.description}',
+        d.ownerName ?? '\u0002',
+        d.consultantName ?? '\u0002',
+        d.projectAddress ?? '\u0002',
+        d.issueStatus ?? '\u0002',
+        for (final r in d.revisions)
+          '${r.rev}\u0001${r.date}\u0001${r.description}',
       ].join('\u0000');
 
   /// Set / clear the document number. An empty/whitespace string clears it
   /// (stored as null, matching the persisted "absent ⇒ null" contract).
-  void setDocumentNumber(String? value) => _commit(DocumentControl(
-        documentNumber: _normalize(value),
-        revisionTag: state.revisionTag,
-        clientName: state.clientName,
-        preparedBy: state.preparedBy,
-        checkedBy: state.checkedBy,
-        approvedBy: state.approvedBy,
-        revisions: state.revisions,
-      ));
+  void setDocumentNumber(String? value) =>
+      _commit(state._withField(documentNumber: _normalize(value)));
 
-  void setRevisionTag(String? value) => _commit(DocumentControl(
-        documentNumber: state.documentNumber,
-        revisionTag: _normalize(value),
-        clientName: state.clientName,
-        preparedBy: state.preparedBy,
-        checkedBy: state.checkedBy,
-        approvedBy: state.approvedBy,
-        revisions: state.revisions,
-      ));
+  void setRevisionTag(String? value) =>
+      _commit(state._withField(revisionTag: _normalize(value)));
 
-  void setClientName(String? value) => _commit(DocumentControl(
-        documentNumber: state.documentNumber,
-        revisionTag: state.revisionTag,
-        clientName: _normalize(value),
-        preparedBy: state.preparedBy,
-        checkedBy: state.checkedBy,
-        approvedBy: state.approvedBy,
-        revisions: state.revisions,
-      ));
+  void setClientName(String? value) =>
+      _commit(state._withField(clientName: _normalize(value)));
 
-  void setPreparedBy(String? value) => _commit(DocumentControl(
-        documentNumber: state.documentNumber,
-        revisionTag: state.revisionTag,
-        clientName: state.clientName,
-        preparedBy: _normalize(value),
-        checkedBy: state.checkedBy,
-        approvedBy: state.approvedBy,
-        revisions: state.revisions,
-      ));
+  void setPreparedBy(String? value) =>
+      _commit(state._withField(preparedBy: _normalize(value)));
 
-  void setCheckedBy(String? value) => _commit(DocumentControl(
-        documentNumber: state.documentNumber,
-        revisionTag: state.revisionTag,
-        clientName: state.clientName,
-        preparedBy: state.preparedBy,
-        checkedBy: _normalize(value),
-        approvedBy: state.approvedBy,
-        revisions: state.revisions,
-      ));
+  void setCheckedBy(String? value) =>
+      _commit(state._withField(checkedBy: _normalize(value)));
 
-  void setApprovedBy(String? value) => _commit(DocumentControl(
-        documentNumber: state.documentNumber,
-        revisionTag: state.revisionTag,
-        clientName: state.clientName,
-        preparedBy: state.preparedBy,
-        checkedBy: state.checkedBy,
-        approvedBy: _normalize(value),
-        revisions: state.revisions,
-      ));
+  void setApprovedBy(String? value) =>
+      _commit(state._withField(approvedBy: _normalize(value)));
 
-  /// Append one revision row (date + description) to the history.
-  void addRevision(String date, String description) {
+  /// Consultant-draft round A — the building owner (title-block OWNER row).
+  void setOwnerName(String? value) =>
+      _commit(state._withField(ownerName: _normalize(value)));
+
+  /// The design consultant (title-block CONSULTANT row).
+  void setConsultantName(String? value) =>
+      _commit(state._withField(consultantName: _normalize(value)));
+
+  /// The project site address (title-block ADDRESS row).
+  void setProjectAddress(String? value) =>
+      _commit(state._withField(projectAddress: _normalize(value)));
+
+  /// The issue status (title-block STATUS row; free text, e.g. one of
+  /// [kIssueStatusPresets]).
+  void setIssueStatus(String? value) =>
+      _commit(state._withField(issueStatus: _normalize(value)));
+
+  /// Append one revision row (date + description, optional [rev] tag) to the
+  /// history.
+  void addRevision(String date, String description, {String rev = ''}) {
     _commit(state.copyWithRevisions(
-        [...state.revisions, Revision(date, description)]));
+        [...state.revisions, Revision(date, description, rev: rev.trim())]));
   }
 
   /// Remove the revision at [index] (no-op if out of range).

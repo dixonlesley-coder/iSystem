@@ -1880,7 +1880,8 @@ DrawingChrome issuableChrome(
       sheetId: sheetId,
       floorIndex: floorIndex,
       fireBreakTankIds: ref.read(fireBreakTankIdsProvider));
-  return DrawingChrome(
+  return applyDocumentIdentity(
+      DrawingChrome(
     sheetIndex: idx >= 0 ? idx + 1 : null,
     sheetTotal: sheets.isNotEmpty ? sheets.length : null,
     legendServices: legend,
@@ -1906,7 +1907,8 @@ DrawingChrome issuableChrome(
     checkedBy: doc.checkedBy,
     approvedBy: doc.approvedBy,
     dateString: DateTime.now().toIso8601String().split('T').first,
-  );
+  ),
+      doc);
 }
 
 /// Export the current sheet/floor's drawn network as a DXF drawing file.
@@ -2656,7 +2658,8 @@ Future<bool> writeSubmittalPackageToDir(
   final elecPlanSheetIds = electricalLayoutSheetIds(ref);
   DrawingChrome elecPlanChrome(String sheetId) {
     final k = elecPlanSheetIds.indexOf(sheetId) + 1;
-    return DrawingChrome(
+    return applyDocumentIdentity(
+      DrawingChrome(
       sheetIndex: k,
       sheetTotal: elecPlanSheetIds.length,
       drawingNumber: sheetDrawingNumber(
@@ -2670,7 +2673,8 @@ Future<bool> writeSubmittalPackageToDir(
       checkedBy: doc.checkedBy,
       approvedBy: doc.approvedBy,
       dateString: today,
-    );
+    ),
+      doc);
   }
 
   // Drawing-review D1 — the three front-matter sheets are drawings of the set
@@ -2846,6 +2850,10 @@ Future<bool> writeSubmittalPackageToDir(
     projectName: base,
     drawings: drawingList,
     clientName: doc.clientName,
+    ownerName: doc.ownerName,
+    consultantName: doc.consultantName,
+    projectAddress: doc.projectAddress,
+    issueStatus: doc.issueStatus,
     coverDrawingNumber: frontMatterNumbers.first,
     revision: doc.revisionTag,
     date: today,
@@ -2882,7 +2890,8 @@ Future<bool> writeSubmittalPackageToDir(
           frontMatterNumbers[1],
         frontMatterNumbers[2],
       ],
-      chrome: DrawingChrome(
+      chrome: applyDocumentIdentity(
+      DrawingChrome(
         revisionNumber: doc.revisionTag,
         clientName: doc.clientName,
         drawnBy: doc.preparedBy,
@@ -2890,6 +2899,7 @@ Future<bool> writeSubmittalPackageToDir(
         approvedBy: doc.approvedBy,
         dateString: today,
       ),
+      doc),
       projectName: base,
     ),
   );

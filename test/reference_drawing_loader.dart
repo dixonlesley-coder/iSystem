@@ -178,7 +178,13 @@ final List<RefDrawingSpec> kRefDrawingSpecs = [
   ),
 ];
 
-Future<void> loadRefDrawingSpec(ProviderContainer c, RefDrawingSpec spec) async {
+/// [showcase] (consultant-draft presentation round) dresses the issued set the
+/// way a consultant's tender issue reads — owner / consultant / address /
+/// issue status and a recorded revision history. Only the drawing-set export
+/// passes it (for the office), so every other test using this loader stays
+/// byte-identical and no pin moves.
+Future<void> loadRefDrawingSpec(ProviderContainer c, RefDrawingSpec spec,
+    {bool showcase = false}) async {
   final b = spec.build();
   c.read(sheetsControllerProvider.notifier).loadSheets(
     [
@@ -232,4 +238,18 @@ Future<void> loadRefDrawingSpec(ProviderContainer c, RefDrawingSpec spec) async 
     ..setCheckedBy('CD')
     ..setApprovedBy('EF')
     ..setRevisionTag('A');
+  if (showcase) applyRefShowcaseIdentity(c);
+}
+
+/// Consultant-draft round A — the showcase project identity (title-block
+/// OWNER / CONSULTANT / ADDRESS / STATUS rows and a two-row revision table).
+void applyRefShowcaseIdentity(ProviderContainer c) {
+  c.read(documentControlProvider.notifier)
+    ..setOwnerName('PT Graha Nusantara Properti')
+    ..setConsultantName('PT Rekayasa MEP Indonesia')
+    ..setProjectAddress('Jl. Jenderal Sudirman Kav. 52-53, Senayan, '
+        'Kebayoran Baru, Jakarta Selatan 12190')
+    ..setIssueStatus('UNTUK TENDER')
+    ..addRevision('2026-10-15', 'Konsep desain MEP', rev: '0')
+    ..addRevision('2026-11-20', 'Untuk tender', rev: 'A');
 }

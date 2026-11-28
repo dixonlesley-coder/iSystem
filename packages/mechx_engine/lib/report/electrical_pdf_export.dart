@@ -150,7 +150,8 @@ double sldSinglePageMinLabelPt(SldSheet sheet,
               pageH: _pageH,
               margin: _margin,
               projectName: projectName,
-              scaleTextOverride: chrome.scaleText ?? 'NTS',
+              scaleTextOverride: chrome.scaleText ??
+                  titleBlockScaleText(null, kSchematicPaperLabel),
               titleTextOverride: diagramTitle)
           .height
       : null;
@@ -356,7 +357,8 @@ String _sldPageContent({
           pageH: _pageH,
           margin: _margin,
           projectName: projectName,
-          scaleTextOverride: effChrome.scaleText ?? 'NTS',
+          scaleTextOverride: effChrome.scaleText ??
+              titleBlockScaleText(null, kSchematicPaperLabel),
           titleTextOverride: diagramTitle)
       : null;
   final titleBlockH = _sldTitleStripH(sheet, tb?.height);

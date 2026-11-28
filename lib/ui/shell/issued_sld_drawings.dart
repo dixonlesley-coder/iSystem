@@ -48,7 +48,8 @@ DrawingChrome issuedSldChrome(
   int index = 1,
 }) {
   final doc = ref.read(documentControlProvider);
-  return DrawingChrome(
+  return applyDocumentIdentity(
+      DrawingChrome(
     sheetIndex: 1,
     sheetTotal: 1,
     drawingNumber: sheetDrawingNumber(
@@ -59,7 +60,8 @@ DrawingChrome issuedSldChrome(
     checkedBy: doc.checkedBy,
     approvedBy: doc.approvedBy,
     dateString: DateTime.now().toIso8601String().split('T').first,
-  );
+  ),
+      doc);
 }
 
 /// The mechanical riser single-line for [focus] (null = all systems, the

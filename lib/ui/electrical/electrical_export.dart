@@ -63,7 +63,8 @@ DrawingChrome electricalExportChrome(WidgetRef ref,
     int index = 1,
     DrawingSeries series = DrawingSeries.electricalDetail}) {
   final doc = ref.read(documentControlProvider);
-  return DrawingChrome(
+  return applyDocumentIdentity(
+      DrawingChrome(
     sheetIndex: sheetIndex,
     sheetTotal: sheetTotal,
     drawingNumber: sheetDrawingNumber(
@@ -74,7 +75,8 @@ DrawingChrome electricalExportChrome(WidgetRef ref,
     checkedBy: doc.checkedBy,
     approvedBy: doc.approvedBy,
     dateString: DateTime.now().toIso8601String().split('T').first,
-  );
+  ),
+      doc);
 }
 
 /// Round 34 (electrical-drawings-4-standalone-layout-dwg-number) — the rail

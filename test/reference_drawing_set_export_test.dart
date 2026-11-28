@@ -47,7 +47,10 @@ void main() {
     testWidgets('export the ${spec.key} drawing set', (tester) async {
       final c = ProviderContainer();
       addTearDown(c.dispose);
-      await tester.runAsync(() => loadRefDrawingSpec(c, spec));
+      // Consultant-draft presentation round — the office is the showcase
+      // (owner / consultant / address / status + revisions).
+      await tester.runAsync(
+          () => loadRefDrawingSpec(c, spec, showcase: spec.key == 'office'));
       late WidgetRef ref;
       await tester.pumpWidget(UncontrolledProviderScope(
         container: c,

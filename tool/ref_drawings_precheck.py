@@ -45,6 +45,11 @@ MIN_PT = 7.0
 GLYPH_OK = set('ØøÆæ·°²³±×÷µΩ—–…éèáàüöäÉ≤≥‰’‘“”•√∆ΔΣ')
 TB_LABELS = ['PROJECT', 'TITLE', 'DWG NO', 'REV', 'SCALE', 'DATE', 'DRAWN',
              'CHECKED', 'APPROVED', 'SHEET']
+# Consultant-draft round A — the OPTIONAL identity rows a title block prints
+# only when set (between PROJECT and TITLE, and STATUS after REV).
+TB_OPTIONAL = ['ADDRESS', 'OWNER', 'CLIENT', 'CONSULTANT', 'STATUS']
+# A wrapped value's continuation line joins its row (TITLE, ADDRESS).
+TB_WRAPPED = ('TITLE', 'ADDRESS')
 
 
 def sh(*args):
@@ -78,11 +83,11 @@ def title_block(text):
     if not starts:
         return None
     i0 = starts[-1]
-    tb = OrderedDict((k, None) for k in TB_LABELS)
+    tb = OrderedDict((k, None) for k in TB_LABELS + TB_OPTIONAL)
     cur = None
-    for l in lines[i0:i0 + 40]:
+    for l in lines[i0:i0 + 48]:
         hit = None
-        for k in TB_LABELS:
+        for k in TB_LABELS + TB_OPTIONAL:
             if l == k or l.startswith(k + ' '):
                 hit = k
                 break
@@ -92,8 +97,16 @@ def title_block(text):
             tb[hit] = v if v else (tb[hit] or '')
             if hit == 'SHEET':
                 break
-        elif cur == 'TITLE' and l:
-            tb['TITLE'] = (tb['TITLE'] + ' ' + l).strip()
+        elif cur in TB_WRAPPED and l:
+            tb[cur] = ((tb[cur] or '') + ' ' + l).strip()
+    # The revision table (round A) prints directly BEFORE the PROJECT row:
+    # its header 'REV DATE DESCRIPTION' then one line per printed row.
+    rev = None
+    for j in range(i0 - 1, max(-1, i0 - 20), -1):
+        if re.match(r'^REV\s+DATE\s+DESCRIPTION$', lines[j]):
+            rev = [l for l in lines[j + 1:i0] if l]
+            break
+    tb['_REVTABLE'] = rev
     return tb
 
 
@@ -2218,6 +2231,47 @@ def run_building(root, b):
 
     # Fix round 6 classes.
     round6_checks(bdir, project, pages, emit, lines)
+
+    # TB2 (consultant-draft round A) — the optional identity rows and the
+    # revision table are SET-wide: each optional row prints one value on
+    # every drawing title block (none, or the same on all), and a printed
+    # revision table has identical rows on every sheet. The report-typeset
+    # equipment schedule (M-601, its own A4 sheet block) is not a drawing
+    # title block and is left out.
+    lines += ['', '## TB2 - title-block identity rows and revision table '
+              'agree across the set']
+    tbs = [pg for pg in pages if pg['tb'] is not None
+           and not pg['stem'].endswith('equipment-schedule')]
+    for k in TB_OPTIONAL:
+        vals = {}
+        for pg in tbs:
+            v = (pg['tb'].get(k) or '').strip()
+            vals.setdefault(v, []).append(
+                f'{short(pg["stem"], project)} p{pg["page"]}')
+        if set(vals) == {''}:
+            emit('TB2', 'N-A', k, 'row not printed on any sheet')
+        elif len(vals) == 1:
+            emit('TB2', 'PASS', k, f'"{next(iter(vals))}" on all '
+                 f'{len(tbs)} title blocks')
+        else:
+            emit('TB2', 'FAIL', k, '; '.join(
+                f'"{v or "(missing)"}" on {len(w)} ({", ".join(w[:3])})'
+                for v, w in vals.items()))
+    revs = {}
+    for pg in tbs:
+        r = pg['tb'].get('_REVTABLE')
+        key = '' if r is None else ' | '.join(r)
+        revs.setdefault(key, []).append(
+            f'{short(pg["stem"], project)} p{pg["page"]}')
+    if set(revs) == {''}:
+        emit('TB2', 'N-A', 'revision table', 'no revision table printed')
+    elif len(revs) == 1:
+        emit('TB2', 'PASS', 'revision table',
+             f'{next(iter(revs))} on all {len(tbs)} title blocks')
+    else:
+        emit('TB2', 'FAIL', 'revision table', '; '.join(
+            f'"{v or "(none)"}" on {len(w)} ({", ".join(w[:3])})'
+            for v, w in revs.items()))
 
     # 24 — cross-document figures.
     lines += ['', '## Item 24 - cross-document figures']

@@ -22,6 +22,18 @@ import '../network/network.dart';
 import 'plan_symbols.dart' show planComponentPrims;
 import 'sld_sheet.dart';
 
+/// Consultant-draft round A (2026-11-28) — one row of a drawing's REVISION
+/// table: the revision tag ([rev], `''` for a legacy row recorded without one
+/// — a blank REV cell), its date and description, all pre-formatted by the
+/// caller (the engine never reads the clock).
+class ChromeRevision {
+  final String rev;
+  final String date;
+  final String description;
+  const ChromeRevision(
+      {this.rev = '', required this.date, required this.description});
+}
+
 /// The issuable-document parameters a caller stamps onto an exported drawing.
 /// All fields are optional; the renderers draw only the parts that are present,
 /// so a partially-filled block (e.g. drawing number but no revision) is fine.
@@ -101,6 +113,29 @@ class DrawingChrome {
   /// per-render `scaleTextOverride` param takes precedence when supplied.
   final String? scaleText;
 
+  // ── Consultant-draft round A (2026-11-28) — the project identity a
+  // consultant's title block carries. Each prints its own row only when set
+  // (an unset field prints nothing, so a sheet without them is unchanged). ──
+
+  /// The building OWNER (title-block OWNER row).
+  final String? ownerName;
+
+  /// The design CONSULTANT issuing the drawing (title-block CONSULTANT row).
+  final String? consultantName;
+
+  /// The project site ADDRESS (title-block ADDRESS row, wrapped to at most
+  /// two lines — [titleBlockValueLines]).
+  final String? projectAddress;
+
+  /// The ISSUE STATUS stamped on the sheet (`UNTUK TENDER`, `AS BUILT`…;
+  /// title-block STATUS row).
+  final String? issueStatus;
+
+  /// The recorded revisions, oldest first. Empty ⇒ no revision table; else
+  /// [titleBlockRevisionRows] prints the latest [kTitleBlockMaxRevisionRows]
+  /// above the title block.
+  final List<ChromeRevision> revisions;
+
   const DrawingChrome({
     this.drawingNumber,
     this.revisionNumber,
@@ -119,6 +154,11 @@ class DrawingChrome {
     this.approvedBy,
     this.dateString,
     this.scaleText,
+    this.ownerName,
+    this.consultantName,
+    this.projectAddress,
+    this.issueStatus,
+    this.revisions = const [],
   });
 
   /// True when nothing would be drawn — lets a caller skip chrome entirely and
@@ -137,7 +177,12 @@ class DrawingChrome {
       checkedBy == null &&
       approvedBy == null &&
       dateString == null &&
-      scaleText == null;
+      scaleText == null &&
+      ownerName == null &&
+      consultantName == null &&
+      projectAddress == null &&
+      issueStatus == null &&
+      revisions.isEmpty;
 
   /// The "X of Y" sheet counter text, or null when neither part is set.
   String? get sheetCounter {
@@ -147,118 +192,90 @@ class DrawingChrome {
     return '$i of $t';
   }
 
-  /// A copy with the TITLE row overridden (every other field kept) — Round 14:
-  /// a submittal plan stamps its register title ([drawingSeriesTitle]).
-  DrawingChrome withTitle(String? title) => DrawingChrome(
-        drawingNumber: drawingNumber,
+  static const Object _keep = Object();
+
+  /// The ONE copy every `with*` below goes through: each named argument left
+  /// at [_keep] (or null for the lists) keeps this chrome's value, so a field
+  /// added to the class is carried by every copy without editing each one.
+  DrawingChrome _copy({
+    Object? drawingNumber = _keep,
+    Object? sheetIndex = _keep,
+    Object? sheetTotal = _keep,
+    List<ServiceType>? legendServices,
+    List<String>? legendNotes,
+    List<NodeComponent>? legendSymbols,
+    Object? legendSymbolNames = _keep,
+    Object? drawingTitle = _keep,
+    Object? ownerName = _keep,
+    Object? consultantName = _keep,
+    Object? projectAddress = _keep,
+    Object? issueStatus = _keep,
+    List<ChromeRevision>? revisions,
+  }) =>
+      DrawingChrome(
+        drawingNumber: identical(drawingNumber, _keep)
+            ? this.drawingNumber
+            : drawingNumber as String?,
         revisionNumber: revisionNumber,
-        sheetIndex: sheetIndex,
-        sheetTotal: sheetTotal,
+        sheetIndex:
+            identical(sheetIndex, _keep) ? this.sheetIndex : sheetIndex as int?,
+        sheetTotal:
+            identical(sheetTotal, _keep) ? this.sheetTotal : sheetTotal as int?,
         northAngleRad: northAngleRad,
-        legendServices: legendServices,
-        legendNotes: legendNotes,
-        legendSymbols: legendSymbols,
-        legendSymbolNames: legendSymbolNames,
+        legendServices: legendServices ?? this.legendServices,
+        legendNotes: legendNotes ?? this.legendNotes,
+        legendSymbols: legendSymbols ?? this.legendSymbols,
+        legendSymbolNames: identical(legendSymbolNames, _keep)
+            ? this.legendSymbolNames
+            : legendSymbolNames as List<String>?,
         scaleBarLabel: scaleBarLabel,
         clientName: clientName,
-        drawingTitle: title,
+        drawingTitle: identical(drawingTitle, _keep)
+            ? this.drawingTitle
+            : drawingTitle as String?,
         drawnBy: drawnBy,
         checkedBy: checkedBy,
         approvedBy: approvedBy,
         dateString: dateString,
         scaleText: scaleText,
+        ownerName:
+            identical(ownerName, _keep) ? this.ownerName : ownerName as String?,
+        consultantName: identical(consultantName, _keep)
+            ? this.consultantName
+            : consultantName as String?,
+        projectAddress: identical(projectAddress, _keep)
+            ? this.projectAddress
+            : projectAddress as String?,
+        issueStatus: identical(issueStatus, _keep)
+            ? this.issueStatus
+            : issueStatus as String?,
+        revisions: revisions ?? this.revisions,
       );
+
+  /// A copy with the TITLE row overridden (every other field kept) — Round 14:
+  /// a submittal plan stamps its register title ([drawingSeriesTitle]).
+  DrawingChrome withTitle(String? title) => _copy(drawingTitle: title);
 
   /// Drawing-review D1 — a copy stamping [number] as the drawing number
   /// (every other field kept): one PAGE of a front-matter set carries its own
   /// `G-00x` number.
-  DrawingChrome withDrawingNumber(String? number) => DrawingChrome(
-        drawingNumber: number,
-        revisionNumber: revisionNumber,
-        sheetIndex: sheetIndex,
-        sheetTotal: sheetTotal,
-        northAngleRad: northAngleRad,
-        legendServices: legendServices,
-        legendNotes: legendNotes,
-        legendSymbols: legendSymbols,
-        legendSymbolNames: legendSymbolNames,
-        scaleBarLabel: scaleBarLabel,
-        clientName: clientName,
-        drawingTitle: drawingTitle,
-        drawnBy: drawnBy,
-        checkedBy: checkedBy,
-        approvedBy: approvedBy,
-        dateString: dateString,
-        scaleText: scaleText,
-      );
+  DrawingChrome withDrawingNumber(String? number) =>
+      _copy(drawingNumber: number);
 
   /// Drawing review R1 — a copy stamping SHEET [index] of [total] (every
   /// other field kept).
-  DrawingChrome withSheetCounter(int index, int total) => DrawingChrome(
-        drawingNumber: drawingNumber,
-        revisionNumber: revisionNumber,
-        sheetIndex: index,
-        sheetTotal: total,
-        northAngleRad: northAngleRad,
-        legendServices: legendServices,
-        legendNotes: legendNotes,
-        legendSymbols: legendSymbols,
-        legendSymbolNames: legendSymbolNames,
-        scaleBarLabel: scaleBarLabel,
-        clientName: clientName,
-        drawingTitle: drawingTitle,
-        drawnBy: drawnBy,
-        checkedBy: checkedBy,
-        approvedBy: approvedBy,
-        dateString: dateString,
-        scaleText: scaleText,
-      );
+  DrawingChrome withSheetCounter(int index, int total) =>
+      _copy(sheetIndex: index, sheetTotal: total);
 
   /// Round 33 — a copy with [notes] appended to [legendNotes] (every other
   /// field kept); no notes ⇒ this same object (byte-identical).
-  DrawingChrome withLegendNotes(List<String> notes) => notes.isEmpty
-      ? this
-      : DrawingChrome(
-          drawingNumber: drawingNumber,
-          revisionNumber: revisionNumber,
-          sheetIndex: sheetIndex,
-          sheetTotal: sheetTotal,
-          northAngleRad: northAngleRad,
-          legendServices: legendServices,
-          legendNotes: [...legendNotes, ...notes],
-          legendSymbols: legendSymbols,
-          legendSymbolNames: legendSymbolNames,
-          scaleBarLabel: scaleBarLabel,
-          clientName: clientName,
-          drawingTitle: drawingTitle,
-          drawnBy: drawnBy,
-          checkedBy: checkedBy,
-          approvedBy: approvedBy,
-          dateString: dateString,
-          scaleText: scaleText,
-        );
+  DrawingChrome withLegendNotes(List<String> notes) =>
+      notes.isEmpty ? this : _copy(legendNotes: [...legendNotes, ...notes]);
 
   /// Fix round 3 (O1, 2026-11-13) — a copy whose [legendNotes] are
   /// REPLACED by [notes] (every other field kept).
-  DrawingChrome withLegendNotesReplaced(List<String> notes) => DrawingChrome(
-        drawingNumber: drawingNumber,
-        revisionNumber: revisionNumber,
-        sheetIndex: sheetIndex,
-        sheetTotal: sheetTotal,
-        northAngleRad: northAngleRad,
-        legendServices: legendServices,
-        legendNotes: notes,
-        legendSymbols: legendSymbols,
-        legendSymbolNames: legendSymbolNames,
-        scaleBarLabel: scaleBarLabel,
-        clientName: clientName,
-        drawingTitle: drawingTitle,
-        drawnBy: drawnBy,
-        checkedBy: checkedBy,
-        approvedBy: approvedBy,
-        dateString: dateString,
-        scaleText: scaleText,
-      );
+  DrawingChrome withLegendNotesReplaced(List<String> notes) =>
+      _copy(legendNotes: notes);
 
   /// Fix round F6 (2026-11-13) — a copy whose legend keeps only the
   /// [services] and [symbols] for which [keepService] / [keepSymbol] hold
@@ -269,12 +286,7 @@ class DrawingChrome {
     required bool Function(NodeComponent) keepSymbol,
     List<String> Function(List<String> notes)? narrowNotes,
   }) =>
-      DrawingChrome(
-        drawingNumber: drawingNumber,
-        revisionNumber: revisionNumber,
-        sheetIndex: sheetIndex,
-        sheetTotal: sheetTotal,
-        northAngleRad: northAngleRad,
+      _copy(
         legendServices: [
           for (final s in legendServices)
             if (keepService(s)) s,
@@ -290,14 +302,6 @@ class DrawingChrome {
                 for (var i = 0; i < legendSymbols.length; i++)
                   if (keepSymbol(legendSymbols[i])) legendSymbolName(i),
               ],
-        scaleBarLabel: scaleBarLabel,
-        clientName: clientName,
-        drawingTitle: drawingTitle,
-        drawnBy: drawnBy,
-        checkedBy: checkedBy,
-        approvedBy: approvedBy,
-        dateString: dateString,
-        scaleText: scaleText,
       );
 
   /// Round 34 — a copy with [symbols] as [legendSymbols] (every other field
@@ -306,50 +310,36 @@ class DrawingChrome {
           {List<String>? names}) =>
       symbols.isEmpty
           ? this
-          : DrawingChrome(
-              drawingNumber: drawingNumber,
-              revisionNumber: revisionNumber,
-              sheetIndex: sheetIndex,
-              sheetTotal: sheetTotal,
-              northAngleRad: northAngleRad,
-              legendServices: legendServices,
-              legendNotes: legendNotes,
-              legendSymbols: symbols,
-              legendSymbolNames: names,
-              scaleBarLabel: scaleBarLabel,
-              clientName: clientName,
-              drawingTitle: drawingTitle,
-              drawnBy: drawnBy,
-              checkedBy: checkedBy,
-              approvedBy: approvedBy,
-              dateString: dateString,
-              scaleText: scaleText,
-            );
+          : _copy(legendSymbols: symbols, legendSymbolNames: names);
 
   /// A copy with the sheet counter overridden (every other field kept). A
   /// paginated exporter builds one chrome and re-stamps the per-page `i of N`
   /// through this so each page's SHEET row reads its own number without the
   /// caller reconstructing the whole value. A null argument leaves that part
   /// unchanged.
-  DrawingChrome withSheet(int? index, int? total) => DrawingChrome(
-        drawingNumber: drawingNumber,
-        revisionNumber: revisionNumber,
-        sheetIndex: index ?? sheetIndex,
-        sheetTotal: total ?? sheetTotal,
-        northAngleRad: northAngleRad,
-        legendServices: legendServices,
-        legendNotes: legendNotes,
-        legendSymbols: legendSymbols,
-        legendSymbolNames: legendSymbolNames,
-        scaleBarLabel: scaleBarLabel,
-        clientName: clientName,
-        drawingTitle: drawingTitle,
-        drawnBy: drawnBy,
-        checkedBy: checkedBy,
-        approvedBy: approvedBy,
-        dateString: dateString,
-        scaleText: scaleText,
-      );
+  DrawingChrome withSheet(int? index, int? total) =>
+      _copy(sheetIndex: index ?? sheetIndex, sheetTotal: total ?? sheetTotal);
+
+  /// Consultant-draft round A — a copy stamping the project identity rows
+  /// (OWNER / CONSULTANT / ADDRESS / STATUS) and the revision table (every
+  /// other field kept). A blank string is stored as null (no row).
+  DrawingChrome withDocumentIdentity({
+    String? ownerName,
+    String? consultantName,
+    String? projectAddress,
+    String? issueStatus,
+    List<ChromeRevision> revisions = const [],
+  }) {
+    String? clean(String? v) =>
+        (v == null || v.trim().isEmpty) ? null : v.trim();
+    return _copy(
+      ownerName: clean(ownerName),
+      consultantName: clean(consultantName),
+      projectAddress: clean(projectAddress),
+      issueStatus: clean(issueStatus),
+      revisions: revisions,
+    );
+  }
 }
 
 /// The discipline + number BAND a sheet belongs to in an issued MEP set — the
@@ -697,7 +687,15 @@ String pdfLegend(
 /// and [titleTextOverride] / [dateTextOverride] likewise win over
 /// [DrawingChrome.drawingTitle] / [DrawingChrome.dateString] (so an exporter
 /// with its own sheet-name/date params keeps them on the issued sheet).
-List<(String, String)> _titleBlockRows(
+///
+/// Consultant-draft round A (2026-11-28) — public: the ONE row model the PDF
+/// block ([pdfTitleBlock]) and every DXF title block (the plan
+/// [dxfTitleBlock], the single-line frame, the electrical layout frame) print
+/// from, in the order PROJECT, ADDRESS, OWNER, CLIENT, CONSULTANT, TITLE,
+/// DWG NO, REV, STATUS, SCALE, DATE, DRAWN, CHECKED, APPROVED, SHEET. The
+/// identity rows (ADDRESS / OWNER / CONSULTANT / STATUS) are value-gated like
+/// CLIENT, so a chrome without them is unchanged.
+List<(String, String)> titleBlockRows(
   DrawingChrome chrome,
   String projectName,
   String? scaleTextOverride, {
@@ -706,10 +704,14 @@ List<(String, String)> _titleBlockRows(
 }) {
   final rows = <(String, String)>[
     ('PROJECT', projectName),
+    ('ADDRESS', chrome.projectAddress ?? ''),
+    ('OWNER', chrome.ownerName ?? ''),
     ('CLIENT', chrome.clientName ?? ''),
+    ('CONSULTANT', chrome.consultantName ?? ''),
     ('TITLE', titleTextOverride ?? chrome.drawingTitle ?? ''),
     ('DWG NO', chrome.drawingNumber ?? ''),
     ('REV', chrome.revisionNumber ?? ''),
+    ('STATUS', chrome.issueStatus ?? ''),
     ('SCALE', scaleTextOverride ?? chrome.scaleText ?? ''),
     ('DATE', dateTextOverride ?? chrome.dateString ?? ''),
     ('DRAWN', chrome.drawnBy ?? ''),
@@ -725,12 +727,143 @@ List<(String, String)> _titleBlockRows(
   // value-gated. When the block carries NO real value at all (a fully-empty
   // chrome + blank project name) nothing is drawn, so an empty chrome stays
   // byte-identical to before this row set became uniform.
-  const signOffRows = {'DRAWN', 'CHECKED', 'APPROVED'};
   final hasValue = rows.any((r) => r.$2.trim().isNotEmpty);
   if (!hasValue) return const [];
   return rows
-      .where((r) => r.$2.trim().isNotEmpty || signOffRows.contains(r.$1))
+      .where((r) =>
+          r.$2.trim().isNotEmpty || kTitleBlockSignOffRows.contains(r.$1))
       .toList();
+}
+
+/// The N20 sign-off rows a title block keeps as ruled blank cells.
+const kTitleBlockSignOffRows = {'DRAWN', 'CHECKED', 'APPROVED'};
+
+/// Width (points) of a [pdfTitleBlock] VALUE cell: the block less its 52 pt
+/// label cell and 8 pt of padding — the width an ADDRESS row wraps to.
+const double kTitleBlockValueCellW = kPdfTitleBlockWidth - 52.0 - 8.0;
+
+/// Size (points) of a [pdfTitleBlock] value (every row but TITLE).
+const double kTitleBlockValuePt = 8.0;
+
+/// The most lines a wrapped ADDRESS row prints.
+const int kTitleBlockAddressMaxLines = 2;
+
+/// The printed LINES of title-block row ([label], [value]): ADDRESS wraps to
+/// at most [kTitleBlockAddressMaxLines] lines at [kTitleBlockValuePt] in the
+/// [kTitleBlockValueCellW] cell (Helvetica metrics; an overflow ends in
+/// `...`); every other row is its value on one line (TITLE wraps on its own
+/// in the PDF). The DXF writers print the SAME lines, so both formats of a
+/// sheet carry the same strings. Pure.
+List<String> titleBlockValueLines(String label, String value) {
+  if (label != 'ADDRESS') return [value];
+  return _wrapCapped(value, kTitleBlockValueCellW, kTitleBlockValuePt,
+      kTitleBlockAddressMaxLines);
+}
+
+/// Word-wrap [text] into at most [maxLines] lines of [width] at [size] in
+/// Helvetica; the words that do not fit end the last line with `...`.
+List<String> _wrapCapped(String text, double width, double size, int maxLines) {
+  final words =
+      text.trim().split(RegExp(r'\s+')).where((w) => w.isNotEmpty).toList();
+  if (words.isEmpty) return const [''];
+  double w(String s) => helveticaTextWidth(s, size);
+  String fit(String s) {
+    if (w(s) <= width) return s;
+    var t = s;
+    while (t.isNotEmpty && w('$t...') > width) {
+      t = t.substring(0, t.length - 1).trimRight();
+    }
+    return '$t...';
+  }
+
+  final lines = <String>[];
+  var cur = '';
+  var i = 0;
+  for (; i < words.length; i++) {
+    final cand = cur.isEmpty ? words[i] : '$cur ${words[i]}';
+    if (cur.isNotEmpty && w(cand) > width + 1e-9) {
+      if (lines.length == maxLines - 1) break;
+      lines.add(fit(cur));
+      cur = words[i];
+    } else {
+      cur = cand;
+    }
+  }
+  if (i < words.length) {
+    // The last allowed line takes every remaining word, cut to the cell.
+    final rest = [cur, ...words.sublist(i)].join(' ');
+    var t = rest;
+    while (t.isNotEmpty && w('$t...') > width) {
+      t = t.substring(0, t.length - 1).trimRight();
+    }
+    lines.add('$t...');
+  } else {
+    lines.add(fit(cur));
+  }
+  return lines;
+}
+
+/// The title-block SCALE row text for a sheet plotted at `1 : [denominator]`
+/// on [paperLabel] paper — `1 : N @ A3`, or `NTS @ A3` when the sheet has no
+/// plotted ratio (a schematic, or an uncalibrated plan), so every issued
+/// sheet names the paper it is drawn for. Consultant-draft round A. Pure.
+String titleBlockScaleText(int? denominator, String paperLabel) =>
+    denominator != null && denominator > 0
+        ? '1 : $denominator @ $paperLabel'
+        : 'NTS @ $paperLabel';
+
+/// The paper every single-line / schematic sheet is issued on.
+const kSchematicPaperLabel = 'A3';
+
+/// The most recorded revisions a drawing's revision table prints (the
+/// latest ones; older revisions stay in the project's history).
+const int kTitleBlockMaxRevisionRows = 4;
+
+/// Revision-table column widths (points) in the PDF: REV, DATE, then the
+/// DESCRIPTION takes the rest of the [kPdfTitleBlockWidth].
+const double kTitleBlockRevColW = 24.0;
+const double kTitleBlockRevDateColW = 52.0;
+
+/// Text size and line pitch (points) of the PDF revision table.
+const double kTitleBlockRevisionPt = 7.0;
+const double kTitleBlockRevisionPitch = 11.0;
+
+/// The most lines a revision DESCRIPTION wraps to.
+const int kTitleBlockRevisionDescMaxLines = 2;
+
+/// One printed row of a drawing's revision table: the [rev] and [date] cells
+/// and the [description] lines (wrapped).
+typedef TitleBlockRevisionRow = ({
+  String rev,
+  String date,
+  List<String> description,
+});
+
+/// The revision table a drawing prints above its title block — the header
+/// `REV / DATE / DESCRIPTION` then the latest [kTitleBlockMaxRevisionRows]
+/// of [DrawingChrome.revisions], oldest first. Each description wraps to at
+/// most [kTitleBlockRevisionDescMaxLines] lines in the PDF's description
+/// column; a legacy revision with no tag prints a blank REV cell. Empty when
+/// nothing is recorded (no table). The ONE source the PDF and every DXF
+/// title block print. Pure.
+List<TitleBlockRevisionRow> titleBlockRevisionRows(DrawingChrome chrome) {
+  final recorded = chrome.revisions;
+  if (recorded.isEmpty) return const [];
+  final latest = recorded.length > kTitleBlockMaxRevisionRows
+      ? recorded.sublist(recorded.length - kTitleBlockMaxRevisionRows)
+      : recorded;
+  const descW =
+      kPdfTitleBlockWidth - kTitleBlockRevColW - kTitleBlockRevDateColW - 6;
+  return [
+    (rev: 'REV', date: 'DATE', description: const ['DESCRIPTION']),
+    for (final r in latest)
+      (
+        rev: r.rev.trim(),
+        date: r.date.trim(),
+        description: _wrapCapped(r.description, descW, kTitleBlockRevisionPt,
+            kTitleBlockRevisionDescMaxLines),
+      ),
+  ];
 }
 
 // ── Issuable-SHEET PDF renderers (content-stream fragments, page space) ─────
@@ -863,10 +996,18 @@ const double kTitleBlockTitleMinPt = 12.0;
 const double kPdfTitleBlockWidth = 190.0;
 
 /// A boxed ISO-7200 title block in the bottom-RIGHT of the page. Rows are the
-/// filtered [_titleBlockRows]; each row is a small muted label cell + a value
+/// filtered [titleBlockRows]; each row is a small muted label cell + a value
 /// cell, hairline-ruled. Returns the content-stream `ops` PLUS the block
 /// `height` so an exporter can reserve the vertical space above it. [ops] is ''
 /// and [height] 0 when no row has a value.
+///
+/// Consultant-draft round A — a chrome with recorded [DrawingChrome.revisions]
+/// also draws its REVISION TABLE ([titleBlockRevisionRows]) directly above the
+/// block at the same width (columns [kTitleBlockRevColW] /
+/// [kTitleBlockRevDateColW] / rest, [kTitleBlockRevisionPt] text at a
+/// [kTitleBlockRevisionPitch] pitch), written BEFORE the block in the content
+/// stream; [height] then covers block + table, so every exporter reserving
+/// the block reserves the table too ([pdfTitleBlockHeight]).
 ({String ops, double height}) pdfTitleBlock(
   DrawingChrome chrome, {
   required double pageW,
@@ -877,7 +1018,7 @@ const double kPdfTitleBlockWidth = 190.0;
   String? titleTextOverride,
   String? dateTextOverride,
 }) {
-  final rows = _titleBlockRows(chrome, projectName, scaleTextOverride,
+  final rows = titleBlockRows(chrome, projectName, scaleTextOverride,
       titleTextOverride: titleTextOverride, dateTextOverride: dateTextOverride);
   if (rows.isEmpty) return (ops: '', height: 0.0);
 
@@ -889,16 +1030,20 @@ const double kPdfTitleBlockWidth = 190.0;
   // grows taller. Every other row keeps the 13 pt pitch.
   const titleCellW = blockW - labelW - 8;
   const titleLineGap = 1.15; // line pitch as a multiple of the font size
+  const valueLinePitch = kTitleBlockValuePt * titleLineGap;
   final rowHeights = <double>[];
+  final valueLines = <List<String>>[];
   ({double size, List<String> lines})? titleWrap;
   for (final (label, value) in rows) {
+    final vl = titleBlockValueLines(label, value);
+    valueLines.add(vl);
     if (label == 'TITLE' && value.trim().isNotEmpty) {
       final w = wrapTitleLines(value, titleCellW);
       titleWrap = w;
       rowHeights
           .add(math.max(rowH, w.lines.length * w.size * titleLineGap + 4));
     } else {
-      rowHeights.add(rowH);
+      rowHeights.add(rowH + (vl.length - 1) * valueLinePitch);
     }
   }
   final height = rowHeights.fold(0.0, (a, b) => a + b);
@@ -907,6 +1052,8 @@ const double kPdfTitleBlockWidth = 190.0;
 
   final cs = StringBuffer();
   cs.writeln('0 0 0 RG 0.4 w'); // hairline rules
+  final tableH =
+      _pdfRevisionTable(cs, chrome, x0: x0, yBottom: yBottom + height);
   // Outer box.
   cs.writeln('${_n(x0)} ${_n(yBottom)} ${_n(blockW)} ${_n(height)} re S');
   // Rows top-to-bottom (first present row at the top of the block).
@@ -941,13 +1088,83 @@ const double kPdfTitleBlockWidth = 190.0;
               '(${_pdfText(titleWrap.lines[k])}) Tj ET');
         }
       } else {
-        cs.writeln('BT /F1 8 Tf 0 0 0 rg '
-            '${_n(x0 + labelW + 4)} ${_n(ty)} Td (${_pdfText(value)}) Tj ET');
+        final vl = valueLines[i];
+        for (var k = 0; k < vl.length; k++) {
+          cs.writeln('BT /F1 8 Tf 0 0 0 rg '
+              '${_n(x0 + labelW + 4)} ${_n(ty - k * valueLinePitch)} Td '
+              '(${_pdfText(vl[k])}) Tj ET');
+        }
       }
     }
     rowTop = rowBot;
   }
-  return (ops: cs.toString(), height: height);
+  return (ops: cs.toString(), height: height + tableH);
+}
+
+/// The full height (points) [pdfTitleBlock] occupies for these arguments —
+/// the block plus its revision table — so a paginating exporter can reserve
+/// it before laying the sheet out. 0 when nothing is drawn. Pure.
+double pdfTitleBlockHeight(
+  DrawingChrome chrome, {
+  required String projectName,
+  String? scaleTextOverride,
+  String? titleTextOverride,
+  String? dateTextOverride,
+}) =>
+    pdfTitleBlock(chrome,
+            pageW: kPdfTitleBlockWidth + 2,
+            pageH: 100,
+            margin: 1,
+            projectName: projectName,
+            scaleTextOverride: scaleTextOverride,
+            titleTextOverride: titleTextOverride,
+            dateTextOverride: dateTextOverride)
+        .height;
+
+/// Height (points) of the PDF revision table for [rows] (0 when empty).
+double _pdfRevisionTableHeight(List<TitleBlockRevisionRow> rows) => rows.fold(
+    0.0, (a, r) => a + r.description.length * kTitleBlockRevisionPitch);
+
+/// Write the revision table ([titleBlockRevisionRows]) into [cs] with its
+/// bottom edge on [yBottom] (the title block's top), left edge [x0], at the
+/// title block's width. Returns its height (0 ⇒ nothing written).
+double _pdfRevisionTable(StringBuffer cs, DrawingChrome chrome,
+    {required double x0, required double yBottom}) {
+  final rows = titleBlockRevisionRows(chrome);
+  if (rows.isEmpty) return 0.0;
+  const w = kPdfTitleBlockWidth;
+  const xDate = kTitleBlockRevColW;
+  const xDesc = kTitleBlockRevColW + kTitleBlockRevDateColW;
+  final h = _pdfRevisionTableHeight(rows);
+  final top = yBottom + h;
+  cs.writeln('${_n(x0)} ${_n(yBottom)} ${_n(w)} ${_n(h)} re S');
+  cs.writeln('${_n(x0 + xDate)} ${_n(yBottom)} m '
+      '${_n(x0 + xDate)} ${_n(top)} l S');
+  cs.writeln('${_n(x0 + xDesc)} ${_n(yBottom)} m '
+      '${_n(x0 + xDesc)} ${_n(top)} l S');
+  var rowTop = top;
+  for (var i = 0; i < rows.length; i++) {
+    final r = rows[i];
+    if (i > 0) {
+      cs.writeln('${_n(x0)} ${_n(rowTop)} m ${_n(x0 + w)} ${_n(rowTop)} l S');
+    }
+    // The header reads muted grey like the block's labels; entries black.
+    final ink = i == 0 ? '0.4 0.4 0.4 rg' : '0 0 0 rg';
+    final by = rowTop - kTitleBlockRevisionPitch + 3;
+    void cell(double x, double y, String t) {
+      if (t.trim().isEmpty) return;
+      cs.writeln('BT /F1 ${_n(kTitleBlockRevisionPt)} Tf $ink '
+          '${_n(x)} ${_n(y)} Td (${_pdfText(t)}) Tj ET');
+    }
+
+    cell(x0 + 3, by, r.rev);
+    cell(x0 + xDate + 3, by, r.date);
+    for (var k = 0; k < r.description.length; k++) {
+      cell(x0 + xDesc + 3, by - k * kTitleBlockRevisionPitch, r.description[k]);
+    }
+    rowTop -= r.description.length * kTitleBlockRevisionPitch;
+  }
+  return h;
 }
 
 /// Height (points) above the sheet frame line at which a framed plan sheet
@@ -1419,12 +1636,18 @@ String dxfPlanChrome(
   // The shared ISO title block, hung below the extent at the right.
   // Drawing-review D6 — the SAME scale row the plan PDF stamps
   // (`1 : N @ A3`), so the two formats of one sheet agree.
-  final scaleRow =
-      scaleRowOverride ?? (n != null && n > 0 ? '1 : $n @ $paperLabel' : 'NTS');
-  final rows = _titleBlockRows(chrome, projectName, scaleRow);
+  final scaleRow = scaleRowOverride ?? titleBlockScaleText(n, paperLabel);
+  final rows = titleBlockRows(chrome, projectName, scaleRow);
   if (rows.isNotEmpty) {
     final unit = txt / 1.2; // dxfTitleBlock: value text = unit × 1.2
-    final blockH = rows.length * unit * 1.2 * 2.4;
+    // Consultant-draft round A — the block's printed LINES (a wrapped
+    // ADDRESS adds one) plus its revision table, so the table above the
+    // block still sits below the drawing extent.
+    final blockH =
+        (_dxfTitleBlockLines(rows).length + _dxfRevisionLineCount(chrome)) *
+            unit *
+            1.2 *
+            2.4;
     final top = minY - 12 * u;
     b.write(dxfTitleBlock(chrome,
         minX: minX,
@@ -1654,11 +1877,16 @@ String dxfTablesForServices(Iterable<ServiceType> services) {
   return dxfTablesSection(layers: layers);
 }
 
-/// The DXF sibling of [pdfTitleBlock]: the same filtered [_titleBlockRows]
+/// The DXF sibling of [pdfTitleBlock]: the same filtered [titleBlockRows]
 /// rendered as LINEs + TEXT on [kDxfLayerFrame], anchored to the bottom-RIGHT
 /// of the [minX]/[minY]/[maxX]/[maxY] extent (DXF world, y-up). [unit]
 /// overrides the extent-derived sizing unit (value text = 1.2 × unit). Returns
 /// '' when no row has a value.
+///
+/// Consultant-draft round A — a wrapped value ([titleBlockValueLines]) prints
+/// one TEXT per line (no rule between them), and the revision table
+/// ([titleBlockRevisionRows]) sits directly above the block at its width,
+/// one row per printed line: the PDF's strings, in CAD.
 String dxfTitleBlock(
   DrawingChrome chrome, {
   required double minX,
@@ -1669,7 +1897,7 @@ String dxfTitleBlock(
   String? scaleTextOverride,
   double? unit,
 }) {
-  final rows = _titleBlockRows(chrome, projectName, scaleTextOverride);
+  final rows = titleBlockRows(chrome, projectName, scaleTextOverride);
   if (rows.isEmpty) return '';
   final b = StringBuffer();
 
@@ -1683,7 +1911,8 @@ String dxfTitleBlock(
   final rowH = txt * 2.4;
   final blockW = u * 16;
   final labelW = blockW * 0.32;
-  final height = rows.length * rowH;
+  final lines = _dxfTitleBlockLines(rows);
+  final height = lines.length * rowH;
   final x0 = maxX - blockW; // right edge at maxX
   final yBottom = minY; // bottom at minY
 
@@ -1713,18 +1942,102 @@ String dxfTitleBlock(
   // Full-height label/value divider.
   line(x0 + labelW, yBottom, x0 + labelW, yBottom + height);
   // Rows top-to-bottom.
-  for (var i = 0; i < rows.length; i++) {
-    final (label, value) = rows[i];
+  for (var i = 0; i < lines.length; i++) {
+    final (label, value, first) = lines[i];
     final rowTop = yBottom + height - i * rowH;
     final rowBot = rowTop - rowH;
-    if (i > 0) line(x0, rowTop, x0 + blockW, rowTop);
+    if (i > 0 && first) line(x0, rowTop, x0 + blockW, rowTop);
     final ty = rowBot + txt * 0.5;
-    text(x0 + u * 0.4, ty, txt * 0.7, label);
+    if (first) text(x0 + u * 0.4, ty, txt * 0.7, label);
     // A blank sign-off cell (N20) stays a ruled cell — the label + rules draw,
     // the empty value TEXT is omitted.
     if (value.trim().isNotEmpty) text(x0 + labelW + u * 0.4, ty, txt, value);
   }
+
+  // The revision table above the block, one row per printed line.
+  final rev = titleBlockRevisionRows(chrome);
+  if (rev.isNotEmpty) {
+    final tLines = _dxfRevisionLineCount(chrome);
+    final tBot = yBottom + height;
+    final tTop = tBot + tLines * rowH;
+    final xDate = x0 + blockW * kTitleBlockRevColW / kPdfTitleBlockWidth;
+    final xDesc = x0 +
+        blockW *
+            (kTitleBlockRevColW + kTitleBlockRevDateColW) /
+            kPdfTitleBlockWidth;
+    line(x0, tTop, x0 + blockW, tTop);
+    line(x0, tBot, x0, tTop);
+    line(x0 + blockW, tBot, x0 + blockW, tTop);
+    line(xDate, tBot, xDate, tTop);
+    line(xDesc, tBot, xDesc, tTop);
+    var rowTop = tTop;
+    for (var i = 0; i < rev.length; i++) {
+      final r = rev[i];
+      if (i > 0) line(x0, rowTop, x0 + blockW, rowTop);
+      final h = i == 0 ? txt * 0.7 : txt * 0.8;
+      final ty = rowTop - rowH + txt * 0.5;
+      if (r.rev.isNotEmpty) text(x0 + u * 0.3, ty, h, r.rev);
+      if (r.date.isNotEmpty) text(xDate + u * 0.3, ty, h, r.date);
+      for (var k = 0; k < r.description.length; k++) {
+        if (r.description[k].trim().isEmpty) continue;
+        text(xDesc + u * 0.3, ty - k * rowH, h, r.description[k]);
+      }
+      rowTop -= r.description.length * rowH;
+    }
+  }
   return b.toString();
+}
+
+/// The printed LINES of [rows]: one `(label, text, firstLineOfRow)` per line
+/// of each row's [titleBlockValueLines] (a blank sign-off value is one line).
+List<(String, String, bool)> _dxfTitleBlockLines(List<(String, String)> rows) =>
+    [
+      for (final (label, value) in rows)
+        ...() {
+          final vl = titleBlockValueLines(label, value);
+          return [
+            for (var k = 0; k < vl.length; k++) (label, vl[k], k == 0),
+          ];
+        }(),
+    ];
+
+/// Printed lines of [chrome]'s revision table (header included); 0 when no
+/// revision is recorded.
+int _dxfRevisionLineCount(DrawingChrome chrome) =>
+    titleBlockRevisionRows(chrome).fold(0, (a, r) => a + r.description.length);
+
+/// Consultant-draft round A — the title block of a DXF FRAME writer that
+/// prints PROJECT and TITLE in its own header cells (the single-line frame,
+/// the electrical layout frame): the shared [titleBlockRows] without those
+/// two, value-gated (those frames never drew a blank sign-off cell), one
+/// `(label, line)` per printed line (a continuation line has label `''`).
+/// [scaleText] is the SCALE row (the caller's, never blank).
+List<(String, String)> dxfFrameTitleRows(DrawingChrome? chrome,
+    {required String scaleText}) {
+  if (chrome == null || chrome.isEmpty) return const [];
+  final rows = titleBlockRows(chrome, '', scaleText);
+  return [
+    for (final (label, value) in rows)
+      if (label != 'PROJECT' && label != 'TITLE' && value.trim().isNotEmpty)
+        ...() {
+          final vl = titleBlockValueLines(label, value);
+          return [
+            for (var k = 0; k < vl.length; k++) (k == 0 ? label : '', vl[k]),
+          ];
+        }(),
+  ];
+}
+
+/// Consultant-draft round A — the revision table of a DXF frame writer as
+/// printed lines `(rev, date, description line)` (the header first; a
+/// description's continuation line has blank rev / date). Empty ⇒ no table.
+List<(String, String, String)> dxfFrameRevisionLines(DrawingChrome? chrome) {
+  if (chrome == null) return const [];
+  return [
+    for (final r in titleBlockRevisionRows(chrome))
+      for (var k = 0; k < r.description.length; k++)
+        (k == 0 ? r.rev : '', k == 0 ? r.date : '', r.description[k]),
+  ];
 }
 
 // ── True plotted scale (A3) + line-weight bands (A6) + label discipline (A7) ─
@@ -1792,12 +2105,12 @@ PlottedScale snapPlottedScale({
       // Re-fit at the snapped scale — a denominator >= the raw fit's, so the
       // drawing never draws larger than the honest snap.
       scale = metersPerPixel * 1000 / (snappedN * mmPerPoint);
-      return PlottedScale(
-          scale, '1 : $snappedN @ $paperLabel', scale / metersPerPixel);
+      return PlottedScale(scale, titleBlockScaleText(snappedN, paperLabel),
+          scale / metersPerPixel);
     }
     // else: too large even for 1:1000 — keep the honest auto-fit, stay NTS.
   }
-  return PlottedScale(scale, 'NTS', null);
+  return PlottedScale(scale, titleBlockScaleText(null, paperLabel), null);
 }
 
 /// The plotted text height (paper millimetres) a calibrated DXF plan writes

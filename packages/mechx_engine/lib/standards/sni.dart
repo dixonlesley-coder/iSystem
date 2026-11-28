@@ -32,7 +32,13 @@ import '../units.dart';
 class Revision {
   final String date;
   final String description;
-  const Revision(this.date, this.description);
+
+  /// Consultant-draft round A (2026-11-28) — the revision's own tag (`A`,
+  /// `B`, `0`…) printed in the REV column of a drawing's revision table.
+  /// Optional: a legacy row (or one recorded without a tag) is `''` and
+  /// prints a blank REV cell.
+  final String rev;
+  const Revision(this.date, this.description, {this.rev = ''});
 }
 
 /// Provenance tier for a standard value — the precise honesty surface (§12.6).

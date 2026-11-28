@@ -1425,7 +1425,8 @@ String electricalPlanToDxf({
   // (REV over 'BELUM DITEMPATKAN:'); its height is now computed first and the
   // whole box ends a(24) above the top note's baseline (its a(10) text
   // rises a(10) above that, leaving a clear a(14) gap).
-  final scaleText = world && plotN != null ? '1 : $plotN @ A3' : null;
+  final scaleText =
+      world && plotN != null ? titleBlockScaleText(plotN, 'A3') : null;
   final rows = _dxfChromeRows(chrome, scaleOverride: scaleText);
   final frameH = rows.isEmpty ? a(96) : a(60.0 + rows.length * 18);
   final frameTop = noteY - a(24) - frameH;
@@ -1445,8 +1446,40 @@ String electricalPlanToDxf({
     for (var i = 0; i < rows.length; i++) {
       final (l, v) = rows[i];
       final rowTop = bandTop + i * rowH;
-      text(layers.frame, a(8), rowTop + a(13), l, size: a(7));
+      // A wrapped value's continuation line carries no label.
+      if (l.isNotEmpty) {
+        text(layers.frame, a(8), rowTop + a(13), l, size: a(7));
+      }
       text(layers.frame, labelW + a(8), rowTop + a(13), v, size: a(10));
+    }
+  }
+  // Consultant-draft round A — the revision table (the PDF's
+  // [titleBlockRevisionRows] strings) ABOVE the title box (more-negative y),
+  // at its width, one row per printed line.
+  final revLines = dxfFrameRevisionLines(chrome);
+  if (revLines.isNotEmpty) {
+    final rowH = a(18.0);
+    final w = a(360);
+    final top = frameTop - a(12) - revLines.length * rowH;
+    final xDate = w * kTitleBlockRevColW / kPdfTitleBlockWidth;
+    final xDesc =
+        w * (kTitleBlockRevColW + kTitleBlockRevDateColW) / kPdfTitleBlockWidth;
+    box(layers.frame, 0, top, w, revLines.length * rowH);
+    line(layers.frame, xDate, top, xDate, top + revLines.length * rowH);
+    line(layers.frame, xDesc, top, xDesc, top + revLines.length * rowH);
+    for (var i = 0; i < revLines.length; i++) {
+      final (rev, date, desc) = revLines[i];
+      final rowTop = top + i * rowH;
+      final size = i == 0 ? a(7) : a(8);
+      if (rev.isNotEmpty) {
+        text(layers.frame, a(6), rowTop + a(13), rev, size: size);
+      }
+      if (date.isNotEmpty) {
+        text(layers.frame, xDate + a(6), rowTop + a(13), date, size: size);
+      }
+      if (desc.trim().isNotEmpty) {
+        text(layers.frame, xDesc + a(6), rowTop + a(13), desc, size: size);
+      }
     }
   }
 
@@ -1511,19 +1544,9 @@ String electricalPlanToDxf({
 List<(String, String)> _dxfChromeRows(DrawingChrome? chrome,
     {String? scaleOverride}) {
   if (chrome == null || chrome.isEmpty) return const [];
-  bool has(String? s) => s != null && s.isNotEmpty;
-  return [
-    if (has(chrome.clientName)) ('CLIENT', chrome.clientName!),
-    if (has(chrome.drawingNumber)) ('DWG NO', chrome.drawingNumber!),
-    if (has(chrome.revisionNumber)) ('REV', chrome.revisionNumber!),
-    (
-      'SCALE',
-      scaleOverride ?? (has(chrome.scaleText) ? chrome.scaleText! : 'NTS')
-    ),
-    if (has(chrome.dateString)) ('DATE', chrome.dateString!),
-    if (has(chrome.drawnBy)) ('DRAWN', chrome.drawnBy!),
-    if (has(chrome.checkedBy)) ('CHECKED', chrome.checkedBy!),
-    if (has(chrome.approvedBy)) ('APPROVED', chrome.approvedBy!),
-    if (chrome.sheetCounter != null) ('SHEET', chrome.sheetCounter!),
-  ];
+  final st = chrome.scaleText;
+  // Consultant-draft round A — the shared title-block row model.
+  return dxfFrameTitleRows(chrome,
+      scaleText: scaleOverride ??
+          (st != null && st.isNotEmpty ? st : titleBlockScaleText(null, 'A3')));
 }

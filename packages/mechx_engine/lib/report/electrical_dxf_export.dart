@@ -28,7 +28,14 @@ import '../network/network.dart' show ServiceType;
 import 'drawing_chrome.dart'
     show
         DrawingChrome,
+        dxfFrameRevisionLines,
+        dxfFrameTitleRows,
         kMinPlotLabelPt,
+        kPdfTitleBlockWidth,
+        kSchematicPaperLabel,
+        kTitleBlockRevColW,
+        kTitleBlockRevDateColW,
+        titleBlockScaleText,
         dxfLayerNameFor,
         dxfLinetypeFor,
         dxfTablesSection,
@@ -406,6 +413,11 @@ String sldSheetsToDxfSet(
       approvedBy: base.approvedBy,
       dateString: base.dateString,
       scaleText: base.scaleText,
+      ownerName: base.ownerName,
+      consultantName: base.consultantName,
+      projectAddress: base.projectAddress,
+      issueStatus: base.issueStatus,
+      revisions: base.revisions,
     );
     d.dx = x - sheets[i].minX;
     final r = _emitSldPage(d, sheets[i],
@@ -559,11 +571,50 @@ SldSheet _emitSldPage(
     for (var i = 0; i < rows.length; i++) {
       final (label, value) = rows[i];
       final rowTop = bandTop + i * rowH;
-      if (i > 0) d.connector(layers.frame, x0, rowTop, x0 + tbW, rowTop);
-      d.text(layers.frame, x0 + 8, rowTop + 13, label, size: 7);
+      // A wrapped value's continuation line (label '') shares its row's cell.
+      if (i > 0 && label.isNotEmpty) {
+        d.connector(layers.frame, x0, rowTop, x0 + tbW, rowTop);
+      }
+      if (label.isNotEmpty) {
+        d.text(layers.frame, x0 + 8, rowTop + 13, label, size: 7);
+      }
       d.text(layers.frame, x0 + labelW + 8, rowTop + 13, value, size: 10);
     }
     d.connector(layers.frame, x0, bandBot, x0 + tbW, bandBot);
+  }
+
+  // Consultant-draft round A — the revision table (the PDF's
+  // [titleBlockRevisionRows] strings) under the title box, at its width.
+  final revLines = dxfFrameRevisionLines(chrome);
+  if (revLines.isNotEmpty) {
+    final x0 = sheetResolved.minX;
+    final top = frameTop + tbH + 12;
+    final bot = top + revLines.length * rowH;
+    const xDate = tbW * kTitleBlockRevColW / kPdfTitleBlockWidth;
+    const xDesc = tbW *
+        (kTitleBlockRevColW + kTitleBlockRevDateColW) /
+        kPdfTitleBlockWidth;
+    d.box(layers.frame, x0, top, tbW, bot - top);
+    d.connector(layers.frame, x0 + xDate, top, x0 + xDate, bot);
+    d.connector(layers.frame, x0 + xDesc, top, x0 + xDesc, bot);
+    for (var i = 0; i < revLines.length; i++) {
+      final (rev, date, desc) = revLines[i];
+      final rowTop = top + i * rowH;
+      final continued = i > 0 && rev.isEmpty && date.isEmpty;
+      if (i > 0 && !continued) {
+        d.connector(layers.frame, x0, rowTop, x0 + tbW, rowTop);
+      }
+      final size = i == 0 ? 7.0 : 8.0;
+      if (rev.isNotEmpty) {
+        d.text(layers.frame, x0 + 6, rowTop + 13, rev, size: size);
+      }
+      if (date.isNotEmpty) {
+        d.text(layers.frame, x0 + xDate + 6, rowTop + 13, date, size: size);
+      }
+      if (desc.trim().isNotEmpty) {
+        d.text(layers.frame, x0 + xDesc + 6, rowTop + 13, desc, size: size);
+      }
+    }
   }
 
   if (sheetResolved.legend.isNotEmpty) {
@@ -650,24 +701,19 @@ String _sldDxfDocument(_Dxf d, List<SldSheet> pages, SldDxfLayers layers) {
   return null;
 }
 
-/// The chrome's title-block rows for the DXF frame — CLIENT / DWG NO / REV /
-/// SCALE / DATE / DRAWN / CHECKED / APPROVED / SHEET, filtered present. SCALE
-/// defaults `NTS` whenever the chrome is non-empty (a single-line is
-/// schematic); null / empty chrome ⇒ no rows.
+/// The chrome's title-block rows for the DXF frame — the shared
+/// [dxfFrameTitleRows] (ADDRESS / OWNER / CLIENT / CONSULTANT / DWG NO / REV
+/// / STATUS / SCALE / DATE / DRAWN / CHECKED / APPROVED / SHEET, filtered
+/// present; PROJECT and TITLE print in the frame's own cells). SCALE defaults
+/// `NTS @ A3` whenever the chrome is non-empty (a single-line is schematic);
+/// null / empty chrome ⇒ no rows.
 List<(String, String)> _chromeFrameRows(DrawingChrome? chrome) {
   if (chrome == null || chrome.isEmpty) return const [];
-  bool has(String? s) => s != null && s.isNotEmpty;
-  return [
-    if (has(chrome.clientName)) ('CLIENT', chrome.clientName!),
-    if (has(chrome.drawingNumber)) ('DWG NO', chrome.drawingNumber!),
-    if (has(chrome.revisionNumber)) ('REV', chrome.revisionNumber!),
-    ('SCALE', has(chrome.scaleText) ? chrome.scaleText! : 'NTS'),
-    if (has(chrome.dateString)) ('DATE', chrome.dateString!),
-    if (has(chrome.drawnBy)) ('DRAWN', chrome.drawnBy!),
-    if (has(chrome.checkedBy)) ('CHECKED', chrome.checkedBy!),
-    if (has(chrome.approvedBy)) ('APPROVED', chrome.approvedBy!),
-    if (chrome.sheetCounter != null) ('SHEET', chrome.sheetCounter!),
-  ];
+  final st = chrome.scaleText;
+  return dxfFrameTitleRows(chrome,
+      scaleText: st != null && st.isNotEmpty
+          ? st
+          : titleBlockScaleText(null, kSchematicPaperLabel));
 }
 
 /// Render a [PowerOneLine] as a DXF document — each node a labelled box, each

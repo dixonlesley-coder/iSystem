@@ -260,6 +260,14 @@ class DesignSettings {
   final String? checkedBy;
   final String? approvedBy;
 
+  /// Consultant-draft round A (2026-11-28) — the project identity the title
+  /// blocks print (OWNER / CONSULTANT / ADDRESS / STATUS). Nullable and
+  /// additive: written only when set, so an untouched project is unchanged.
+  final String? ownerName;
+  final String? consultantName;
+  final String? projectAddress;
+  final String? issueStatus;
+
   /// The revision history (date + description), reusing the engine's own
   /// `Revision` value object (`standards/sni.dart`) so this is the one revision
   /// table type in the app, not a duplicate. Defaults to empty — an untouched
@@ -334,6 +342,10 @@ class DesignSettings {
     this.preparedBy,
     this.checkedBy,
     this.approvedBy,
+    this.ownerName,
+    this.consultantName,
+    this.projectAddress,
+    this.issueStatus,
     this.revisions = const [],
     this.savedAssemblies = const [],
     this.acknowledgedIssues = const [],
@@ -391,9 +403,22 @@ class DesignSettings {
         if (preparedBy != null && preparedBy!.isNotEmpty) 'preparedBy': preparedBy,
         if (checkedBy != null && checkedBy!.isNotEmpty) 'checkedBy': checkedBy,
         if (approvedBy != null && approvedBy!.isNotEmpty) 'approvedBy': approvedBy,
+        // Consultant-draft round A — additive, written only when set.
+        if (ownerName != null && ownerName!.isNotEmpty) 'ownerName': ownerName,
+        if (consultantName != null && consultantName!.isNotEmpty)
+          'consultantName': consultantName,
+        if (projectAddress != null && projectAddress!.isNotEmpty)
+          'projectAddress': projectAddress,
+        if (issueStatus != null && issueStatus!.isNotEmpty)
+          'issueStatus': issueStatus,
         if (revisions.isNotEmpty)
           'revisions': [
-            for (final r in revisions) {'date': r.date, 'description': r.description},
+            for (final r in revisions)
+              {
+                'date': r.date,
+                'description': r.description,
+                if (r.rev.isNotEmpty) 'rev': r.rev,
+              },
           ],
         // Reusable assemblies (E5; additive — encoded only when non-empty so an
         // untouched project stays byte-identical).
@@ -499,6 +524,16 @@ class DesignSettings {
             json['checkedBy'] is String ? json['checkedBy'] as String : null,
         approvedBy:
             json['approvedBy'] is String ? json['approvedBy'] as String : null,
+        ownerName:
+            json['ownerName'] is String ? json['ownerName'] as String : null,
+        consultantName: json['consultantName'] is String
+            ? json['consultantName'] as String
+            : null,
+        projectAddress: json['projectAddress'] is String
+            ? json['projectAddress'] as String
+            : null,
+        issueStatus:
+            json['issueStatus'] is String ? json['issueStatus'] as String : null,
         revisions: _revisionsFromJson(json['revisions']),
         savedAssemblies: _savedAssembliesFromJson(json['savedAssemblies']),
         acknowledgedIssues: _acknowledgedIssuesFromJson(json),
@@ -552,7 +587,8 @@ class DesignSettings {
     final out = <Revision>[];
     for (final e in raw) {
       if (e is Map && e['date'] is String && e['description'] is String) {
-        out.add(Revision(e['date'] as String, e['description'] as String));
+        out.add(Revision(e['date'] as String, e['description'] as String,
+            rev: e['rev'] is String ? e['rev'] as String : ''));
       }
     }
     return out;

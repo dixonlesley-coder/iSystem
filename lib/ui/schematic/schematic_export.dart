@@ -319,7 +319,8 @@ DrawingChrome _riserChrome(
   required int total,
 }) {
   final doc = ref.read(documentControlProvider);
-  return DrawingChrome(
+  return applyDocumentIdentity(
+      DrawingChrome(
     sheetIndex: index,
     sheetTotal: total,
     drawingNumber: sheetDrawingNumber(
@@ -333,7 +334,8 @@ DrawingChrome _riserChrome(
     checkedBy: doc.checkedBy,
     approvedBy: doc.approvedBy,
     dateString: DateTime.now().toIso8601String().split('T').first,
-  );
+  ),
+      doc);
 }
 
 /// Export the mechanical riser single-line as a native (vector) PDF. Routed

@@ -416,7 +416,8 @@ void main() {
       expect(s, contains('(M-101) Tj'));
       expect(s, contains('(Rev. B) Tj'));
       expect(s, contains('(2 of 5) Tj'));
-      expect(s, contains('(NTS) Tj'));
+      // Consultant-draft round A — NTS names the paper too.
+      expect(s, contains('(NTS @ A3) Tj'));
       // Legend.
       expect(s, contains('(LEGEND) Tj'));
       expect(s, contains('(Cold water) Tj'));

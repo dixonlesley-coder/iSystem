@@ -135,7 +135,8 @@ void main() {
     // A3: uncalibrated ⇒ the SCALE row reads NTS and NO divided bar prints —
     // a bar at an arbitrary auto-fit ratio is a bar an engineer could scale
     // wrong dimensions from (CAD-OUTPUT-UX-REVIEW A3).
-    expect(s, contains('(NTS) Tj'));
+    // Consultant-draft round A — NTS names the paper too.
+    expect(s, contains('(NTS @ A3) Tj'));
     expect(s, isNot(contains('(0) Tj'))); // no honest-bar zero figure
   });
 

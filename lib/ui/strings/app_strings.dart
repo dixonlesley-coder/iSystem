@@ -351,6 +351,12 @@ enum StringKey {
   inspectorAddRevision,
   inspectorRevisionDateHint,
   inspectorRevisionDescHint,
+  // Consultant-draft round A — the title-block project identity.
+  inspectorOwner,
+  inspectorConsultant,
+  inspectorProjectAddress,
+  inspectorIssueStatus,
+  inspectorRevisionRevHint,
 
   // Inspector — Equipment schedule model/spec editor (N23).
   inspectorEquipmentScheduleHint,
@@ -1761,6 +1767,11 @@ const Map<StringKey, String> _en = {
   StringKey.inspectorAddRevision: 'Add revision',
   StringKey.inspectorRevisionDateHint: 'YYYY-MM-DD',
   StringKey.inspectorRevisionDescHint: 'Description',
+  StringKey.inspectorOwner: 'Owner',
+  StringKey.inspectorConsultant: 'Consultant',
+  StringKey.inspectorProjectAddress: 'Project address',
+  StringKey.inspectorIssueStatus: 'Issue status',
+  StringKey.inspectorRevisionRevHint: 'Rev',
 
   // Inspector — Equipment schedule model/spec editor (N23).
   StringKey.inspectorEquipmentScheduleHint:
@@ -3498,6 +3509,11 @@ const Map<StringKey, String> _id = {
   StringKey.inspectorAddRevision: 'Tambah revisi',
   StringKey.inspectorRevisionDateHint: 'YYYY-MM-DD',
   StringKey.inspectorRevisionDescHint: 'Uraian',
+  StringKey.inspectorOwner: 'Pemilik',
+  StringKey.inspectorConsultant: 'Konsultan',
+  StringKey.inspectorProjectAddress: 'Alamat proyek',
+  StringKey.inspectorIssueStatus: 'Status penerbitan',
+  StringKey.inspectorRevisionRevHint: 'Rev',
 
   // Inspector — Equipment schedule model/spec editor (N23).
   StringKey.inspectorEquipmentScheduleHint:

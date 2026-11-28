@@ -225,6 +225,10 @@ ProjectDocument buildDocument(ProviderReader read) {
       preparedBy: read(documentControlProvider).preparedBy,
       checkedBy: read(documentControlProvider).checkedBy,
       approvedBy: read(documentControlProvider).approvedBy,
+      ownerName: read(documentControlProvider).ownerName,
+      consultantName: read(documentControlProvider).consultantName,
+      projectAddress: read(documentControlProvider).projectAddress,
+      issueStatus: read(documentControlProvider).issueStatus,
       revisions: read(documentControlProvider).revisions,
       // Acknowledged advisories + their I4 audit metadata (H1 + I4) round-trip
       // with the project.
@@ -401,6 +405,10 @@ void applyDocument(ProviderReader read, ProjectDocument doc) {
     preparedBy: s.preparedBy,
     checkedBy: s.checkedBy,
     approvedBy: s.approvedBy,
+    ownerName: s.ownerName,
+    consultantName: s.consultantName,
+    projectAddress: s.projectAddress,
+    issueStatus: s.issueStatus,
     revisions: s.revisions,
   ));
   // Restore acknowledged advisories + their I4 audit metadata (H1 + I4; absent

@@ -189,15 +189,17 @@ void main() {
     final fields = find.descendant(
         of: find.byType(DocumentControlCard),
         matching: find.byType(MechXTextField));
-    // DRAWN / CHECKED / APPROVED, then the two add-revision fields.
-    expect(fields, findsNWidgets(5));
+    // Consultant-draft round A — OWNER / CONSULTANT / ADDRESS / STATUS,
+    // then DRAWN / CHECKED / APPROVED, then the three add-revision fields
+    // (rev / date / description).
+    expect(fields, findsNWidgets(10));
     // Round 29 — the sign-off fields commit on Enter / blur, never per
     // keystroke (one settings undo step per edit).
-    await tester.enterText(fields.at(0), 'AB');
+    await tester.enterText(fields.at(4), 'AB');
     expect(container.read(documentControlProvider).preparedBy, isNull);
     await tester.testTextInput.receiveAction(TextInputAction.done);
     await tester.pump();
-    await tester.enterText(fields.at(2), 'CD');
+    await tester.enterText(fields.at(6), 'CD');
     await tester.testTextInput.receiveAction(TextInputAction.done);
     await tester.pump();
     expect(container.read(documentControlProvider).preparedBy, 'AB');
@@ -209,15 +211,29 @@ void main() {
     container.read(historyProvider.notifier).redo();
     expect(container.read(documentControlProvider).approvedBy, 'CD');
 
-    await tester.enterText(fields.at(3), '2026-10-17');
-    await tester.enterText(fields.at(4), 'Issued for review');
+    await tester.enterText(fields.at(7), 'A');
+    await tester.enterText(fields.at(8), '2026-10-17');
+    await tester.enterText(fields.at(9), 'Issued for review');
     await tester.ensureVisible(find.text('Add revision'));
     await tester.tap(find.text('Add revision'));
     await tester.pumpAndSettle();
     final revisions = container.read(documentControlProvider).revisions;
     expect(revisions, hasLength(1));
     expect(revisions.single.description, 'Issued for review');
-    expect(find.text('2026-10-17 · Issued for review'), findsOneWidget);
+    expect(revisions.single.rev, 'A');
+    expect(find.text('A · 2026-10-17 · Issued for review'), findsOneWidget);
+
+    // The identity fields commit to the store; a status quick-fill chip sets
+    // the issue status in one step.
+    await tester.enterText(fields.at(0), 'PT Pemilik');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pump();
+    expect(container.read(documentControlProvider).ownerName, 'PT Pemilik');
+    await tester.ensureVisible(find.text('UNTUK KONSTRUKSI'));
+    await tester.tap(find.text('UNTUK KONSTRUKSI'));
+    await tester.pumpAndSettle();
+    expect(container.read(documentControlProvider).issueStatus,
+        'UNTUK KONSTRUKSI');
 
     // Expanding the equipment disclosure lists the tagged rows.
     container

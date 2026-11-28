@@ -698,14 +698,15 @@ void main() {
       final len = double.parse(m.group(3)!) - double.parse(m.group(1)!);
       expect(len, closeTo(15000, 1e-6));
       expect(dxf, contains(RegExp(r'1 : \d+ @ A3')));
-      expect(dxf, isNot(contains('\nNTS\n')));
+      expect(dxf, isNot(contains('NTS @')));
     });
 
     test('uncalibrated: the legacy sheet-pixel drawing, SCALE NTS', () {
       final dxf = electricalPlanToDxf(
           data: data, projectName: 'P', sheetName: 'L', chrome: chrome);
       expect(dxf, isNot(contains('INSUNITS')));
-      expect(dxf, contains('\nNTS\n'));
+      // Consultant-draft round A — NTS names the paper too.
+      expect(dxf, contains('\nNTS @ A3\n'));
     });
   });
 }

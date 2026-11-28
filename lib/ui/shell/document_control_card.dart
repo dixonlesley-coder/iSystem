@@ -36,16 +36,24 @@ class _DocumentControlCardState extends ConsumerState<DocumentControlCard> {
   // The pending add-revision row. The epoch keys the row's text fields so a
   // successful Add remounts them EMPTY — an EditableText keeps its own text
   // while focused, so clearing the state alone would not clear the field.
+  String _revTag = '';
   String _revDate = '';
   String _revDesc = '';
   int _addEpoch = 0;
+
+  // The issue-status field's epoch: a quick-fill chip remounts the field so
+  // it shows the picked status (an EditableText keeps its own text).
+  int _statusEpoch = 0;
 
   void _addRevision() {
     final date = _revDate.trim();
     final desc = _revDesc.trim();
     if (date.isEmpty && desc.isEmpty) return;
-    ref.read(documentControlProvider.notifier).addRevision(date, desc);
+    ref
+        .read(documentControlProvider.notifier)
+        .addRevision(date, desc, rev: _revTag.trim());
     setState(() {
+      _revTag = '';
       _revDate = '';
       _revDesc = '';
       _addEpoch++;
@@ -87,6 +95,46 @@ class _DocumentControlCardState extends ConsumerState<DocumentControlCard> {
       children: [
         // (Document no. / Revision / Client sit in the always-visible row
         // above this disclosure — not repeated here.)
+        // Consultant-draft round A — the project identity every issued
+        // title block prints (each row only when set).
+        field(StringKey.inspectorOwner, doc.ownerName, ctrl.setOwnerName),
+        field(
+          StringKey.inspectorConsultant,
+          doc.consultantName,
+          ctrl.setConsultantName,
+        ),
+        field(
+          StringKey.inspectorProjectAddress,
+          doc.projectAddress,
+          ctrl.setProjectAddress,
+        ),
+        KeyedSubtree(
+          key: ValueKey('doc-issue-status-$_statusEpoch'),
+          child: field(
+            StringKey.inspectorIssueStatus,
+            doc.issueStatus,
+            ctrl.setIssueStatus,
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.only(bottom: MechXSpacing.sm),
+          child: Wrap(
+            spacing: MechXSpacing.xs,
+            runSpacing: MechXSpacing.xs,
+            children: [
+              for (final status in kIssueStatusPresets)
+                MechXButton(
+                  key: ValueKey('doc-issue-status-chip-$status'),
+                  label: status,
+                  tertiary: true,
+                  onPressed: () {
+                    ctrl.setIssueStatus(status);
+                    setState(() => _statusEpoch++);
+                  },
+                ),
+            ],
+          ),
+        ),
         field(
           StringKey.inspectorPreparedBy,
           doc.preparedBy,
@@ -112,7 +160,11 @@ class _DocumentControlCardState extends ConsumerState<DocumentControlCard> {
               children: [
                 Expanded(
                   child: Text(
-                    '${doc.revisions[i].date} · ${doc.revisions[i].description}',
+                    [
+                      if (doc.revisions[i].rev.isNotEmpty) doc.revisions[i].rev,
+                      doc.revisions[i].date,
+                      doc.revisions[i].description,
+                    ].join(' · '),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: type.caption.copyWith(color: colors.textSecondary),
@@ -128,6 +180,15 @@ class _DocumentControlCardState extends ConsumerState<DocumentControlCard> {
         Row(
           key: ValueKey('doc-rev-add-$_addEpoch'),
           children: [
+            SizedBox(
+              width: 40,
+              child: MechXTextField(
+                value: '',
+                hint: context.strings(StringKey.inspectorRevisionRevHint),
+                onChanged: (v) => _revTag = v,
+              ),
+            ),
+            const SizedBox(width: MechXSpacing.xs),
             SizedBox(
               width: 92,
               child: MechXTextField(

@@ -20,11 +20,17 @@
 /// engine never reads the clock — dates/numbers are caller-supplied strings.
 library;
 
+import 'dart:math' as math;
+
 import '../electrical/cable_family.dart' show cableFamilyDescription;
 import '../network/network.dart';
 import '../sizing/fire_zones.dart' show kFireBreakTankLabel;
 import 'drawing_chrome.dart'
-    show DrawingChrome, serviceChromeLabel, serviceDashPatternPdf;
+    show
+        DrawingChrome,
+        helveticaTextWidth,
+        serviceChromeLabel,
+        serviceDashPatternPdf;
 import 'number_format.dart' show kAutoMark, kAutoMarkMeaning;
 import 'plan_symbols.dart' show planComponentPrims, planFixturePrims;
 import 'riser_tags.dart' show riserServiceCode;
@@ -326,6 +332,10 @@ double _centeredX(String text, double size, double cx) =>
 SldSheet buildCoverSheet({
   required String projectName,
   String? clientName,
+  String? ownerName,
+  String? consultantName,
+  String? projectAddress,
+  String? issueStatus,
   String? drawingNumber,
   String? revision,
   String? date,
@@ -355,13 +365,21 @@ SldSheet buildCoverSheet({
   centre(310, 'PROYEK / PROJECT', 11);
 
   // Identity register — label/value rows, ruled.
+  bool has(String? v) => v != null && v.trim().isNotEmpty;
   final rows = <(String, String)>[
+    // Consultant-draft round A — the project identity rows, each only when
+    // set (a cover without them is unchanged).
+    if (has(projectAddress)) ('ALAMAT / ADDRESS', projectAddress!.trim()),
+    if (has(ownerName)) ('PEMILIK / OWNER', ownerName!.trim()),
     if (clientName != null && clientName.trim().isNotEmpty)
       ('PEMBERI TUGAS / CLIENT', clientName.trim()),
+    if (has(consultantName))
+      ('KONSULTAN / CONSULTANT', consultantName!.trim()),
     if (drawingNumber != null && drawingNumber.trim().isNotEmpty)
       ('NO. GAMBAR / DRAWING NO.', drawingNumber.trim()),
     if (revision != null && revision.trim().isNotEmpty)
       ('REVISI / REVISION', revision.trim()),
+    if (has(issueStatus)) ('STATUS / ISSUE STATUS', issueStatus!.trim()),
     if (date != null && date.trim().isNotEmpty) ('TANGGAL / DATE', date.trim()),
     // Round 17 (drafting-visual-3-8) — the figure is the number of DRAWINGS
     // in the Daftar Gambar (a paginated board-schedule set is one drawing of
@@ -373,7 +391,14 @@ SldSheet buildCoverSheet({
     if (preparedBy != null && preparedBy.trim().isNotEmpty)
       ('DIGAMBAR / PREPARED BY', preparedBy.trim()),
   ];
-  const regL = 260.0, regR = _sheetW - 260, regTop = 400.0, rowH = 40.0;
+  const regL = 260.0, regR = _sheetW - 260, regTop = 400.0;
+  // The register keeps its 40-unit pitch while it fits above the footer
+  // (every pre-round-A cover); a longer register (the identity rows) tightens
+  // the pitch so its last row still ends above the footer tagline.
+  const regBottomLimit = _sheetH - 70;
+  final rowH = rows.length * 40.0 <= regBottomLimit - regTop
+      ? 40.0
+      : (regBottomLimit - regTop) / rows.length;
   const labelColW = 300.0;
   for (var i = 0; i < rows.length; i++) {
     final (k, v) = rows[i];
@@ -382,7 +407,15 @@ SldSheet buildCoverSheet({
     // Row separators.
     prims.add(SldLine(regL, yTop, regR, yTop));
     label(regL + 10, yMid, k, 11);
-    label(regL + labelColW, yMid, v, 13, bold: true);
+    // A round-A identity value (an address can be long) shrinks to its
+    // cell instead of running out of the register; the legacy rows print
+    // at 13 as before.
+    const valueW = regR - (regL + labelColW) - 10;
+    final fitted = _kCoverIdentityLabels.contains(k) &&
+            helveticaTextWidth(v, 13) * 1.08 > valueW
+        ? math.max(8.0, 13 * valueW / (helveticaTextWidth(v, 13) * 1.08))
+        : 13.0;
+    label(regL + labelColW, yMid, v, fitted, bold: true);
   }
   if (rows.isNotEmpty) {
     final yBot = regTop + rows.length * rowH;
@@ -406,6 +439,14 @@ SldSheet buildCoverSheet({
     supplyNote: '',
   );
 }
+
+/// The cover register rows added by consultant-draft round A.
+const _kCoverIdentityLabels = {
+  'ALAMAT / ADDRESS',
+  'PEMILIK / OWNER',
+  'KONSULTAN / CONSULTANT',
+  'STATUS / ISSUE STATUS',
+};
 
 /// The DAFTAR GAMBAR (drawing list / index): a ruled table — No. / DWG NO /
 /// TITLE / REV / DATE — one row per [drawings] entry. Empty list ⇒ a titled
@@ -584,6 +625,10 @@ List<SldSheet> buildSubmittalFrontMatter({
   required String projectName,
   required List<DrawingListEntry> drawings,
   String? clientName,
+  String? ownerName,
+  String? consultantName,
+  String? projectAddress,
+  String? issueStatus,
   String? coverDrawingNumber,
   String? revision,
   String? date,
@@ -599,6 +644,10 @@ List<SldSheet> buildSubmittalFrontMatter({
       buildCoverSheet(
         projectName: projectName,
         clientName: clientName,
+        ownerName: ownerName,
+        consultantName: consultantName,
+        projectAddress: projectAddress,
+        issueStatus: issueStatus,
         drawingNumber: coverDrawingNumber,
         revision: revision,
         date: date,
