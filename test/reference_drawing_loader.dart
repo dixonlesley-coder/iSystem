@@ -302,13 +302,15 @@ void applyRefShowcaseIdentity(ProviderContainer c) {
 /// World units are SHEET PIXELS with y UP (the sheet is loaded with
 /// `dxfFrame = DxfBounds(0, 0, W, H)`, so world (x, H − y) lands exactly on
 /// sheet pixel (x, y)). It draws
-///   * an outer rectangle on the sheet frame (which also fixes the drawing
-///     bounds to the frame),
+///   * (consultant-draft round H) NO rectangle on the sheet frame when
+///     there is content — an architectural plan is its building, not a
+///     border round the whole sheet, so the issued plan fits what the
+///     background DRAWS (the sheet's `dxfFrame` keeps the registration);
 ///   * the building outline at the drawn content's bounding box [points]
 ///     (sheet px, y down) grown by 40 px,
 ///   * a core box (a fifth of the outline, centred) and
 ///   * a 4 x 3 grid of column circles (radius 8 px) on the outline.
-/// An empty [points] draws the frame only.
+/// An empty [points] draws the frame rectangle only (a drawable file).
 String referenceBackgroundDxf(Size sheetPx, List<(double, double)> points) {
   final w = sheetPx.width, h = sheetPx.height;
   final b = StringBuffer();
@@ -337,7 +339,7 @@ String referenceBackgroundDxf(Size sheetPx, List<(double, double)> points) {
 
   g(0, 'SECTION');
   g(2, 'ENTITIES');
-  rect(0, 0, w, h);
+  if (points.isEmpty) rect(0, 0, w, h);
   if (points.isNotEmpty) {
     var x0 = double.infinity, y0 = double.infinity;
     var x1 = double.negativeInfinity, y1 = double.negativeInfinity;

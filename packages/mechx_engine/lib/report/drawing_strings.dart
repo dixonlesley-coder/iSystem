@@ -313,7 +313,7 @@ const Map<NodeComponent, String> kDrawingComponentNamesId = {
   NodeComponent.fireExtinguisher: 'APAR',
   NodeComponent.hydrantBox: 'Kotak hidran',
   NodeComponent.hoseReel: 'Hose reel',
-  NodeComponent.fireDeptConnection: 'Siamese (sambungan Damkar)',
+  NodeComponent.fireDeptConnection: 'Siamese',
   NodeComponent.pillarHydrant: 'Hidran pilar',
   NodeComponent.supplyDiffuser: 'Difuser pasok',
   NodeComponent.returnGrille: 'Grille balik',
@@ -336,7 +336,7 @@ const Map<NodeComponent, String> kDrawingComponentNamesId = {
 /// Indonesian legend names of the derived symbol names a plan keys (the
 /// English side is the name itself).
 const Map<String, String> kDrawingDerivedNamesId = {
-  'Fire break tank': 'Tangki antara kebakaran',
+  'Fire break tank': 'Tangki antara',
 };
 
 /// Indonesian names of the fixture plan codes (`WC water closet`); the

@@ -95,7 +95,7 @@ void main() {
     ];
     expect(legendRows, containsAll([
       'RT Tangki atap / Roof tank',
-      'BT Tangki antara kebakaran / Fire break tank',
+      'BT Tangki antara / Fire break tank',
     ]));
   });
 }

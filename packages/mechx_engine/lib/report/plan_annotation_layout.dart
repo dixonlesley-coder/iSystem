@@ -210,6 +210,10 @@ class PlanPageFrame {
   final double? pointsPerMeter;
   final List<LabelBox> occupiedPt;
   final ({double minX, double minY, double maxX, double maxY}) extent;
+
+  /// Consultant-draft round H — the right-hand strip room a pipe-key table
+  /// takes when it fits there (page points, y-up); null ⇒ none.
+  final LabelBox? keyStripPt;
   const PlanPageFrame({
     required this.offX,
     required this.offY,
@@ -220,6 +224,7 @@ class PlanPageFrame {
     required this.pointsPerMeter,
     required this.occupiedPt,
     required this.extent,
+    this.keyStripPt,
   });
 
   double tx(double x) => offX + (x - minX) * scale;
@@ -677,6 +682,7 @@ PlanAnnotations layoutPlanAnnotations({
   bool inlineServiceCodes = false,
   bool inlineCodesOnePerChain = false,
   DrawingLanguage language = kDefaultDrawingLanguage,
+  LabelBox? keyTableStrip,
 }) {
   // Drawing review R1 — an element anchored inside a detail boundary is
   // labelled on the detail sheet only (its symbol and pipes stay here).
@@ -1383,6 +1389,8 @@ PlanAnnotations layoutPlanAnnotations({
     final pad = 80 * ts;
     keyTable = placePlanKeyTable(layout, keys,
         language: language,
+        // Round H — the issued sheet's right-hand strip first.
+        preferred: keyTableStrip,
         textSize: ts,
         // Fix round 6 part 3 (Obs 11) — no block inside a detail window.
         avoid: [

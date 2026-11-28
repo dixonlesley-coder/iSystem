@@ -132,10 +132,12 @@ DrawingChrome electricalLayoutChrome(WidgetRef ref, String sheetId) {
         }();
   final k = list.indexOf(sheetId) + 1;
   return electricalExportChrome(ref,
-      series: DrawingSeries.electricalLayout,
-      index: k < 1 ? 1 : k,
-      sheetIndex: k < 1 ? 1 : k,
-      sheetTotal: list.isEmpty ? 1 : list.length);
+          series: DrawingSeries.electricalLayout,
+          index: k < 1 ? 1 : k,
+          sheetIndex: k < 1 ? 1 : k,
+          sheetTotal: list.isEmpty ? 1 : list.length)
+      // Consultant-draft round H — the issued layout (right-hand strip).
+      .withIssuedLayout();
 }
 
 /// C5 — the per-panel breaking-capacity map (panel id → Icu, kA) for the SLD

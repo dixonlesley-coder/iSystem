@@ -937,6 +937,7 @@ PlanKeyTable? placePlanKeyTable(
   required LabelBox bounds,
   List<LabelBox> avoid = const [],
   DrawingLanguage language = kDefaultDrawingLanguage,
+  LabelBox? preferred,
 }) {
   if (keys.isEmpty) return null;
   final title = pipeKeyTableTitle(language);
@@ -1026,6 +1027,14 @@ PlanKeyTable? placePlanKeyTable(
   // blocks (each with its own heading row) in separate clear spots; none
   // ⇒ one block below [bounds], counted unresolved (the honest stamp).
   List<(double, double, int, int)>? plan;
+  // Consultant-draft round H — on an issued sheet the whole table goes in
+  // the right-hand strip [preferred] (chrome room no drawing tag takes) when
+  // one block of every row fits it; else the drawing-side scan below.
+  if (preferred != null &&
+      tableW <= preferred.maxX - preferred.minX &&
+      blockH(rows.length) <= preferred.maxY - preferred.minY) {
+    plan = [(preferred.minX, preferred.maxY, 0, rows.length)];
+  }
   for (var pass = 0; pass < 3 && plan == null; pass++) {
     // A tighter (0.6 text height) margin before the margin-free resort.
     if (pass > 0) margin = pass == 1 ? 0.6 * ts : 0;

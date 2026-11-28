@@ -96,6 +96,19 @@ class DrawingChrome {
   /// The printed legend name of service [s] ([DrawingStrings.serviceName]).
   String legendServiceText(ServiceType s) => strings.serviceName(s);
 
+  /// Consultant-draft round H — the legend NOTE lines as printed: on an
+  /// [issuedLayout] sheet each note word-wraps to the right-hand strip
+  /// ([kSheetStripW] less the legend insets) at the 7 pt note size; else the
+  /// notes verbatim. The PDF and DXF legends print these same lines.
+  List<String> get printedLegendNotes {
+    if (!issuedLayout) return legendNotes;
+    const w = kSheetStripW - 2 * kLegendFrameInset;
+    return [
+      for (final n in legendNotes)
+        ..._wrapCapped(n, w, kLetterNotePt, 1 << 20),
+    ];
+  }
+
   /// The printed legend heading (`LEGENDA / LEGEND`).
   String get legendHeading => strings.header(DwgText.legend);
 
@@ -158,6 +171,15 @@ class DrawingChrome {
   /// of the sheet prints in ([DrawingStrings]); bilingual by default.
   final DrawingLanguage language;
 
+  /// Consultant-draft round H (2026-11-28) — the ISSUED sheet layout of a
+  /// plan / detail / electrical-layout sheet: legend, notes, scale bar and
+  /// (when it fits) the pipe-key table stack in a right-hand strip above the
+  /// title block ([kSheetStripW]); the drawing viewport takes the rest of the
+  /// frame; the plotted scale is the largest of [kIssuedPlanScaleLadder] that
+  /// fits the viewport; a vector background joins the fit by its DRAWN
+  /// extent. False ⇒ the historical layout, byte-identical.
+  final bool issuedLayout;
+
   /// The drawing string table of this chrome's [language].
   DrawingStrings get strings => DrawingStrings(language);
 
@@ -185,6 +207,7 @@ class DrawingChrome {
     this.issueStatus,
     this.revisions = const [],
     this.language = kDefaultDrawingLanguage,
+    this.issuedLayout = false,
   });
 
   /// True when nothing would be drawn — lets a caller skip chrome entirely and
@@ -238,6 +261,7 @@ class DrawingChrome {
     Object? issueStatus = _keep,
     List<ChromeRevision>? revisions,
     DrawingLanguage? language,
+    bool? issuedLayout,
   }) =>
       DrawingChrome(
         drawingNumber: identical(drawingNumber, _keep)
@@ -278,7 +302,13 @@ class DrawingChrome {
             : issueStatus as String?,
         revisions: revisions ?? this.revisions,
         language: language ?? this.language,
+        issuedLayout: issuedLayout ?? this.issuedLayout,
       );
+
+  /// Consultant-draft round H — a copy laid out as an issued sheet
+  /// ([issuedLayout]); every other field kept.
+  DrawingChrome withIssuedLayout([bool on = true]) =>
+      on == issuedLayout ? this : _copy(issuedLayout: on);
 
   /// Consultant-draft round G — a copy printing in [language] (every other
   /// field kept).
@@ -661,6 +691,23 @@ double legendInlineCodeGapPt(ServiceType s) =>
     helveticaTextWidth(riserServiceCode(s), kLegendInlineCodePt) +
     2 * 0.3 * kLegendInlineCodePt;
 
+/// Consultant-draft round H — the size (points) a legend ROW name prints
+/// at: 8 pt, or on an [DrawingChrome.issuedLayout] sheet as much smaller
+/// (never below the 7 pt printed minimum) as fits the right-hand strip
+/// beside its [swatchW] swatch.
+double legendRowPt(DrawingChrome chrome, String text, double swatchW) {
+  if (!chrome.issuedLayout) return kLetterLegendRowPt;
+  const avail = kSheetStripW - 2 * kLegendFrameInset;
+  final room = avail - swatchW - 6;
+  final w8 = helveticaTextWidth(text, kLetterLegendRowPt);
+  if (w8 <= room) return kLetterLegendRowPt;
+  return math.max(kLetterMinPrintedPt, kLetterLegendRowPt * room / w8);
+}
+
+/// A font size: whole numbers bare (`8`), else two decimals.
+String _fsz(double v) =>
+    (v - v.roundToDouble()).abs() < 1e-6 ? '${v.round()}' : _n(v);
+
 String pdfLegend(
   DrawingChrome chrome, {
   required double originX,
@@ -677,7 +724,7 @@ String pdfLegend(
   final swatchW = inlineCodes ? kLegendSwatchInlinePt : _kLegendSwatchPt;
   // Round 33 — the note rows sit BELOW the service rows (origin = the last
   // note row), each a 7 pt text line.
-  final notes = chrome.legendNotes;
+  final notes = chrome.printedLegendNotes;
   final baseY = originY + notes.length * _kLegendNoteRowH;
   for (var i = 0; i < notes.length; i++) {
     cs.writeln('BT /F1 7 Tf 0 0 0 rg '
@@ -709,9 +756,10 @@ String pdfLegend(
             break; // never produced by the plan-symbol library
         }
       }
-      cs.writeln('BT /F1 8 Tf 0 0 0 rg '
+      final sym = chrome.legendSymbolText(i);
+      cs.writeln('BT /F1 ${_fsz(legendRowPt(chrome, sym, swatchW))} Tf 0 0 0 rg '
           '${_n(originX + swatchW + 6)} ${_n(y)} Td '
-          '(${_pdfText(chrome.legendSymbolText(i))}) Tj ET');
+          '(${_pdfText(sym)}) Tj ET');
     }
     originY += symbols.length * _kLegendSymbolRowH;
   }
@@ -753,9 +801,10 @@ String pdfLegend(
           '${_n(y + 3 - 0.36 * kLegendInlineCodePt)} Td '
           '(${_pdfText(code)}) Tj ET');
     }
-    cs.writeln('BT /F1 8 Tf 0 0 0 rg '
+    final svc = chrome.legendServiceText(s);
+    cs.writeln('BT /F1 ${_fsz(legendRowPt(chrome, svc, swatchW))} Tf 0 0 0 rg '
         '${_n(originX + swatchW + 6)} ${_n(y)} Td '
-        '(${_pdfText(chrome.legendServiceText(s))}) Tj ET');
+        '(${_pdfText(svc)}) Tj ET');
     y -= rowH;
   }
   return cs.toString();
@@ -1310,6 +1359,21 @@ const double kScaleBarFrameInset = 16.0;
 /// so the legend title and swatches don't sit on the frame (drafting-9).
 const double kLegendFrameInset = 8.0;
 
+/// Consultant-draft round H (2026-11-28) — the width (points) of an issued
+/// sheet's right-hand strip (legend, notes, scale bar, key table, title
+/// block): the title block's own width.
+const double kSheetStripW = kPdfTitleBlockWidth;
+
+/// Round H — the clear gap (points) between the drawing viewport and the
+/// right-hand strip.
+const double kSheetStripGap = 8.0;
+
+/// Round H — the plotted scales an issued plan / electrical layout may print
+/// at: the LARGEST of 1 : 50 / 1 : 100 / 1 : 200 that fits the viewport, then
+/// the coarser rungs of [kPlanScaleLadder] (never 1 : 20 — a detail sheet
+/// owns the enlargements).
+const kIssuedPlanScaleLadder = <int>[50, 100, 200, 250, 500, 1000];
+
 /// The ladder of "nice" real scale-bar lengths, in metres, for
 /// [pdfScaleBarReal] — a drafting-office convention (not an SNI clause).
 const _pdfScaleLadderM = <double>[1, 2, 5, 10, 20, 50, 100];
@@ -1373,22 +1437,24 @@ LabelBox? pdfLegendBox(
   bool inlineCodes = false,
 }) {
   final n = chrome.legendServices.length;
-  final notes = chrome.legendNotes;
+  final notes = chrome.printedLegendNotes;
   final symbols = chrome.legendSymbols;
   if (n == 0 && notes.isEmpty && symbols.isEmpty) return null;
   // Round C — the wider swatch column with inline codes ([pdfLegend]).
   final sw = inlineCodes ? kLegendSwatchInlinePt : _kLegendSwatchPt;
   var w = helveticaTextWidth(chrome.legendHeading, kLetterSubtitlePt);
   for (final s in chrome.legendServices) {
+    final t = chrome.legendServiceText(s);
     w = math.max(
-        w, sw + 6 + helveticaTextWidth(chrome.legendServiceText(s), 8));
+        w, sw + 6 + helveticaTextWidth(t, legendRowPt(chrome, t, sw)));
   }
   for (final t in notes) {
     w = math.max(w, helveticaTextWidth(t, 7));
   }
   for (var i = 0; i < symbols.length; i++) {
+    final t = chrome.legendSymbolText(i);
     w = math.max(
-        w, sw + 6 + helveticaTextWidth(chrome.legendSymbolText(i), 8));
+        w, sw + 6 + helveticaTextWidth(t, legendRowPt(chrome, t, sw)));
   }
   return (
     minX: originX - 2,
@@ -1492,6 +1558,48 @@ String pdfNorthArrow(
   cs.writeln('BT /F1 9 Tf 0 0 0 rg '
       '${_n(label.x - 3)} ${_n(label.y - 3)} Td (${_pdfText('N')}) Tj ET');
   return cs.toString();
+}
+
+/// Consultant-draft round H (2026-11-28) — the DXF twin of [pdfNorthArrow]:
+/// the same shaft, filled head (an R12 SOLID) and 'N' at ([cx], [cy]) of
+/// radius [r] in a y-up world, rotated by [DrawingChrome.northAngleRad], on
+/// [layer] with the 'N' at text height [textH]. A sheet whose PDF draws the
+/// arrow writes this so its DXF carries it too.
+String dxfNorthArrowEntities(
+  DrawingChrome chrome, {
+  required double cx,
+  required double cy,
+  required double r,
+  required double textH,
+  required String layer,
+}) {
+  final a = -chrome.northAngleRad;
+  final ca = math.cos(a), sa = math.sin(a);
+  (double, double) rot(double dx, double dy) =>
+      (cx + dx * ca - dy * sa, cy + dx * sa + dy * ca);
+  final tip = rot(0, r), tail = rot(0, -r);
+  final left = rot(-r * 0.45, -r * 0.2), right = rot(r * 0.45, -r * 0.2);
+  final label = rot(0, r + 7 * r / 16);
+  final b = StringBuffer();
+  _g(b, 0, 'LINE');
+  _g(b, 8, layer);
+  _g(b, 10, tail.$1);
+  _g(b, 20, tail.$2);
+  _g(b, 11, tip.$1);
+  _g(b, 21, tip.$2);
+  _g(b, 0, 'SOLID');
+  _g(b, 8, layer);
+  for (final (k, p) in [(0, tip), (1, left), (2, right), (3, right)]) {
+    _g(b, 10 + k, p.$1);
+    _g(b, 20 + k, p.$2);
+  }
+  _g(b, 0, 'TEXT');
+  _g(b, 8, layer);
+  _g(b, 10, label.$1 - 3 * r / 16);
+  _g(b, 20, label.$2 - 3 * r / 16);
+  _g(b, 40, textH);
+  _g(b, 1, 'N');
+  return b.toString();
 }
 
 // ── DXF chrome (entity fragments, world space y-up) ─────────────────────────
@@ -1750,7 +1858,7 @@ String dxfPlanChrome(
       ly -= 6 * u;
     }
     // Round 33 — the sheet notes under the swatch rows (PDF == DXF text).
-    for (final t in chrome.legendNotes) {
+    for (final t in chrome.printedLegendNotes) {
       text(kDxfLayerLegend, minX, ly, txt * 0.8, t);
       ly -= 5 * u;
     }
@@ -2273,6 +2381,7 @@ PlottedScale snapPlottedScale({
   required bool hasContent,
   required String paperLabel,
   int? minDenominator,
+  List<int> ladder = kPlanScaleLadder,
 }) {
   var scale = rawScale;
   if (metersPerPixel != null && metersPerPixel > 0 && hasContent) {
@@ -2285,7 +2394,7 @@ PlottedScale snapPlottedScale({
     final rawN = math.max(metersPerPixel * 1000 / (scale * mmPerPoint),
         (minDenominator ?? 0).toDouble());
     int? snappedN;
-    for (final n in kPlanScaleLadder) {
+    for (final n in ladder) {
       if (n >= rawN - 1e-9) {
         snappedN = n;
         break;
@@ -2914,6 +3023,24 @@ String dxfUnderlayEntities(
 // cross-reference assembly. They live here as pure helpers so the two stay in
 // lockstep; extraction is byte-identical (no output change).
 
+/// Consultant-draft round H — the sheet-pixel box a VECTOR [underlay]
+/// actually draws: its drawing's bounds mapped through
+/// [VectorPlanUnderlay.toSheetPx] and clamped to the sheet frame. Null for a
+/// raster underlay (it covers the whole frame) or an empty / degenerate
+/// drawing. Pure.
+LabelBox? planUnderlayDrawnBoundsPx(PlanUnderlay underlay) {
+  if (underlay is! VectorPlanUnderlay) return null;
+  final b = underlay.drawing.bounds;
+  if (!(b.width > 0 || b.height > 0)) return null;
+  final (ax, ay) = underlay.toSheetPx(b.minX, b.minY);
+  final (cx, cy) = underlay.toSheetPx(b.maxX, b.maxY);
+  final w = underlay.sheetWidthPx, h = underlay.sheetHeightPx;
+  final x0 = math.max(0.0, math.min(ax, cx)), x1 = math.min(w, math.max(ax, cx));
+  final y0 = math.max(0.0, math.min(ay, cy)), y1 = math.min(h, math.max(ay, cy));
+  if (!(x1 > x0 || y1 > y0)) return null;
+  return (minX: x0, minY: y0, maxX: x1, maxY: y1);
+}
+
 /// The screen-pixel fit bounds for the [sheetId]/[floorIndex] slice of [net]
 /// plus any [underlay] frame — the exact accumulation both plan exporters use.
 /// Runs contribute both endpoints only when both are on the floor; risers
@@ -2926,8 +3053,9 @@ String dxfUnderlayEntities(
   Network net,
   String sheetId,
   int floorIndex,
-  PlanUnderlay? underlay,
-) {
+  PlanUnderlay? underlay, {
+  bool underlayDrawnExtent = false,
+}) {
   bool onFloor(NetNode n) => n.sheetId == sheetId && n.floorIndex == floorIndex;
   var minX = double.infinity, minY = double.infinity;
   var maxX = -double.infinity, maxY = -double.infinity;
@@ -2961,10 +3089,22 @@ String dxfUnderlayEntities(
   }
 
   if (underlay != null) {
-    minX = math.min(minX, 0);
-    minY = math.min(minY, 0);
-    maxX = math.max(maxX, underlay.sheetWidthPx);
-    maxY = math.max(maxY, underlay.sheetHeightPx);
+    final drawn = underlayDrawnExtent ? planUnderlayDrawnBoundsPx(underlay) : null;
+    if (drawn != null) {
+      // Consultant-draft round H — a vector background joins the fit by
+      // what it DRAWS (clamped to its sheet frame), not by the frame: an
+      // architectural plan drawn in a corner of its sheet no longer leaves
+      // the issued drawing small in the viewport.
+      minX = math.min(minX, drawn.minX);
+      minY = math.min(minY, drawn.minY);
+      maxX = math.max(maxX, drawn.maxX);
+      maxY = math.max(maxY, drawn.maxY);
+    } else {
+      minX = math.min(minX, 0);
+      minY = math.min(minY, 0);
+      maxX = math.max(maxX, underlay.sheetWidthPx);
+      maxY = math.max(maxY, underlay.sheetHeightPx);
+    }
   }
 
   final hasContent = minX.isFinite;

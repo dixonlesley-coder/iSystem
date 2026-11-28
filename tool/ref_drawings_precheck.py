@@ -75,6 +75,12 @@ TX1_CALLOUTS = [
     ('GARIS SAMBUNG', 'MATCH LINE'), ('TAG SAMA = KUNCI SAMA',
                                       'SAME TAG = SAME KEY'),
 ]
+# Round H — sheet fill (SF1): the right-hand strip's width + gap (points,
+# `kSheetStripW` / `kSheetStripGap`) and the least viewport fill accepted.
+SF1_STRIP_W = 190.0
+SF1_STRIP_GAP = 8.0
+SF1_MIN_FILL = 0.45
+
 # Units / tags that stay as written in an upper-case title.
 TX1_UNIT_TOKENS = {'mm', 'm', 'cm', 'L', 'l', 'L/s', 'kPa', 'Pa', 'kW', 'W',
                    'kVA', 'V', 'A', 'kA', 'h', 's', 'min', 'pt', 'of'}
@@ -2672,6 +2678,71 @@ def run_building(root, b):
             emit('TX1', 'FAIL', lab, '; '.join(sorted(set(bad))[:4]))
         else:
             emit('TX1', 'PASS', lab, f'{lang}; titles upper-case')
+
+    # SF1 (consultant-draft round H) — sheet fill: on every issued plan and
+    # electrical layout the drawing's stroked extent fills at least
+    # SF1_MIN_FILL of the viewport (the frame left of the right-hand strip)
+    # along its binding axis, or the plan is already at 1 : 50 (the largest
+    # plan scale). A 2x scale ladder leaves a fitted drawing between 1/2
+    # and 1 of the viewport; the margin below 1/2 is the extent measure's.
+    lines += ['', f'## SF1 - the drawing fills >= {SF1_MIN_FILL:.2f} of '
+              'its viewport, or prints at 1 : 50']
+    sf_pdfs = sorted(f for f in pdfs
+                     if re.search(r'-(elec-)?plan-\d+-[^/]*$',
+                                  os.path.basename(f))
+                     and not os.path.basename(f).endswith('-detail.pdf')
+                     and '-detail-' not in os.path.basename(f))
+    for pdf in sf_pdfs:
+        lab = short(stem_of(pdf), project)
+        with pdfplumber.open(pdf) as doc:
+            pg = doc.pages[0]
+            W, H = float(pg.width), float(pg.height)
+            segs = _page_lines(pg)
+            heavy = [sg for sg in segs if sg[4] >= 1.3 and
+                     max(abs(sg[2] - sg[0]), abs(sg[3] - sg[1])) >
+                     0.5 * min(W, H)]
+            if not heavy:
+                emit('SF1', 'N-A', lab, 'no sheet frame')
+                continue
+            fx0 = min(min(sg[0], sg[2]) for sg in heavy)
+            fx1 = max(max(sg[0], sg[2]) for sg in heavy)
+            fy0 = min(min(sg[1], sg[3]) for sg in heavy)
+            fy1 = max(max(sg[1], sg[3]) for sg in heavy)
+            vx1 = fx1 - SF1_STRIP_W - SF1_STRIP_GAP
+            pts = []
+            for (x1, y1, x2, y2, w, col) in segs:
+                # The drawing's own strokes: pipework / glyphs (>= the
+                # connection pen) and the grey background / grid — never the
+                # annotation pen (leaders, key-table rules, break marks).
+                grey = (isinstance(col, (list, tuple)) and len(col) == 3 and
+                        max(col) - min(col) < 0.02 and 0.5 < col[0] < 0.8)
+                if w < 0.6 and not grey:
+                    continue
+                if (max(x1, x2) < vx1 - 0.5 and
+                             min(x1, x2) > fx0 + 0.5 and
+                             min(y1, y2) > fy0 + 0.5 and
+                        max(y1, y2) < fy1 - 0.5):
+                    pts += [(x1, y1), (x2, y2)]
+            for cv in pg.curves:
+                if (cv.get('linewidth') or 0) < 0.6:
+                    continue
+                if cv['x1'] < vx1 - 0.5 and cv['x0'] > fx0 + 0.5:
+                    pts += [(cv['x0'], cv['top']), (cv['x1'], cv['bottom'])]
+            tb = title_block(pdftext(pdf, 1)) or {}
+            m = re.match(r'1\s*:\s*(\d+)', tb.get('SCALE') or '')
+            n = int(m.group(1)) if m else None
+            if not pts:
+                emit('SF1', 'N-A', lab, 'nothing drawn')
+                continue
+            ew = max(p[0] for p in pts) - min(p[0] for p in pts)
+            eh = max(p[1] for p in pts) - min(p[1] for p in pts)
+            fill = max(ew / (vx1 - fx0), eh / (fy1 - fy0))
+            if fill >= SF1_MIN_FILL:
+                emit('SF1', 'PASS', lab, f'fill {fill:.2f} at 1 : {n}')
+            elif n == 50:
+                emit('SF1', 'PASS', lab, f'1 : 50 (fill {fill:.2f})')
+            else:
+                emit('SF1', 'FAIL', lab, f'fill {fill:.2f} at 1 : {n}')
 
     # U1 (consultant-draft round E) — no issued sheet prints a placement
     # to-do list: an unplaced panel / load is a typed design issue

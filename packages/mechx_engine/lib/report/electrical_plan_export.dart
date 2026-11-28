@@ -752,6 +752,8 @@ typedef _ElecPlanFit = ({
   String blockTitle,
   String blockDate,
   PlottedScale snap,
+  bool strip,
+  double blockH,
 });
 
 /// The ONE fit / snap computation of the electrical layout PDF — bounds over
@@ -791,9 +793,18 @@ _ElecPlanFit _electricalPlanFit({
     grow(r.x1, r.y1);
     grow(r.x2, r.y2);
   }
+  // Consultant-draft round H — an issued layout fits a vector background by
+  // its drawn extent (the plan rule, `planUnderlayDrawnBoundsPx`).
+  final strip = chrome != null && !chrome.isEmpty && chrome.issuedLayout;
   if (underlay != null) {
-    grow(0, 0);
-    grow(underlay.sheetWidthPx, underlay.sheetHeightPx);
+    final drawn = strip ? planUnderlayDrawnBoundsPx(underlay) : null;
+    if (drawn != null) {
+      grow(drawn.minX, drawn.minY);
+      grow(drawn.maxX, drawn.maxY);
+    } else {
+      grow(0, 0);
+      grow(underlay.sheetWidthPx, underlay.sheetHeightPx);
+    }
   }
   final hasContent = minX.isFinite;
   if (!hasContent) {
@@ -820,22 +831,35 @@ _ElecPlanFit _electricalPlanFit({
 
   final spanX = maxX - minX;
   final spanY = maxY - minY;
-  final availW = pageW - 2 * margin;
-  final availH = pageH - 2 * margin - (hasChrome ? blockH : 24.0);
+  // Round H — the issued layout's viewport is the frame left of the
+  // right-hand strip (legend, scale bar, title block), full height.
+  final availW = strip
+      ? pageW - 2 * margin - kSheetStripW - kSheetStripGap
+      : pageW - 2 * margin;
+  final availH = strip
+      ? pageH - 2 * margin
+      : pageH - 2 * margin - (hasChrome ? blockH : 24.0);
   var scale = 1.0;
   if (spanX > 0 || spanY > 0) {
     final sx = spanX > 0 ? availW / spanX : double.infinity;
     final sy = spanY > 0 ? availH / spanY : double.infinity;
     scale = math.min(sx, sy);
     if (!scale.isFinite || scale <= 0) scale = 1.0;
+  } else if (strip && hasContent && metersPerPixel != null) {
+    // Round H — a single drawn point has no extent: it prints at the
+    // largest issued rung (1 : 50), never at an arbitrary 1-to-1 fit.
+    scale = double.maxFinite;
   }
 
   final snap = snapPlottedScale(
       rawScale: scale,
       metersPerPixel: metersPerPixel,
       hasContent: hasContent,
-      paperLabel: paper.label);
+      paperLabel: paper.label,
+      ladder: strip ? kIssuedPlanScaleLadder : kPlanScaleLadder);
   return (
+    strip: strip,
+    blockH: blockH,
     minX: minX,
     minY: minY,
     spanX: spanX,
@@ -985,10 +1009,12 @@ Uint8List electricalPlanToPdf({
   // inside the sheet frame, above the title-block band, clear of the north
   // arrow, the device legend and the corner notes (laid out first, in
   // columns that never run into the title-block band).
+  final strip = fit.strip;
+  final stripX0 = pageW - margin - kSheetStripW;
   final frameArea = (
     minX: margin + 2,
     minY: pageH - margin - availH,
-    maxX: pageW - margin - 2,
+    maxX: strip ? stripX0 - kSheetStripGap : pageW - margin - 2,
     maxY: pageH - margin - 2,
   );
   final notesTop = pageH - margin - (hasChrome ? 14.0 : 30.0);
@@ -998,12 +1024,14 @@ Uint8List electricalPlanToPdf({
   // off-sheet feeder prints its text on its own riser mark. Only the
   // overlap warning's band (below) is still reserved in the top-left.
   final keepOut = <_Bx>[
-    (
-      minX: margin,
-      minY: margin,
-      maxX: margin + 130,
-      maxY: margin + 72,
-    ),
+    // The device legend's corner (round H: it sits in the strip instead).
+    if (!strip)
+      (
+        minX: margin,
+        minY: margin,
+        maxX: margin + 130,
+        maxY: margin + 72,
+      ),
     if (hasChrome)
       (
         minX: pageW - margin - 44,
@@ -1109,8 +1137,12 @@ Uint8List electricalPlanToPdf({
   // boards are all unplaced.
   final legendRows = electricalPlanLegendRows(data);
   if (legendRows.isNotEmpty) {
-    const lx = margin + 6;
-    var ly = margin + 44;
+    // Round H — on an issued layout the legend stacks in the right-hand
+    // strip above the scale bar and the title block.
+    final lx = strip ? stripX0 + 6 : margin + 6;
+    var ly = strip
+        ? margin + fit.blockH + 40 + 13.0 * (legendRows.length - 1)
+        : margin + 44;
     cs.writeln('BT /F1 9 Tf 0 0 0 rg '
         '${_n(lx)} ${_n(ly + 14)} Td '
         '(${_pdfText(DrawingStrings(lang).header(DwgText.legend))}) Tj ET');
@@ -1151,8 +1183,12 @@ Uint8List electricalPlanToPdf({
     // above the frame line so its figures print INSIDE the frame.
     cs.write(pdfScaleBarReal(
         pointsPerMeter: pointsPerMeter,
-        centerX: pageW / 2,
-        baseY: hasChrome ? margin + kScaleBarFrameInset : margin));
+        centerX: strip ? stripX0 + kSheetStripW / 2 - 10 : pageW / 2,
+        baseY: strip
+            ? margin + fit.blockH + 18
+            : hasChrome
+                ? margin + kScaleBarFrameInset
+                : margin));
   }
 
   return assemblePlanPdfDocument(
@@ -1210,9 +1246,10 @@ String electricalPlanToDxf({
   // are quarter-millimetres of paper (10 → 2.5 mm text), so [a] scales them.
   int? plotN;
   double u = 1;
+  // Round H — the drawn extent (world mm, y-down), kept for the north arrow.
+  var x0 = double.infinity, y0 = double.infinity;
+  var x1 = double.negativeInfinity, y1 = double.negativeInfinity;
   if (world) {
-    var x0 = double.infinity, y0 = double.infinity;
-    var x1 = double.negativeInfinity, y1 = double.negativeInfinity;
     void grow(double x, double y) {
       x0 = math.min(x0, x * mmPerPx);
       y0 = math.min(y0, y * mmPerPx);
@@ -1511,6 +1548,19 @@ String electricalPlanToDxf({
         size: a(8));
   }
 
+  // Consultant-draft round H — the north arrow the PDF draws (top-right,
+  // beyond the drawn extent), so both formats of the sheet carry it.
+  final drawNorth = chrome != null && !chrome.isEmpty && world && x0.isFinite;
+  if (drawNorth) {
+    b.write(dxfNorthArrowEntities(chrome,
+        cx: x1 + a(56),
+        cy: -y0 - a(40),
+        r: a(16 * 4 * 25.4 / 72),
+        textH: a(9 * 4 * 25.4 / 72 * kHelveticaCapHeightEm),
+        // Its own layer (the plan DXF's), never the title-block frame.
+        layer: kDxfLayerNorth));
+  }
+
   g(0, 'ENDSEC');
   g(0, 'EOF');
 
@@ -1519,6 +1569,8 @@ String electricalPlanToDxf({
     for (final (name, aci) in classLayers) (name, aci, 'CONTINUOUS'),
     // Round D — the grey background layer, declared only when emitted.
     if (drawUnderlay) (kDxfLayerUnderlay, kDxfUnderlayAci, 'CONTINUOUS'),
+    // Round H — the north arrow's layer, declared only when drawn.
+    if (drawNorth) (kDxfLayerNorth, 7, 'CONTINUOUS'),
   ]);
   // drafting-5: a minimal HEADER declaring the R12 format.
   // Round 27 (export-files-2-4) — no R2000 $INSUNITS / R14 $MEASUREMENT in
@@ -1539,6 +1591,7 @@ String electricalPlanToDxf({
   final weights = dxfLineweightCommentsOf([
     for (final (name, _) in classLayers) (name, penOf(name)),
     if (drawUnderlay) (kDxfLayerUnderlay, kLwBackgroundMm),
+    if (drawNorth) (kDxfLayerNorth, kLwBranchMm),
   ]);
   return header + weights + tables + b.toString();
 }

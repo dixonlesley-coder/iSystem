@@ -1925,7 +1925,11 @@ DrawingChrome issuableChrome(
     approvedBy: doc.approvedBy,
     dateString: DateTime.now().toIso8601String().split('T').first,
   ),
-      doc);
+      doc)
+      // Consultant-draft round H — the issued plan layout: legend + notes +
+      // scale bar (+ key table) in the right-hand strip, the largest scale
+      // from 1 : 50 that fits, the drawing centred in the viewport.
+      .withIssuedLayout();
 }
 
 /// Export the current sheet/floor's drawn network as a DXF drawing file.
@@ -2130,41 +2134,15 @@ Future<IssuedPlanSet> buildIssuedPlanSet(
   final doc = ref.read(documentControlProvider);
   final sheetsFm = ref.read(sheetsControllerProvider);
   final planSheets = sheetsFm.sheets;
-  // Round 14 (drafting-visual-7) — every plan of ONE set is issued at ONE
-  // plotted scale: the largest natural `1 : N` over the calibrated sheets
-  // floors each sheet's snap, so a sparse floor no longer plots at 1 : 50
-  // beside a dense 1 : 100 of the same building (overlaying floors, riser
-  // positions and setting-out then need no re-scaling).
+  // Consultant-draft round H (2026-11-28) — every issued plan picks its OWN
+  // largest scale that fits its viewport (from 1 : 50), so a sparse floor is
+  // no longer plotted small at the densest floor's scale. (Round 14 floored
+  // every plan at the set's largest natural 1 : N; the sheets now state their
+  // own scale in the title block and bar.) The underlays are built once here.
   final planUnderlays = <String, PlanUnderlay?>{};
-  int? sharedPlanScale;
-  {
-    final net0 = ref.read(networkControllerProvider).network;
-    for (final sheet in planSheets) {
-      final underlay = await buildPlanUnderlay(sheet);
-      planUnderlays[sheet.id] = underlay;
-      final natural = planSheetPlot(
-        net: net0,
-        sheetId: sheet.id,
-        floorIndex: sheetsFm.floorFor(sheet.id, project.building.levelCount),
-        projectName: base,
-        sheetName: sheet.name,
-        dateString: today,
-        chrome: issuableChrome(
-          ref,
-          sheetId: sheet.id,
-          floorIndex: sheetsFm.floorFor(sheet.id, project.building.levelCount),
-        ),
-        metersPerPixel: project.calibrationFor(sheet.id)?.metersPerPixel,
-        underlay: underlay,
-        grid: buildReferenceGrid(ref.read(referenceLinesProvider), sheet.id),
-      )?.scaleDenominator;
-      if (natural != null && natural > 0) {
-        sharedPlanScale =
-            sharedPlanScale == null || natural > sharedPlanScale
-                ? natural
-                : sharedPlanScale;
-      }
-    }
+  const int? sharedPlanScale = null;
+  for (final sheet in planSheets) {
+    planUnderlays[sheet.id] = await buildPlanUnderlay(sheet);
   }
   // Drawing review R1 — the DETAIL callouts each plan needs so it issues
   // without the overlap stamp, decided up front so the Daftar Gambar lists
@@ -2505,6 +2483,8 @@ IssuedPlanSheetFiles issuedPlanSheetFiles(
       number: dSheets[g].number,
       pdf: planDetailSheetToPdf(
         inlineServiceCodes: true,
+        // Consultant-draft round H — the background clipped to each window.
+        underlay: underlay,
         net: net,
         sizing: sizing,
         edgeLengths: edgeLengths,
@@ -2523,6 +2503,8 @@ IssuedPlanSheetFiles issuedPlanSheetFiles(
       ),
       dxf: planDetailSheetToDxf(
         inlineServiceCodes: true,
+        // Consultant-draft round H — the background clipped to each window.
+        underlay: underlay,
         net: net,
         sizing: sizing,
         edgeLengths: edgeLengths,
@@ -2702,7 +2684,9 @@ Future<bool> writeSubmittalPackageToDir(
       approvedBy: doc.approvedBy,
       dateString: today,
     ),
-      doc);
+      doc)
+        // Consultant-draft round H — the issued layout (right-hand strip).
+        .withIssuedLayout();
   }
 
   // Drawing-review D1 — the three front-matter sheets are drawings of the set

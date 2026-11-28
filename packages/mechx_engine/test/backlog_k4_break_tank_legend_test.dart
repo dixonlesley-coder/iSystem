@@ -53,7 +53,7 @@ void main() {
     );
     final rows = _equipmentRows(sections);
     final rt = rows.indexOf(('RT', 'Tangki atap / Roof tank'));
-    final bt = rows.indexOf(('BT', 'Tangki antara kebakaran / Fire break tank'));
+    final bt = rows.indexOf(('BT', 'Tangki antara / Fire break tank'));
     expect(rt, greaterThanOrEqualTo(0));
     expect(bt, rt + 1);
     // The row is drawn with the break tank's own (roof-tank) glyph.
@@ -80,9 +80,9 @@ void main() {
       components: split.components,
       fireBreakTankComponents: split.fireBreakTankComponents,
     ));
-    // Before K-4: ('RT', 'Tangki atap / Roof tank'). After: ('BT', 'Tangki antara kebakaran / Fire break tank').
+    // Before K-4: ('RT', 'Tangki atap / Roof tank'). After: ('BT', 'Tangki antara / Fire break tank').
     expect(rows.where((r) => r.$2.endsWith('Roof tank')), isEmpty);
-    expect(rows, contains(('BT', 'Tangki antara kebakaran / Fire break tank')));
+    expect(rows, contains(('BT', 'Tangki antara / Fire break tank')));
     // The G-003 sheet prints the same strings.
     final texts = [
       for (final p in buildGeneralNotesSheet(
@@ -91,7 +91,7 @@ void main() {
       ).prims)
         if (p is SldLabel) p.text,
     ];
-    expect(texts, containsAll(['BT', 'Tangki antara kebakaran / Fire break tank']));
+    expect(texts, containsAll(['BT', 'Tangki antara / Fire break tank']));
     expect(texts, isNot(contains('Tangki atap / Roof tank')));
   });
 }

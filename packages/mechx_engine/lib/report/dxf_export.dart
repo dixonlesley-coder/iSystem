@@ -683,6 +683,7 @@ String _professionalDxf({
       gridExtentPx: frame.extent,
       metersPerPixel: metersPerPixel,
       occupied: frame.occupiedPt,
+      keyTableStrip: frame.keyStripPt,
       details: details,
       extraMarks: extraMarks,
       unlabelledIds: unlabelledIds,
