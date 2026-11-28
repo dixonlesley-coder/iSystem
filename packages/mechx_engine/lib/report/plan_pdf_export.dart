@@ -25,6 +25,7 @@ import '../network/network.dart';
 import '../sizing/network_sizing.dart';
 import '../units.dart';
 import 'drawing_chrome.dart';
+import 'line_weights.dart';
 import 'plan_annotation_layout.dart';
 import 'plan_detail.dart';
 import 'plan_detail_sheet.dart' show planDetailCaptionMm, planDetailSheetPlot;
@@ -48,17 +49,6 @@ String _sizeLabel(NetEdge e, EdgeSizing s) {
   // `_pdfText`), `%%c` in the DXF (via `dxfText`). The live canvas keeps its
   // own ASCII `O` (Roboto lacks the glyph).
   return e.service.isAir ? '\u00D8$mm' : 'DN$mm';
-}
-
-/// The A6 line-weight band for a sized edge — rectangular ducts band on their
-/// larger side, round ducts on Ø, pipes on DN (see `strokeBandFor`).
-int _strokeBand(EdgeSizing s) {
-  if (s.isRectangular) {
-    final side = math.max(s.width!.inMillimeters, s.height!.inMillimeters);
-    return strokeBandFor(sizeMm: side, isDuct: true);
-  }
-  return strokeBandFor(
-      sizeMm: s.diameter.inMillimeters, isDuct: s.service.isAir);
 }
 
 /// One WinAnsi text rule for every vector PDF (Round 13): see
@@ -997,7 +987,8 @@ const double kPlanDetailMarginMm = 4;
         w2y = backy - perpy * (arm * 0.75);
     final (r, g, b) = _serviceColor(service);
     cs.writeln('${_n(r)} ${_n(g)} ${_n(b)} RG');
-    cs.writeln('1.60 w');
+    // Consultant-draft round B — a flow chevron is an annotation mark.
+    cs.writeln(pdfLineWidthOp(kLwAnnotationMm));
     cs.writeln('${_n(w1x)} ${_n(w1y)} m ${_n(tipx)} ${_n(tipy)} l S');
     cs.writeln('${_n(w2x)} ${_n(w2y)} m ${_n(tipx)} ${_n(tipy)} l S');
   }
@@ -1009,7 +1000,7 @@ const double kPlanDetailMarginMm = 4;
       List<SldPrim> prims, double pageCy, (double, double, double) col) {
     final (r, g, b) = col;
     cs.writeln('${_n(r)} ${_n(g)} ${_n(b)} RG');
-    cs.writeln('1.00 w');
+    cs.writeln(pdfLineWidthOp(kLwBranchMm)); // round B: node glyphs
     for (final pr in prims) {
       switch (pr) {
         case final SldLine l:
@@ -1120,7 +1111,7 @@ const double kPlanDetailMarginMm = 4;
   // N4: the reference setting-out grid — thin chain column/row lines with bubble
   // labels — is drawn BENEATH the network (the MEP strokes overprint it).
   if (ann.grid.isNotEmpty) {
-    cs.writeln('0.55 0.55 0.55 RG 0.4 w');
+    cs.writeln('0.55 0.55 0.55 RG ${pdfLineWidthOp(kLwBackgroundMm)}');
     cs.writeln('[8 3 2 3] 0 d'); // chain linetype for a setting-out grid
     for (final g in ann.grid) {
       cs.writeln('${_n(g.line.x1)} ${_n(g.line.y1)} m '
@@ -1164,7 +1155,8 @@ const double kPlanDetailMarginMm = 4;
       final half = ductHalfPt[e.id];
       if (half != null) {
         // Round 24 — true-width double-line duct (the outline at ±W/2).
-        cs.writeln('${_n(kPdfStrokeWidths[0])} w');
+        // Consultant-draft round B — a duct outline is the branch pen.
+        cs.writeln(pdfLineWidthOp(kLwBranchMm));
         if (dash != null) cs.writeln('[${dash.map(_n).join(' ')}] 0 d');
         // Round 34 — junction-trimmed (one geometry with the DXF).
         for (final o in ductOutlines[e.id] ??
@@ -1173,10 +1165,11 @@ const double kPlanDetailMarginMm = 4;
         }
         if (dash != null) cs.writeln('[] 0 d');
       } else {
-        // A6 line-weight hierarchy: three bands from the sized dimension;
-        // unsized edges keep the legacy 1.4 w.
-        cs.writeln(
-            '${_n(s == null ? 1.4 : kPdfStrokeWidths[_strokeBand(s)])} w');
+        // Consultant-draft round B — the run's presentation class
+        // (`planLineClassFor`: main / branch / connection), the SAME class
+        // its DXF layer states.
+        cs.writeln(pdfLineWidthOp(
+            planLineClassMm(planLineClassFor(e, net, sizing))));
         if (dash != null) cs.writeln('[${dash.map(_n).join(' ')}] 0 d');
         cs.writeln('${_n(tx(a.x))} ${_n(ty(a.y))} m '
             '${_n(tx(c.x))} ${_n(ty(c.y))} l S');
@@ -1194,7 +1187,8 @@ const double kPlanDetailMarginMm = 4;
       }
     } else {
       strokeColor(e.service);
-      cs.writeln('1.4 w'); // markers keep the symbol weight, solid
+      // Round B — the riser marker circle is the main pen, solid.
+      cs.writeln(pdfLineWidthOp(kLwMainMm));
       for (final n in [a, c]) {
         if (!onFloor(n)) continue;
         circle(tx(n.x), ty(n.y), kPlanRiserMarkerMm / kPlanPaperMmPerPt);
@@ -1232,11 +1226,11 @@ const double kPlanDetailMarginMm = 4;
   // 45-degree oblique ticks in a lighter grey (so a coincident pipe keeps its
   // colour), the figure staggered clear of the marker cluster.
   for (final t in ann.ties) {
-    cs.writeln('0.45 0.45 0.45 RG 0.35 w');
+    cs.writeln('0.45 0.45 0.45 RG ${pdfLineWidthOp(kLwBackgroundMm)}');
     for (final l in [t.axisExtension, t.riserExtension, t.dimension]) {
       cs.writeln('${_n(l.x1)} ${_n(l.y1)} m ${_n(l.x2)} ${_n(l.y2)} l S');
     }
-    cs.writeln('0.6 w');
+    cs.writeln(pdfLineWidthOp(kLwConnectionMm)); // round B: tie ticks
     for (final l in t.ticks) {
       cs.writeln('${_n(l.x1)} ${_n(l.y1)} m ${_n(l.x2)} ${_n(l.y2)} l S');
     }
@@ -1249,13 +1243,21 @@ const double kPlanDetailMarginMm = 4;
   // a detail sheet's viewport frames / captions / scale bars.
   final mk = ann.marks;
   for (final l in mk.lines) {
-    cs.writeln('0.10 0.10 0.10 RG ${l.heavy ? '1.2' : '0.7'} w');
+    // Round B — heavy marks the main pen, a fine mark (a break mark / a
+    // bubble leader) the annotation pen, every other mark the connection pen.
+    final markMm = l.heavy
+        ? kLwMainMm
+        : l.fine
+            ? kLwAnnotationMm
+            : kLwConnectionMm;
+    cs.writeln('0.10 0.10 0.10 RG ${pdfLineWidthOp(markMm)}');
     if (l.dashed) cs.writeln('[6 3] 0 d');
     cs.writeln('${_n(l.x1)} ${_n(l.y1)} m ${_n(l.x2)} ${_n(l.y2)} l S');
     if (l.dashed) cs.writeln('[] 0 d');
   }
   for (final c in mk.circles) {
-    cs.writeln('0.10 0.10 0.10 RG 0.10 0.10 0.10 rg 0.8 w');
+    cs.writeln('0.10 0.10 0.10 RG 0.10 0.10 0.10 rg '
+        '${pdfLineWidthOp(kLwConnectionMm)}');
     circle(c.cx, c.cy, c.r, fill: c.filled);
   }
   for (final t in mk.texts) {
@@ -1270,13 +1272,13 @@ const double kPlanDetailMarginMm = 4;
     final end = p.leaderEnd;
     if (lead != null && end != null) {
       // A thin dark-grey leader from the run / feature to the label.
-      cs.writeln('0.30 0.30 0.30 RG 0.5 w');
+      cs.writeln('0.30 0.30 0.30 RG ${pdfLineWidthOp(kLwAnnotationMm)}');
       cs.writeln('${_n(lead.x)} ${_n(lead.y)} m ${_n(end.x)} ${_n(end.y)} l S');
     }
     // Drawing-review D5 — a KEYED element: its numbered circle.
     final kc = p.keyCircle;
     if (kc != null) {
-      cs.writeln('0.20 0.20 0.20 RG 0.6 w');
+      cs.writeln('0.20 0.20 0.20 RG ${pdfLineWidthOp(kLwAnnotationMm)}');
       circle(kc.x, kc.y, kc.r);
     }
     final rad = p.angleDeg * math.pi / 180;
@@ -1290,7 +1292,7 @@ const double kPlanDetailMarginMm = 4;
   // Drawing-review D5 — the KETERANGAN PIPA / PIPE KEY table.
   final kt = ann.keyTable;
   if (kt != null) {
-    cs.writeln('0.20 0.20 0.20 RG 0.5 w');
+    cs.writeln('0.20 0.20 0.20 RG ${pdfLineWidthOp(kLwAnnotationMm)}');
     for (final r in kt.rules) {
       cs.writeln('${_n(r.x1)} ${_n(r.y1)} m ${_n(r.x2)} ${_n(r.y2)} l S');
     }

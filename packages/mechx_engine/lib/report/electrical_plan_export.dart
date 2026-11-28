@@ -37,6 +37,7 @@ import '../geometry/scale_calibration.dart';
 import 'drawing_chrome.dart';
 import 'electrical_dxf_export.dart' show SldDxfLayers;
 import 'electrical_sld_drawing.dart' show essentialPanelIds;
+import 'line_weights.dart';
 import 'plan_annotation_layout.dart' show planOverlapWarning;
 import 'plan_symbols.dart'
     show
@@ -1049,7 +1050,7 @@ Uint8List electricalPlanToPdf({
   void placedLabel(LeaderedLabelPlacement p, double size) {
     final lead = p.leaderAnchor, end = p.leaderEnd;
     if (lead != null && end != null) {
-      cs.writeln('0.30 0.30 0.30 RG 0.5 w');
+      cs.writeln('0.30 0.30 0.30 RG ${pdfLineWidthOp(kLwAnnotationMm)}');
       cs.writeln('${_n(lead.x)} ${_n(lead.y)} m ${_n(end.x)} ${_n(end.y)} l S');
     }
     final rad = p.angleDeg * math.pi / 180;
@@ -1064,14 +1065,14 @@ Uint8List electricalPlanToPdf({
   // Routes (beneath the glyphs).
   for (final r in data.routes) {
     setInk(r.essential ? _kEssentialInk : _kNormalInk);
-    cs.writeln('1.0 w');
+    cs.writeln(pdfLineWidthOp(kLwBranchMm)); // round B: electrical routes
     final ax = tx(r.x1), ay = ty(r.y1), bx = tx(r.x2), by = ty(r.y2);
     cs.writeln('${_n(ax)} ${_n(ay)} m ${_n(bx)} ${_n(by)} l S');
   }
   // Off-sheet feeder marks: stub + riser circle.
   for (final rl in ann.risers) {
     setInk(rl.riser.essential ? _kEssentialInk : _kNormalInk);
-    cs.writeln('1.0 w');
+    cs.writeln(pdfLineWidthOp(kLwBranchMm)); // round B: a route's stub
     cs.writeln('${_n(rl.x1)} ${_n(rl.y1)} m ${_n(rl.x2)} ${_n(rl.y2)} l S');
     circle(rl.x2, rl.y2, kElectricalPlanPdfSizes.riserR);
   }
@@ -1082,7 +1083,8 @@ Uint8List electricalPlanToPdf({
     final px = tx(nd.x), py = ty(nd.y);
     final t = ann.nodeTags[i]!;
     setInk(nd.essential ? _kEssentialInk : _kNormalInk);
-    cs.writeln('1.4 w');
+    // Round B — panels / loads on the main pen.
+    cs.writeln(pdfLineWidthOp(kLwMainMm));
     final panel = nd.kind == ElectricalPlanNodeKind.panel;
     if (panel) {
       // A panel: a small stroked box with a diagonal (distribution-board glyph).
@@ -1096,7 +1098,7 @@ Uint8List electricalPlanToPdf({
     }
     final lead = t.leader;
     if (lead != null) {
-      cs.writeln('0.30 0.30 0.30 RG 0.5 w');
+      cs.writeln('0.30 0.30 0.30 RG ${pdfLineWidthOp(kLwAnnotationMm)}');
       cs.writeln('${_n(lead.x1)} ${_n(lead.y1)} m '
           '${_n(lead.x2)} ${_n(lead.y2)} l S');
     }
@@ -1156,7 +1158,7 @@ Uint8List electricalPlanToPdf({
     cs.writeln('BT /F1 9 Tf 0 0 0 rg '
         '${_n(lx)} ${_n(ly + 14)} Td (${_pdfText('LEGENDA')}) Tj ET');
     setInk(_kNormalInk);
-    cs.writeln('1.4 w');
+    cs.writeln(pdfLineWidthOp(kLwBranchMm)); // round B: legend swatches
     for (final row in legendRows) {
       switch (row) {
         case ElectricalPlanLegendRow.panel:

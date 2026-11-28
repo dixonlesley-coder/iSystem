@@ -1,10 +1,12 @@
 import 'dart:convert';
 import 'dart:io' show zlib;
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:mechx_engine/geometry/dxf_drawing.dart';
 import 'package:mechx_engine/network/network.dart';
 import 'package:mechx_engine/report/drawing_chrome.dart';
+import 'package:mechx_engine/report/line_weights.dart';
 import 'package:mechx_engine/report/pdf_export.dart';
 import 'package:mechx_engine/sizing/network_sizing.dart';
 import 'package:mechx_engine/units.dart';
@@ -207,10 +209,17 @@ void main() {
     });
   });
 
-  test('A6: the DN50 run strokes at the small band 1.0 w', () {
-    // DN50 → pipe band small (DN <= 50) → kPdfStrokeWidths[0] = 1.0.
+  test('round B: the DN50 run strokes on the branch pen (0.35 mm)', () {
+    // DN50 → pipe band small (DN <= 50), between two plain junctions → the
+    // branch class (`planLineClassFor` rule 5) → 0.35 mm = 0.35 × 72 / 25.4
+    // = 0.99 pt, the stroke right before the run's segment.
     final s = latin1.decode(build());
-    expect(s, contains('1.00 w'));
+    expect(planLineClassFor(net.edges.first, net, sizing),
+        PlanLineClass.branch);
+    expect(
+        RegExp(r'0\.99 w\n[\d.]+ [\d.]+ m [\d.]+ [\d.]+ l S').hasMatch(s),
+        isTrue);
+    expect(s, isNot(contains('1.00 w'))); // the retired A6 band width
   });
 
   test('null chrome leaves the bytes byte-identical', () {
@@ -253,7 +262,8 @@ void main() {
 
   test('A5: a sized run with a flow origin draws a flow chevron', () {
     // e0 gets a flowFromId (n0 upstream); its 300-px run is far longer than the
-    // 30-pt threshold, so a chevron is stroked at the distinctive 1.60 w.
+    // 30-pt threshold, so a chevron is stroked (round B: on the 0.51 pt
+    // annotation pen — found by its geometry, [chevronCount]).
     const oriented = {
       'e0': EdgeSizing(
         edgeId: 'e0',
@@ -266,9 +276,10 @@ void main() {
     };
     final withArrow = latin1.decode(networkToPdf(
         net: net, sizing: oriented, sheetId: 's1', floorIndex: 0, title: 'x'));
-    expect(withArrow, contains('1.60 w')); // the chevron stroke weight
+    expect(chevronCount(withArrow), 1);
+    expect(withArrow, contains(pdfLineWidthOp(kLwAnnotationMm)));
     // The baseline (flowFromId null) draws no chevron.
-    expect(latin1.decode(build()), isNot(contains('1.60 w')));
+    expect(chevronCount(latin1.decode(build())), 0);
   });
 
   group('A1 floor-plan underlay', () {
@@ -478,4 +489,26 @@ void main() {
       expect(placed, hasLength(1)); // nothing was recorded
     });
   });
+}
+
+/// Consultant-draft round B — the flow chevrons in [pdf]: two consecutive
+/// annotation-pen strokes `w -> tip` sharing their tip, each the chevron's
+/// wing length 1.25 × the 5 pt arm (the back point `arm` behind the tip, the
+/// wings ±0.75 × arm across). The chevron shares the 0.51 pt pen with the
+/// leaders, so it is found by its GEOMETRY, not its width.
+int chevronCount(String pdf) {
+  final seg = RegExp(r'([\d.-]+) ([\d.-]+) m ([\d.-]+) ([\d.-]+) l S\n'
+      r'([\d.-]+) ([\d.-]+) m ([\d.-]+) ([\d.-]+) l S');
+  var n = 0;
+  for (final m in seg.allMatches(pdf)) {
+    final v = [for (var i = 1; i <= 8; i++) double.parse(m[i]!)];
+    if ((v[2] - v[6]).abs() > 0.011 || (v[3] - v[7]).abs() > 0.011) continue;
+    double len(double x, double y) =>
+        math.sqrt((x - v[2]) * (x - v[2]) + (y - v[3]) * (y - v[3]));
+    if ((len(v[0], v[1]) - 6.25).abs() < 0.03 &&
+        (len(v[4], v[5]) - 6.25).abs() < 0.03) {
+      n++;
+    }
+  }
+  return n;
 }

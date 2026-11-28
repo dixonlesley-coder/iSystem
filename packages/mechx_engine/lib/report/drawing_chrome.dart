@@ -19,6 +19,7 @@ import 'dart:typed_data';
 
 import '../geometry/dxf_drawing.dart';
 import '../network/network.dart';
+import 'line_weights.dart';
 import 'plan_symbols.dart' show planComponentPrims;
 import 'sld_sheet.dart';
 
@@ -628,7 +629,8 @@ String pdfLegend(
   // the service swatches.
   final symbols = chrome.legendSymbols;
   if (symbols.isNotEmpty) {
-    cs.writeln('0 0 0 RG 0.6 w');
+    // Round B — a legend glyph is a node glyph: the branch pen.
+    cs.writeln('0 0 0 RG ${pdfLineWidthOp(kLwBranchMm)}');
     for (var i = 0; i < symbols.length; i++) {
       final y = originY + (symbols.length - 1 - i) * _kLegendSymbolRowH;
       final cy = y + 3;
@@ -657,7 +659,7 @@ String pdfLegend(
   final titleY = originY + chrome.legendServices.length * rowH + 4;
   cs.writeln('BT /F1 9 Tf 0 0 0 rg '
       '${_n(originX)} ${_n(titleY)} Td (${_pdfText('LEGEND')}) Tj ET');
-  cs.writeln('1.4 w');
+  cs.writeln(pdfLineWidthOp(kLwBranchMm)); // round B: legend swatches
   var y = originY + (chrome.legendServices.length - 1) * rowH;
   for (final s in chrome.legendServices) {
     final (r, g, b) = serviceChromeColor(s);
@@ -868,8 +870,8 @@ List<TitleBlockRevisionRow> titleBlockRevisionRows(DrawingChrome chrome) {
 
 // ── Issuable-SHEET PDF renderers (content-stream fragments, page space) ─────
 
-/// A thin ISO-5457 sheet FRAME — one border rectangle inset by [margin] from
-/// the page edges, drawn at 0.8 pt. Always renders (the frame carries no
+/// An ISO-5457 sheet FRAME — one border rectangle inset by [margin] from
+/// the page edges, drawn on the main pen ([kLwMainMm], round B). Always renders (the frame carries no
 /// data), so a caller gates it on whether it wants a bordered sheet.
 String pdfSheetFrame({
   required double pageW,
@@ -877,7 +879,7 @@ String pdfSheetFrame({
   required double margin,
 }) {
   final cs = StringBuffer();
-  cs.writeln('0 0 0 RG 0.8 w');
+  cs.writeln('0 0 0 RG ${pdfLineWidthOp(kLwMainMm)}');
   cs.writeln('${_n(margin)} ${_n(margin)} '
       '${_n(pageW - 2 * margin)} ${_n(pageH - 2 * margin)} re S');
   return cs.toString();
@@ -1051,11 +1053,15 @@ const double kPdfTitleBlockWidth = 190.0;
   final yBottom = margin;
 
   final cs = StringBuffer();
-  cs.writeln('0 0 0 RG 0.4 w'); // hairline rules
+  // Consultant-draft round B — the revision table and the block's rules on
+  // the annotation pen, the block's outer box on the branch pen.
+  cs.writeln('0 0 0 RG ${pdfLineWidthOp(kLwAnnotationMm)}'); // rules
   final tableH =
       _pdfRevisionTable(cs, chrome, x0: x0, yBottom: yBottom + height);
   // Outer box.
+  cs.writeln(pdfLineWidthOp(kLwBranchMm));
   cs.writeln('${_n(x0)} ${_n(yBottom)} ${_n(blockW)} ${_n(height)} re S');
+  cs.writeln(pdfLineWidthOp(kLwAnnotationMm));
   // Rows top-to-bottom (first present row at the top of the block).
   var rowTop = yBottom + height;
   for (var i = 0; i < rows.length; i++) {
@@ -1297,7 +1303,7 @@ String pdfScaleBarReal({
   final x0 = centerX - barLen / 2;
 
   final cs = StringBuffer();
-  cs.writeln('0 0 0 RG 0 0 0 rg 0.6 w');
+  cs.writeln('0 0 0 RG 0 0 0 rg ${pdfLineWidthOp(kLwConnectionMm)}');
   // 4 alternating divisions: even filled, odd open.
   for (var i = 0; i < 4; i++) {
     final dx = x0 + divW * i;
@@ -1342,7 +1348,7 @@ String pdfNorthArrow(
   final right = rot(r * 0.45, -r * 0.2);
 
   final cs = StringBuffer();
-  cs.writeln('0 0 0 RG 0 0 0 rg 1.0 w');
+  cs.writeln('0 0 0 RG 0 0 0 rg ${pdfLineWidthOp(kLwBranchMm)}');
   // Shaft.
   cs.writeln('${_n(tail.x)} ${_n(tail.y)} m ${_n(tip.x)} ${_n(tip.y)} l S');
   // Arrowhead (filled triangle at the tip).
@@ -2139,11 +2145,9 @@ int? a3PlottedScaleDenominatorFor(double spanXmm, double spanYmm) {
   return null;
 }
 
-/// PDF stroke widths in points for the three A6 line-weight bands
-/// (index 0 small / 1 medium / 2 large). Unsized edges keep the legacy 1.4 w.
-const kPdfStrokeWidths = <double>[1.0, 1.6, 2.2];
-
-/// The A6 stroke band (0 small / 1 medium / 2 large) for a sized element.
+/// The A6 stroke band (0 small / 1 medium / 2 large) for a sized element —
+/// consultant-draft round B reads it only as "band >= 1 => main class"
+/// (`planLineClassFor`); the pen widths live in `line_weights.dart`.
 /// Pipes band on DN — small <= 50, medium <= 150; ducts on their largest
 /// cross dimension — small <= 250 mm, medium <= 500 mm.
 int strokeBandFor({required double sizeMm, required bool isDuct}) {

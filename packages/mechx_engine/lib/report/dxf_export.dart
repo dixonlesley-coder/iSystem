@@ -7,8 +7,11 @@
 /// screen Y is negated. With no calibration the coordinates are the drawn
 /// sheet pixels (the legacy document); with [networkToDxf]'s `metersPerPixel`
 /// set the export is a PROFESSIONAL real-world drawing — millimetre
-/// coordinates, a HEADER declaring mm units, a TABLES section with named
-/// layers + linetypes, group 370 lineweights, and rotated annotation text
+/// coordinates, a HEADER (AC1009 + `$LTSCALE`), a `999 LINEWEIGHT` comment
+/// block stating each layer's pen weight (an R12 file has no group-370
+/// lineweight, Round 27; consultant-draft round B puts each run's line class
+/// on its layer — `<layer>-MAIN` / `<layer>-CONN`), a TABLES section with
+/// named layers + linetypes, and rotated annotation text
 /// (CAD-OUTPUT-UX-REVIEW A2/A6/A7).
 library;
 
@@ -19,6 +22,7 @@ import '../sizing/drainage_advisory.dart' show laidGravitySlope;
 import '../sizing/network_sizing.dart';
 import '../units.dart';
 import 'drawing_chrome.dart';
+import 'line_weights.dart';
 import 'plan_annotation_layout.dart';
 import 'plan_detail.dart';
 import 'plan_symbols.dart';
@@ -493,6 +497,48 @@ String _professionalDxf({
   final u = plotN != null ? plotN.toDouble() : span / 80 / kMinPlotTextMm;
   final textH = kMinPlotTextMm * u;
 
+  // Round 24 — a sized duct is drawn TRUE-WIDTH (its real W / Ø in model
+  // mm, double line) when that width reaches kPlanDuctDoubleLineMinMm on
+  // paper at the plotted scale — the same rule as the plan PDF. Round 24
+  // (r2): only on a REAL plotted scale ([plotN]), like the PDF's
+  // `pointsPerMeter != null` gate — an NTS sheet (no ladder scale) keeps the
+  // single band stroke in BOTH formats, never double-lined on the u = span/80
+  // heuristic alone.
+  final ductHalfMm = <String, double>{};
+  if (plotN != null && scaleRowOverride == null) {
+    for (final e in net.edges) {
+      if (e.kind != EdgeKind.run) continue;
+      final w = planDuctWidthM(sizing[e.id]);
+      if (w == null) continue;
+      final mm = w * 1000;
+      if (mm / u >= kPlanDuctDoubleLineMinMm) ductHalfMm[e.id] = mm / 2;
+    }
+  }
+
+  // Consultant-draft round B — each single-line run's presentation class
+  // (`planLineClassFor`) goes on its layer: the base service layer is the
+  // branch class, `<layer>-MAIN` / `<layer>-CONN` the main / connection
+  // class (a riser marker circle is main; a double-line duct outline keeps
+  // the base, branch, layer). A suffixed layer is declared only when an
+  // entity uses it, so a branch-only network declares none.
+  String runLayer(NetEdge e) => dxfClassLayerName(
+      dxfLayerNameFor(e.service),
+      ductHalfMm[e.id] != null
+          ? PlanLineClass.branch
+          : planLineClassFor(e, net, sizing));
+  final usedClassLayers = <String>{};
+  for (final e in net.edges) {
+    final a = net.nodeById(e.fromId);
+    final c = net.nodeById(e.toId);
+    if (a == null || c == null) continue;
+    if (e.kind == EdgeKind.run) {
+      if (onFloor(a) && onFloor(c)) usedClassLayers.add(runLayer(e));
+    } else if (onFloor(a) || onFloor(c)) {
+      usedClassLayers.add(
+          dxfClassLayerName(dxfLayerNameFor(e.service), PlanLineClass.main));
+    }
+  }
+
   // ── HEADER: millimetre drawing units, metric measurement ────────────────────
   g(0, 'SECTION');
   g(2, 'HEADER');
@@ -510,9 +556,19 @@ String _professionalDxf({
 
   // ── TABLES: LTYPE + one LAYER per present service + ANNO/FRAME (+ chrome) ──
   final hasChrome = chrome != null && !chrome.isEmpty;
-  b.write(dxfTablesSection(layers: [
-    for (final s in services)
+  final tableLayers = <(String, int, String)>[
+    for (final s in services) ...[
       (dxfLayerNameFor(s), serviceAciColorFor(s), dxfLinetypeFor(s)),
+      // Round B — the service's -MAIN / -CONN class layers, when used.
+      for (final cls in const [PlanLineClass.main, PlanLineClass.connection])
+        if (usedClassLayers
+            .contains(dxfClassLayerName(dxfLayerNameFor(s), cls)))
+          (
+            dxfClassLayerName(dxfLayerNameFor(s), cls),
+            serviceAciColorFor(s),
+            dxfLinetypeFor(s),
+          ),
+    ],
     (kDxfLayerAnno, 7, 'CONTINUOUS'),
     (kDxfLayerFrame, 7, 'CONTINUOUS'),
     // Round 10: the neutral layer for unconnected equipment, only when used.
@@ -530,7 +586,11 @@ String _professionalDxf({
       (kDxfLayerScale, 7, 'CONTINUOUS'),
       (kDxfLayerNorth, 7, 'CONTINUOUS'),
     ],
-  ]));
+  ];
+  // Round B — the pen weight of every declared layer as `999` comments
+  // (R12 has no group 370), from the ONE `dxfLayerLineweightMm` map.
+  b.write(dxfLineweightComments([for (final l in tableLayers) l.$1]));
+  b.write(dxfTablesSection(layers: tableLayers));
 
   g(0, 'SECTION');
   g(2, 'ENTITIES');
@@ -575,23 +635,6 @@ String _professionalDxf({
     edgeElevationLabels: edgeElevationLabels,
     gravitySlope: gravitySlope,
   );
-  // Round 24 — a sized duct is drawn TRUE-WIDTH (its real W / Ø in model
-  // mm, double line) when that width reaches kPlanDuctDoubleLineMinMm on
-  // paper at the plotted scale — the same rule as the plan PDF. Round 24
-  // (r2): only on a REAL plotted scale ([plotN]), like the PDF's
-  // `pointsPerMeter != null` gate — an NTS sheet (no ladder scale) keeps the
-  // single band stroke in BOTH formats, never double-lined on the u = span/80
-  // heuristic alone.
-  final ductHalfMm = <String, double>{};
-  if (plotN != null && scaleRowOverride == null) {
-    for (final e in net.edges) {
-      if (e.kind != EdgeKind.run) continue;
-      final w = planDuctWidthM(sizing[e.id]);
-      if (w == null) continue;
-      final mm = w * 1000;
-      if (mm / u >= kPlanDuctDoubleLineMinMm) ductHalfMm[e.id] = mm / 2;
-    }
-  }
   // Drawing backlog L-1 (2026-11-13) — ONE placement result with the plan
   // PDF: when the PDF's page frame is known (a plotted sheet), lay the
   // annotations out in the PDF's own page-point frame — its map, occupied
@@ -815,10 +858,11 @@ String _professionalDxf({
         }
       } else {
         g(0, 'LINE');
-        g(8, dxfLayerNameFor(e.service));
+        g(8, runLayer(e));
         g(6, dxfLinetypeFor(e.service));
         // Round 27 — no group-370 lineweight under AC1009 (R12 has none);
-        // the A6 stroke bands print in the plan PDF.
+        // round B — the class rides the layer (`runLayer`), its pen weight
+        // stated in the `999 LINEWEIGHT` block.
         g(10, ax);
         g(20, ay);
         g(11, cx);
@@ -842,7 +886,9 @@ String _professionalDxf({
       for (final n in [a, c]) {
         if (!onFloor(n)) continue;
         g(0, 'CIRCLE');
-        g(8, dxfLayerNameFor(e.service));
+        // Round B — the riser marker circle is the main class.
+        g(8,
+            dxfClassLayerName(dxfLayerNameFor(e.service), PlanLineClass.main));
         g(6, dxfLinetypeFor(e.service));
         g(10, n.x * mmPerPx);
         g(20, -n.y * mmPerPx);

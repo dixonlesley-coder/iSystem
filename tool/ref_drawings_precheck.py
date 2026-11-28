@@ -48,6 +48,8 @@ TB_LABELS = ['PROJECT', 'TITLE', 'DWG NO', 'REV', 'SCALE', 'DATE', 'DRAWN',
 # Consultant-draft round A — the OPTIONAL identity rows a title block prints
 # only when set (between PROJECT and TITLE, and STATUS after REV).
 TB_OPTIONAL = ['ADDRESS', 'OWNER', 'CLIENT', 'CONSULTANT', 'STATUS']
+# Consultant-draft round B — the five named pens in points (mm x 72 / 25.4).
+LW_LADDER_PT = [round(mm * 72 / 25.4, 2) for mm in (0.50, 0.35, 0.25, 0.18, 0.13)]
 # A wrapped value's continuation line joins its row (TITLE, ADDRESS).
 TB_WRAPPED = ('TITLE', 'ADDRESS')
 
@@ -2272,6 +2274,31 @@ def run_building(root, b):
         emit('TB2', 'FAIL', 'revision table', '; '.join(
             f'"{v or "(none)"}" on {len(w)} ({", ".join(w[:3])})'
             for v, w in revs.items()))
+
+    # LW1 (consultant-draft round B) — every non-grey stroke on a plan sheet
+    # (mechanical plan, its DETAIL sheets, the electrical layout) takes one
+    # of the five named pens (`line_weights.dart`): 0.50 / 0.35 / 0.25 /
+    # 0.18 / 0.13 mm = 1.42 / 0.99 / 0.71 / 0.51 / 0.37 pt, +- 0.02 pt.
+    lines += ['', '## LW1 - plan strokes on the five-pen ladder']
+    for pdf in sorted(f for f in pdfs
+                      if '-plan-' in os.path.basename(f) or
+                      '-detail' in os.path.basename(f)):
+        off = Counter()
+        n = 0
+        with pdfplumber.open(pdf) as doc:
+            for pg in doc.pages:
+                for (_, _, _, _, w, col) in _page_lines(pg):
+                    if _grey(col):
+                        continue
+                    n += 1
+                    if not any(abs(w - p) <= 0.02 for p in LW_LADDER_PT):
+                        off[round(w, 2)] += 1
+        lab = short(stem_of(pdf), project)
+        if off:
+            emit('LW1', 'FAIL', lab, 'off-ladder widths: ' + ', '.join(
+                f'{w} pt x{c}' for w, c in sorted(off.items())[:8]))
+        else:
+            emit('LW1', 'PASS', lab, f'{n} strokes on the five pens')
 
     # 24 — cross-document figures.
     lines += ['', '## Item 24 - cross-document figures']

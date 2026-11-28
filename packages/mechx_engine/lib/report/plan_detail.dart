@@ -195,8 +195,13 @@ class PlanMarkLine {
   final double x1, y1, x2, y2;
   final bool dashed;
   final bool heavy;
+
+  /// Consultant-draft round B — a FINE mark (a run break mark, a detail
+  /// bubble's leader) strokes on the annotation pen instead of the
+  /// light-mark (connection) pen. Presentation only.
+  final bool fine;
   const PlanMarkLine(this.x1, this.y1, this.x2, this.y2,
-      {this.dashed = false, this.heavy = false});
+      {this.dashed = false, this.heavy = false, this.fine = false});
 }
 
 /// Fix round 6 part 3 (T4, 2026-11-20) — the ONE run BREAK mark of a detail
@@ -217,7 +222,8 @@ List<PlanMarkLine> planBreakMarkLines(double x, double y, double tx, double ty,
   for (final k in const [1.0, 2.0]) {
     final cx = x + ux * gapMm * k, cy = y + uy * gapMm * k;
     out.add(PlanMarkLine(cx - sx * lenMm / 2, cy - sy * lenMm / 2,
-        cx + sx * lenMm / 2, cy + sy * lenMm / 2));
+        cx + sx * lenMm / 2, cy + sy * lenMm / 2,
+        fine: true));
   }
   return out;
 }

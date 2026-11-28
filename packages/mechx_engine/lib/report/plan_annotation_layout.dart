@@ -191,7 +191,7 @@ PlanAnnotations mapPlanAnnotations(PlanAnnotations a,
       lines: [
         for (final l in a.marks.lines)
           PlanMarkLine(fx(l.x1), fy(l.y1), fx(l.x2), fy(l.y2),
-              dashed: l.dashed, heavy: l.heavy),
+              dashed: l.dashed, heavy: l.heavy, fine: l.fine),
       ],
       circles: [
         for (final c in a.marks.circles)
@@ -721,7 +721,8 @@ PlanAnnotations layoutPlanAnnotations({
       final k = 1 - 1 / (bestM * math.sqrt2);
       final ex = leadX + (bx - leadX) * k;
       final ey = leadY + (by - leadY) * k;
-      mLines.add(PlanMarkLine(leadX, leadY, ex, ey));
+      // Round B — a leader: the annotation pen.
+      mLines.add(PlanMarkLine(leadX, leadY, ex, ey, fine: true));
       layout.addRun(null, leadX, leadY, ex, ey);
     }
     mCircles.add(PlanMarkCircle(bx, by, rb));
@@ -732,7 +733,8 @@ PlanAnnotations layoutPlanAnnotations({
   for (final l in extraMarks.lines) {
     final a = map(l.x1, l.y1), b = map(l.x2, l.y2);
     mLines.add(
-        PlanMarkLine(a.x, a.y, b.x, b.y, dashed: l.dashed, heavy: l.heavy));
+        PlanMarkLine(a.x, a.y, b.x, b.y,
+            dashed: l.dashed, heavy: l.heavy, fine: l.fine));
     layout.addRun(null, a.x, a.y, b.x, b.y);
   }
   for (final c in extraMarks.circles) {

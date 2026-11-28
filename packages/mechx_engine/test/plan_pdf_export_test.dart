@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'package:mechx_engine/geometry/dxf_drawing.dart';
 import 'package:mechx_engine/network/network.dart';
 import 'package:mechx_engine/report/drawing_chrome.dart';
+import 'package:mechx_engine/report/line_weights.dart';
 import 'package:mechx_engine/report/plan_pdf_export.dart';
 import 'package:mechx_engine/report/plan_symbols.dart';
 import 'package:mechx_engine/sizing/network_sizing.dart';
@@ -312,9 +313,10 @@ void main() {
   });
 
   test('A5: a component node draws its equipment glyph; plain nodes do not', () {
-    // strokePrims (the glyph path) uses the distinctive 1.00 w stroke weight;
-    // an unsized run strokes at 1.4 w and plain dots only fill, so 1.00 w marks
-    // the pump glyph uniquely.
+    // strokePrims (the glyph path) STROKES the pump body circle (a bezier
+    // closed by `S`); plain junction dots only fill (`f`), so a stroked
+    // circle marks the pump glyph uniquely (round B: glyphs share the
+    // 0.99 pt branch pen with branch runs, so the width no longer can).
     const pumpNet = Network(
       nodes: [
         NetNode(id: 'p', sheetId: 's1', x: 100, y: 200, floorIndex: 0,
@@ -344,8 +346,12 @@ void main() {
           sheetName: 'S',
           dateString: 'd',
         ));
-    expect(render(pumpNet), contains('1.00 w')); // the glyph stroke
-    expect(render(plainNet), isNot(contains('1.00 w'))); // dots only, no glyph
+    expect(render(pumpNet), contains(' c\nS\n')); // the glyph's circle
+    expect(render(plainNet), isNot(contains(' c\nS\n'))); // dots only
+    // The run off the pump (a plant node) is the main class; the plain run
+    // the branch class.
+    expect(render(pumpNet), contains(pdfLineWidthOp(kLwMainMm)));
+    expect(render(plainNet), isNot(contains(pdfLineWidthOp(kLwMainMm))));
   });
 
   test('A5: a sized run with a flow origin draws a flow chevron', () {
@@ -369,8 +375,10 @@ void main() {
       sheetName: 'Ground Floor',
       dateString: '2026-06-27',
     ));
-    expect(arrowed, contains('1.60 w')); // the chevron stroke weight
-    expect(latin1.decode(build()), isNot(contains('1.60 w'))); // baseline: none
+    // Round B — the chevron shares the annotation pen with the leaders:
+    // assert its geometry ([chevronCount]), not its width.
+    expect(chevronCount(arrowed), greaterThanOrEqualTo(1));
+    expect(chevronCount(latin1.decode(build())), 0); // baseline: none
   });
 
   test('an empty floor still produces a valid (title-only) page', () {
@@ -726,4 +734,26 @@ void main() {
       expect(all.where((l) => l.text == '100'), isNotEmpty);
     });
   });
+}
+
+/// Consultant-draft round B — the flow chevrons in [pdf]: two consecutive
+/// annotation-pen strokes `w -> tip` sharing their tip, each the chevron's
+/// wing length 1.25 × the 5 pt arm (the back point `arm` behind the tip, the
+/// wings ±0.75 × arm across). The chevron shares the 0.51 pt pen with the
+/// leaders, so it is found by its GEOMETRY, not its width.
+int chevronCount(String pdf) {
+  final seg = RegExp(r'([\d.-]+) ([\d.-]+) m ([\d.-]+) ([\d.-]+) l S\n'
+      r'([\d.-]+) ([\d.-]+) m ([\d.-]+) ([\d.-]+) l S');
+  var n = 0;
+  for (final m in seg.allMatches(pdf)) {
+    final v = [for (var i = 1; i <= 8; i++) double.parse(m[i]!)];
+    if ((v[2] - v[6]).abs() > 0.011 || (v[3] - v[7]).abs() > 0.011) continue;
+    double len(double x, double y) =>
+        math.sqrt((x - v[2]) * (x - v[2]) + (y - v[3]) * (y - v[3]));
+    if ((len(v[0], v[1]) - 6.25).abs() < 0.03 &&
+        (len(v[4], v[5]) - 6.25).abs() < 0.03) {
+      n++;
+    }
+  }
+  return n;
 }
