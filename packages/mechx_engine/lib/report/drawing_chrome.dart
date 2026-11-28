@@ -22,9 +22,9 @@ import '../network/network.dart';
 import 'drawing_strings.dart';
 import 'lettering.dart';
 import 'line_weights.dart';
-import 'plan_symbols.dart' show planComponentPrims;
 import 'riser_tags.dart' show riserServiceCode;
 import 'sld_sheet.dart';
+import 'symbol_library.dart';
 
 export 'drawing_strings.dart';
 export 'lettering.dart';
@@ -92,6 +92,28 @@ class DrawingChrome {
   /// in this chrome's [language] ([DrawingStrings.componentName]).
   String legendSymbolText(int i) =>
       strings.componentName(legendSymbols[i], en: legendSymbolName(i));
+
+  /// Consultant-draft round I — the FIXTURE symbols drawn on the sheet
+  /// (WC, LAV, ... from the ONE symbol table), keyed after [legendSymbols].
+  /// Empty ⇒ byte-identical.
+  final List<FixtureSymbol> legendFixtureSymbols;
+
+  /// Consultant-draft round I — the number of symbol rows the legend prints
+  /// ([legendSymbols] then [legendFixtureSymbols]).
+  int get legendSymbolRowCount =>
+      legendSymbols.length + legendFixtureSymbols.length;
+
+  /// Consultant-draft round I — the table symbol legend row [i] draws: the
+  /// SAME [DrawingSymbol] the sheet body draws for that kind.
+  DrawingSymbol legendSymbolGlyph(int i) => i < legendSymbols.length
+      ? componentSymbol(legendSymbols[i])
+      : fixtureSymbol(legendFixtureSymbols[i - legendSymbols.length]);
+
+  /// Consultant-draft round I — the printed text of legend symbol row [i].
+  String legendSymbolRowText(int i) => i < legendSymbols.length
+      ? legendSymbolText(i)
+      : strings
+          .fixtureSymbolName(legendFixtureSymbols[i - legendSymbols.length].code);
 
   /// The printed legend name of service [s] ([DrawingStrings.serviceName]).
   String legendServiceText(ServiceType s) => strings.serviceName(s);
@@ -193,6 +215,7 @@ class DrawingChrome {
     this.legendNotes = const [],
     this.legendSymbols = const [],
     this.legendSymbolNames,
+    this.legendFixtureSymbols = const [],
     this.scaleBarLabel,
     this.clientName,
     this.drawingTitle,
@@ -220,6 +243,7 @@ class DrawingChrome {
       legendServices.isEmpty &&
       legendNotes.isEmpty &&
       legendSymbols.isEmpty &&
+      legendFixtureSymbols.isEmpty &&
       clientName == null &&
       drawingTitle == null &&
       drawnBy == null &&
@@ -254,6 +278,7 @@ class DrawingChrome {
     List<String>? legendNotes,
     List<NodeComponent>? legendSymbols,
     Object? legendSymbolNames = _keep,
+    List<FixtureSymbol>? legendFixtureSymbols,
     Object? drawingTitle = _keep,
     Object? ownerName = _keep,
     Object? consultantName = _keep,
@@ -279,6 +304,7 @@ class DrawingChrome {
         legendSymbolNames: identical(legendSymbolNames, _keep)
             ? this.legendSymbolNames
             : legendSymbolNames as List<String>?,
+        legendFixtureSymbols: legendFixtureSymbols ?? this.legendFixtureSymbols,
         scaleBarLabel: scaleBarLabel,
         clientName: clientName,
         drawingTitle: identical(drawingTitle, _keep)
@@ -348,6 +374,7 @@ class DrawingChrome {
     required bool Function(ServiceType) keepService,
     required bool Function(NodeComponent) keepSymbol,
     List<String> Function(List<String> notes)? narrowNotes,
+    bool Function(FixtureSymbol)? keepFixture,
   }) =>
       _copy(
         legendServices: [
@@ -364,6 +391,12 @@ class DrawingChrome {
             : [
                 for (var i = 0; i < legendSymbols.length; i++)
                   if (keepSymbol(legendSymbols[i])) legendSymbolName(i),
+              ],
+        legendFixtureSymbols: keepFixture == null
+            ? legendFixtureSymbols
+            : [
+                for (final f in legendFixtureSymbols)
+                  if (keepFixture(f)) f,
               ],
       );
 
@@ -716,7 +749,7 @@ String pdfLegend(
 }) {
   if (chrome.legendServices.isEmpty &&
       chrome.legendNotes.isEmpty &&
-      chrome.legendSymbols.isEmpty) {
+      chrome.legendSymbolRowCount == 0) {
     return '';
   }
   final cs = StringBuffer();
@@ -734,14 +767,16 @@ String pdfLegend(
   originY = baseY;
   // Round 34 — the symbol key rows (glyph + label) between the notes and
   // the service swatches.
-  final symbols = chrome.legendSymbols;
-  if (symbols.isNotEmpty) {
+  final symbolRows = chrome.legendSymbolRowCount;
+  if (symbolRows > 0) {
     // Round B — a legend glyph is a node glyph: the branch pen.
     cs.writeln('0 0 0 RG ${pdfLineWidthOp(kLwBranchMm)}');
-    for (var i = 0; i < symbols.length; i++) {
-      final y = originY + (symbols.length - 1 - i) * _kLegendSymbolRowH;
+    for (var i = 0; i < symbolRows; i++) {
+      final y = originY + (symbolRows - 1 - i) * _kLegendSymbolRowH;
       final cy = y + 3;
-      for (final pr in planComponentPrims(symbols[i],
+      // Consultant-draft round I — the ONE symbol table's entry, the same
+      // primitives the sheet body draws.
+      for (final pr in symbolSldPrims(chrome.legendSymbolGlyph(i),
           cx: originX + _kLegendSymbolGlyph / 2,
           cy: cy,
           size: _kLegendSymbolGlyph)) {
@@ -756,12 +791,12 @@ String pdfLegend(
             break; // never produced by the plan-symbol library
         }
       }
-      final sym = chrome.legendSymbolText(i);
+      final sym = chrome.legendSymbolRowText(i);
       cs.writeln('BT /F1 ${_fsz(legendRowPt(chrome, sym, swatchW))} Tf 0 0 0 rg '
           '${_n(originX + swatchW + 6)} ${_n(y)} Td '
           '(${_pdfText(sym)}) Tj ET');
     }
-    originY += symbols.length * _kLegendSymbolRowH;
+    originY += symbolRows * _kLegendSymbolRowH;
   }
   // Title above the rows.
   final titleY = originY + chrome.legendServices.length * rowH + 4;
@@ -1438,8 +1473,8 @@ LabelBox? pdfLegendBox(
 }) {
   final n = chrome.legendServices.length;
   final notes = chrome.printedLegendNotes;
-  final symbols = chrome.legendSymbols;
-  if (n == 0 && notes.isEmpty && symbols.isEmpty) return null;
+  final symbolRows = chrome.legendSymbolRowCount;
+  if (n == 0 && notes.isEmpty && symbolRows == 0) return null;
   // Round C — the wider swatch column with inline codes ([pdfLegend]).
   final sw = inlineCodes ? kLegendSwatchInlinePt : _kLegendSwatchPt;
   var w = helveticaTextWidth(chrome.legendHeading, kLetterSubtitlePt);
@@ -1451,8 +1486,8 @@ LabelBox? pdfLegendBox(
   for (final t in notes) {
     w = math.max(w, helveticaTextWidth(t, 7));
   }
-  for (var i = 0; i < symbols.length; i++) {
-    final t = chrome.legendSymbolText(i);
+  for (var i = 0; i < symbolRows; i++) {
+    final t = chrome.legendSymbolRowText(i);
     w = math.max(
         w, sw + 6 + helveticaTextWidth(t, legendRowPt(chrome, t, sw)));
   }
@@ -1464,7 +1499,7 @@ LabelBox? pdfLegendBox(
     // the symbol rows (Round 34)
     maxY: originY +
         notes.length * _kLegendNoteRowH +
-        symbols.length * _kLegendSymbolRowH +
+        symbolRows * _kLegendSymbolRowH +
         n * 12.0 +
         4 +
         11,
@@ -1801,7 +1836,7 @@ String dxfPlanChrome(
   var ly = minY - 12 * u;
   if (chrome.legendServices.isNotEmpty ||
       chrome.legendNotes.isNotEmpty ||
-      chrome.legendSymbols.isNotEmpty) {
+      chrome.legendSymbolRowCount > 0) {
     text(kDxfLayerLegend, minX, ly, txt, chrome.legendHeading);
     ly -= 7 * u;
     for (final svc in chrome.legendServices) {
@@ -1833,12 +1868,15 @@ String dxfPlanChrome(
     }
     // Round 34 — the symbol key: each glyph (the plan-symbol library, one
     // geometry with the body) beside its label.
-    for (var si = 0; si < chrome.legendSymbols.length; si++) {
-      final c = chrome.legendSymbols[si];
+    for (var si = 0; si < chrome.legendSymbolRowCount; si++) {
+      final sym = chrome.legendSymbolGlyph(si);
       final cy = ly + txt / 2;
       final g = 5 * u;
+      // Consultant-draft round I — the row names its table symbol
+      // (`999 LEGEND <key>`, pre-check SY1) and draws its primitives.
+      _g(b, 999, dxfLegendComment(sym));
       for (final pr
-          in planComponentPrims(c, cx: minX + 6 * u, cy: cy, size: g)) {
+          in symbolSldPrims(sym, cx: minX + 6 * u, cy: cy, size: g)) {
         switch (pr) {
           case final SldLine l:
             line(kDxfLayerLegend, l.x1, 2 * cy - l.y1, l.x2, 2 * cy - l.y2);
@@ -1854,7 +1892,7 @@ String dxfPlanChrome(
         }
       }
       text(kDxfLayerLegend, minX + 15 * u, ly, txt,
-          chrome.legendSymbolText(si));
+          chrome.legendSymbolRowText(si));
       ly -= 6 * u;
     }
     // Round 33 — the sheet notes under the swatch rows (PDF == DXF text).

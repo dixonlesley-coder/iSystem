@@ -25,6 +25,7 @@ import 'drawing_chrome.dart';
 import 'line_weights.dart';
 import 'plan_symbols.dart';
 import 'sld_sheet.dart';
+import 'symbol_library.dart';
 
 /// Per-service stroke colour as RGB in the 0..1 range (no Flutter `Color`).
 /// Delegates to the ONE shared `serviceChromeColor` table (E2) so the plotted
@@ -327,11 +328,10 @@ Uint8List networkToPdf({
     final px = tx(n.x), py = ty(n.y);
     final svc = domService(n);
     final col = svc == null ? (0.20, 0.20, 0.20) : _serviceColor(svc);
-    final comp = n.component;
-    if (comp != null) {
-      strokePrims(planComponentPrims(comp, cx: px, cy: py, size: 14), py, col);
-    } else if (n.role == NodeRole.fixture) {
-      strokePrims(planFixturePrims(cx: px, cy: py, size: 14), py, col);
+    // Consultant-draft round I — the ONE symbol table's entry.
+    final sym = planNodeSymbol(n);
+    if (sym != null) {
+      strokePrims(symbolSldPrims(sym, cx: px, cy: py, size: 14), py, col);
     }
     // G1: the stable equipment tag (`P-01` …) beside the equipment glyph.
     final eqTag = nodeTags?[n.id];

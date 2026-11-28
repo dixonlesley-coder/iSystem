@@ -337,6 +337,8 @@ result exists, so a blank launch is byte-identical (goldens shift only by the sm
 
 **Consultant-draft round H — sheet fill (2026-11-28)**: issued plans and electrical layouts (`DrawingChrome.issuedLayout`, set by the app's plan / layout chromes) print at the largest standard scale that fits the viewport (1 : 50 / 100 / 200, then coarser; each plan its own — the Round-14 shared set scale is retired), centred, with legend / notes / scale bar (and a key table that fits) in a right-hand strip above the title block; a vector background fits by its drawn extent; M-5nn detail sheets carry the background clipped to each window (PDF + DXF); the electrical layout DXF draws the north arrow; pre-check SF1.
 
+**Consultant-draft round I — symbol library (2026-11-28)**: every symbol an issued sheet draws comes from ONE pure table `report/symbol_library.dart` (`kSymbolLibrary`: per `NodeComponent`, `FixtureSymbol` WC/UR/LAV/SH/BT/KS/HB/drop and `ElectricalSymbol` panel/lighting/socket/motor/...; unit-box `SymLine`/`SymCircle`/`SymArc`/`SymFill`/`SymLetters` at `kSymbolPlanPaperMm`), reduced by `symbolSldPrims` to lines + circles for the plan / detail / legend / M-201 / electrical layout / G-003 PDF and DXF (fills hatched, letters stroked) and painted natively by the canvas `paintComponentSymbol`; plans key fixture symbols (`legendFixtureSymbols`), the electrical layout one row per drawn device symbol, G-003 adds FIXTURES + ELECTRICAL DEVICES (flowing into the left column); DXFs carry `999 SYMBOL` / `999 LEGEND` comments; pre-check SY1.
+
 ## Conventions
 
 - **Riverpod**: `Notifier`/`NotifierProvider` for mutable state, `Provider` for

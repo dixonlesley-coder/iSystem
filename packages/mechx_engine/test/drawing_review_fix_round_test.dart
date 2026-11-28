@@ -149,7 +149,13 @@ void main() {
       ], routes: [
         ElectricalPlanRoute(x1: 0, y1: 0, x2: 9, y2: 0),
       ]);
-      expect(electricalPlanLegendRows(d), ElectricalPlanLegendRow.values);
+      // Consultant-draft round I — one row per drawn symbol kind: the
+      // panel, the plain load point, the cable.
+      expect(electricalPlanLegendRows(d), [
+        ElectricalPlanLegendRow.panel,
+        ElectricalPlanLegendRow.load,
+        ElectricalPlanLegendRow.cable,
+      ]);
     });
     test('the PDF / DXF print no row the sheet does not draw', () {
       const d = ElectricalPlanData(nodes: [

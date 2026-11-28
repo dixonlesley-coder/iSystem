@@ -2767,6 +2767,48 @@ def run_building(root, b):
         else:
             emit('U1', 'PASS', lab, 'no unplaced list')
 
+    # SY1 (consultant-draft round I) — every symbol kind a plan / detail /
+    # electrical layout draws (its DXF's `999 SYMBOL <key> <code>` comments,
+    # written from the ONE symbol table) has a legend row on that sheet
+    # (`999 LEGEND <key>`) and a row on G-003 (its code printed there; a zone
+    # break tank draws its tank's symbol and G-003 keys it BT).
+    lines += ['', '## SY1 - every drawn symbol kind is keyed (sheet + G-003)']
+    g003 = ''.join(p['text'] for p in pages
+                   if (p['tb'] or {}).get('DWG NO') == 'G-003')
+    g003_codes = set(re.findall(r'(?<![A-Za-z0-9-])([A-Z][A-Z0-9-]*)(?![A-Za-z0-9-])',
+                                g003))
+    for st in sorted({pg['stem'] for pg in pages}):
+        dxf = os.path.join(bdir, st + '.dxf')
+        if not os.path.exists(dxf):
+            continue
+        with open(dxf, errors='replace') as f:
+            raw = [l.rstrip('\r\n') for l in f]
+        drawn, legend = {}, set()
+        for i in range(0, len(raw) - 1):
+            if raw[i].strip() != '999':
+                continue
+            v = raw[i + 1].split()
+            if len(v) >= 3 and v[0] == 'SYMBOL':
+                drawn[v[1]] = v[2]
+            elif len(v) >= 2 and v[0] == 'LEGEND':
+                legend.add(v[1])
+        if not drawn:
+            continue
+        lab = short(st, project)
+        miss_sheet = sorted(k for k in drawn if k not in legend)
+        def on_g003(code):
+            if code in g003_codes:
+                return True
+            return code in ('GT', 'RT') and 'BT' in g003_codes
+        miss_g = sorted({c for c in drawn.values() if not on_g003(c)})
+        if miss_sheet or miss_g:
+            emit('SY1', 'FAIL', lab,
+                 'no sheet legend row: ' + (', '.join(miss_sheet) or '-') +
+                 '; not on G-003: ' + (', '.join(miss_g) or '-'))
+        else:
+            emit('SY1', 'PASS', lab,
+                 f'{len(drawn)} symbol kinds keyed on the sheet and G-003')
+
     # 24 — cross-document figures.
     lines += ['', '## Item 24 - cross-document figures']
     for l in figures(bdir, project, pdfs):

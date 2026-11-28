@@ -46,6 +46,8 @@ import 'plan_symbols.dart'
         placePlanLabel,
         planLengthLabel,
         riserUpDown;
+import 'sld_sheet.dart' show SldCircle, SldLine;
+import 'symbol_library.dart';
 
 /// Whether a plan node is a distribution panel (a stroked box) or a load / meter
 /// (a small circle) — drives the glyph the renderers draw.
@@ -65,6 +67,11 @@ class ElectricalPlanNode {
   final ElectricalPlanNodeKind kind;
   final bool essential;
 
+  /// Consultant-draft round I — the table symbol of a load ([ElectricalSymbol]
+  /// from its circuit's load kind). Null ⇒ the kind's default (a panel's
+  /// symbol, the plain load point).
+  final ElectricalSymbol? loadSymbol;
+
   const ElectricalPlanNode({
     required this.x,
     required this.y,
@@ -72,7 +79,13 @@ class ElectricalPlanNode {
     this.sub,
     required this.kind,
     this.essential = false,
+    this.loadSymbol,
   });
+
+  /// Consultant-draft round I — the symbol this node draws (the ONE table).
+  ElectricalSymbol get symbol => kind == ElectricalPlanNodeKind.panel
+      ? ElectricalSymbol.panel
+      : (loadSymbol ?? ElectricalSymbol.load);
 }
 
 /// A straight cable route between two placed items ([x1]/[y1] → [x2]/[y2],
@@ -357,6 +370,7 @@ ElectricalPlanData buildElectricalPlanData({
               : null,
           kind: ElectricalPlanNodeKind.load,
           essential: ess.contains(p.id) || c.lifeSafety,
+          loadSymbol: electricalSymbolOfLoad(c.loadKind),
         ));
         // The drop from its panel (drawn only when the panel is on-sheet too).
         if (onSheet(pos)) {
@@ -675,14 +689,34 @@ ElectricalPlanAnnotations layoutElectricalPlanAnnotations(
 }
 
 /// Fix round F5 (2026-11-13) — the electrical layout legend's rows.
+/// Consultant-draft round I — one row per drawn device SYMBOL (the ONE
+/// symbol table, [ElectricalSymbol] order), then the cable row.
 enum ElectricalPlanLegendRow {
-  panel('Panel', 'Panel'),
-  load('Titik beban', 'Load point'),
-  cable('Kabel', 'Cable');
+  panel(ElectricalSymbol.panel),
+  lighting(ElectricalSymbol.lighting),
+  socket(ElectricalSymbol.socket),
+  motor(ElectricalSymbol.motor),
+  hvac(ElectricalSymbol.hvac),
+  heating(ElectricalSymbol.heating),
+  evCharger(ElectricalSymbol.evCharger),
+  welding(ElectricalSymbol.welding),
+  capacitor(ElectricalSymbol.capacitor),
+  ups(ElectricalSymbol.ups),
+  load(ElectricalSymbol.load),
+  cable(null);
+
+  const ElectricalPlanLegendRow(this.symbol);
+
+  /// The device symbol the row keys (null: the cable row).
+  final ElectricalSymbol? symbol;
 
   /// Consultant-draft round G — the (Indonesian, English) row name.
-  final String id, en;
-  const ElectricalPlanLegendRow(this.id, this.en);
+  String get id => symbol == null
+      ? 'Kabel'
+      : kDrawingElectricalSymbolNames[symbol!.code]!.$1;
+  String get en => symbol == null
+      ? 'Cable'
+      : kDrawingElectricalSymbolNames[symbol!.code]!.$2;
 
   /// The row name in the default drawing language.
   String get text => textIn(kDefaultDrawingLanguage);
@@ -692,20 +726,28 @@ enum ElectricalPlanLegendRow {
       DrawingStrings(language).nameOf(id, en);
 }
 
-/// The legend rows of one electrical layout sheet: exactly the device kinds
-/// the sheet DRAWS (a panel row only with a placed panel, a cable row only
-/// with a drawn route or off-sheet feeder stub). Both renderers read it, so
-/// the PDF and the DXF twin list the same rows. Pure.
+/// The legend rows of one electrical layout sheet: exactly the device
+/// symbols the sheet DRAWS (one row per symbol kind, in table order; a cable
+/// row only with a drawn route or off-sheet feeder stub). Both renderers read
+/// it, so the PDF and the DXF twin list the same rows. Pure.
 List<ElectricalPlanLegendRow> electricalPlanLegendRows(
-        ElectricalPlanData data) =>
-    [
-      if (data.nodes.any((n) => n.kind == ElectricalPlanNodeKind.panel))
-        ElectricalPlanLegendRow.panel,
-      if (data.nodes.any((n) => n.kind == ElectricalPlanNodeKind.load))
-        ElectricalPlanLegendRow.load,
-      if (data.routes.isNotEmpty || data.risers.isNotEmpty)
-        ElectricalPlanLegendRow.cable,
-    ];
+    ElectricalPlanData data) {
+  final drawn = {for (final n in data.nodes) n.symbol};
+  return [
+    for (final r in ElectricalPlanLegendRow.values)
+      if (r.symbol != null && drawn.contains(r.symbol)) r,
+    if (data.routes.isNotEmpty || data.risers.isNotEmpty)
+      ElectricalPlanLegendRow.cable,
+  ];
+}
+
+/// Consultant-draft round I — the layout symbol box (output units) of a
+/// node: a panel's symbol spans [panelW] (its unit box holds a 1 x 0.6
+/// board, so [panelW] x 0.6 [panelW] = the reserved panel box); a load's
+/// spans 2.5 [loadR], so its 0.40-radius circle is the reserved [loadR].
+double electricalPlanSymbolSize(
+        ElectricalPlanNode nd, double panelW, double loadR) =>
+    nd.kind == ElectricalPlanNodeKind.panel ? panelW : loadR * 2.5;
 
 // ── PDF renderer ─────────────────────────────────────────────────────────────
 
@@ -1003,6 +1045,19 @@ Uint8List electricalPlanToPdf({
     cs.writeln(fill ? 'f' : 'S');
   }
 
+  // Consultant-draft round I — a table symbol centred on page point
+  // (px, py) in a [size] box (the prims are y-down; mirrored about py).
+  void drawSymbol(DrawingSymbol sym, double px, double py, double size) {
+    for (final pr in symbolSldPrims(sym, cx: px, cy: py, size: size)) {
+      if (pr is SldLine) {
+        cs.writeln('${_n(pr.x1)} ${_n(2 * py - pr.y1)} m '
+            '${_n(pr.x2)} ${_n(2 * py - pr.y2)} l S');
+      } else if (pr is SldCircle) {
+        circle(pr.cx, 2 * py - pr.cy, pr.r);
+      }
+    }
+  }
+
   // Round 24 — the route figures + off-sheet feeder marks are placed by the
   // shared plan label placer (along the route, clear of every line / glyph).
   // Fix round F1 (2026-11-13) — the drawing frame the annotations stay in:
@@ -1089,19 +1144,18 @@ Uint8List electricalPlanToPdf({
     final px = tx(nd.x), py = ty(nd.y);
     final t = ann.nodeTags[i]!;
     setInk(nd.essential ? _kEssentialInk : _kNormalInk);
-    // Round B — panels / loads on the main pen.
-    cs.writeln(pdfLineWidthOp(kLwMainMm));
+    // Round B — panels on the main pen. Consultant-draft round I — a load
+    // symbol (letters / prongs inside a 12.5 pt box) on the branch pen, so
+    // its detail stays legible.
     final panel = nd.kind == ElectricalPlanNodeKind.panel;
-    if (panel) {
-      // A panel: a small stroked box with a diagonal (distribution-board glyph).
-      const w = 20.0, h = 12.0;
-      cs.writeln('${_n(px - w / 2)} ${_n(py - h / 2)} ${_n(w)} ${_n(h)} re S');
-      cs.writeln('${_n(px - w / 2)} ${_n(py - h / 2)} m '
-          '${_n(px + w / 2)} ${_n(py + h / 2)} l S');
-    } else {
-      // A load / outlet: a small circle.
-      circle(px, py, 5);
-    }
+    cs.writeln(pdfLineWidthOp(panel ? kLwMainMm : kLwBranchMm));
+    // Consultant-draft round I — the ONE symbol table's device symbol.
+    drawSymbol(
+        electricalSymbol(nd.symbol),
+        px,
+        py,
+        electricalPlanSymbolSize(nd, kElectricalPlanPdfSizes.panelW,
+            kElectricalPlanPdfSizes.loadR));
     final lead = t.leader;
     if (lead != null) {
       cs.writeln('0.30 0.30 0.30 RG ${pdfLineWidthOp(kLwAnnotationMm)}');
@@ -1149,14 +1203,13 @@ Uint8List electricalPlanToPdf({
     setInk(_kNormalInk);
     cs.writeln(pdfLineWidthOp(kLwBranchMm)); // round B: legend swatches
     for (final row in legendRows) {
-      switch (row) {
-        case ElectricalPlanLegendRow.panel:
-          cs.writeln('${_n(lx)} ${_n(ly + 2)} 12 8 re S');
-        case ElectricalPlanLegendRow.load:
-          circle(lx + 6, ly + 6, 4);
-        case ElectricalPlanLegendRow.cable:
-          cs.writeln(
-              '${_n(lx)} ${_n(ly + 6)} m ${_n(lx + 12)} ${_n(ly + 6)} l S');
+      final sym = row.symbol;
+      if (sym == null) {
+        cs.writeln(
+            '${_n(lx)} ${_n(ly + 6)} m ${_n(lx + 12)} ${_n(ly + 6)} l S');
+      } else {
+        // Round I — the swatch IS the drawn symbol (same table primitives).
+        drawSymbol(electricalSymbol(sym), lx + 6, ly + 5, 12);
       }
       label(lx + 18, ly + 2, row.textIn(lang), size: 8);
       ly -= 13;
@@ -1314,6 +1367,20 @@ String electricalPlanToDxf({
     g(40, r);
   }
 
+  // Consultant-draft round I — a table symbol at (cx, cy) (screen y-down,
+  // as [line] / [dxfCircle] take it).
+  void drawSymbol(String layer, DrawingSymbol sym, double cx, double cy,
+      double size,
+      {int? color}) {
+    for (final pr in symbolSldPrims(sym, cx: cx, cy: cy, size: size)) {
+      if (pr is SldLine) {
+        line(layer, pr.x1, pr.y1, pr.x2, pr.y2, color: color);
+      } else if (pr is SldCircle) {
+        dxfCircle(layer, pr.cx, pr.cy, pr.r, color: color);
+      }
+    }
+  }
+
   void text(String layer, double x, double y, String value,
       {double size = 10, int? color}) {
     g(0, 'TEXT');
@@ -1401,14 +1468,13 @@ String electricalPlanToDxf({
     // layout space is y-up; [text] / [line] take screen y, hence the minus).
     final t = ann.nodeTags[i]!;
     final panel = nd.kind == ElectricalPlanNodeKind.panel;
-    if (panel) {
-      final w = a(40.0), h = a(24.0);
-      box(layers.device, nx - w / 2, ny - h / 2, w, h, color: col);
-      line(layers.device, nx - w / 2, ny - h / 2, nx + w / 2, ny + h / 2,
-          color: col);
-    } else {
-      dxfCircle(layers.device, nx, ny, a(10), color: col);
-    }
+    // Consultant-draft round I — the ONE symbol table's device symbol (the
+    // PDF's primitives), announced by a `999 SYMBOL` comment.
+    final sym = electricalSymbol(nd.symbol);
+    g(999, dxfSymbolComment(sym, nd.symbol.code));
+    drawSymbol(layers.device, sym, nx, ny,
+        electricalPlanSymbolSize(nd, sizes.panelW, sizes.loadR),
+        color: col);
     final lead = t.leader;
     if (lead != null) {
       line(layers.text, lead.x1, -lead.y1, lead.x2, -lead.y2);
@@ -1516,13 +1582,13 @@ String electricalPlanToDxf({
     ly += a(3);
     for (final row in legendRows) {
       ly += a(13);
-      switch (row) {
-        case ElectricalPlanLegendRow.panel:
-          box(layers.device, lx, ly - a(8), a(12), a(8));
-        case ElectricalPlanLegendRow.load:
-          dxfCircle(layers.device, lx + a(6), ly - a(4), a(4));
-        case ElectricalPlanLegendRow.cable:
-          line(layers.feeder, lx, ly - a(4), lx + a(12), ly - a(4));
+      final sym = row.symbol;
+      if (sym == null) {
+        line(layers.feeder, lx, ly - a(4), lx + a(12), ly - a(4));
+      } else {
+        final ds = electricalSymbol(sym);
+        g(999, dxfLegendComment(ds));
+        drawSymbol(layers.device, ds, lx + a(6), ly - a(4), a(12));
       }
       text(layers.frame, lx + a(18), ly, row.textIn(lang), size: a(8));
     }
@@ -1605,3 +1671,15 @@ List<(String, String)> _dxfChromeRows(DrawingChrome? chrome,
       scaleText: scaleOverride ??
           (st != null && st.isNotEmpty ? st : titleBlockScaleText(null, 'A3')));
 }
+
+/// Consultant-draft round I — every device symbol the electrical layouts of
+/// [project] draw (a placed panel, a placed non-feeder load by its kind): the
+/// G-003 master legend's ELECTRICAL DEVICES rows.
+Set<ElectricalSymbol> electricalLayoutSymbolsOf(ElectricalProject project) => {
+      for (final p in project.panels) ...[
+        if (p.layoutPos != null) ElectricalSymbol.panel,
+        for (final c in p.circuits)
+          if (c.feedsPanelId == null && c.loadPos != null)
+            electricalSymbolOfLoad(c.loadKind),
+      ],
+    };

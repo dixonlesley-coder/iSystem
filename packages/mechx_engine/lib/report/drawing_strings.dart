@@ -139,6 +139,8 @@ enum DwgText {
   legendEquipment,
   legendMarkers,
   legendCables,
+  legendFixtures,
+  legendElectrical,
   markerRiserUp,
   markerRiserDown,
   markerFlow,
@@ -269,6 +271,8 @@ const Map<DwgText, (String, String)> kDrawingText = {
   DwgText.legendEquipment: ('PERALATAN & FITTING', 'EQUIPMENT'),
   DwgText.legendMarkers: ('PENANDA', 'MARKERS'),
   DwgText.legendCables: ('KABEL', 'CABLES'),
+  DwgText.legendFixtures: ('ALAT SANITER', 'FIXTURES'),
+  DwgText.legendElectrical: ('PERANGKAT LISTRIK', 'ELECTRICAL DEVICES'),
   DwgText.markerRiserUp: ('Riser naik', 'Riser up'),
   DwgText.markerRiserDown: ('Riser turun', 'Riser down'),
   DwgText.markerFlow: ('Arah aliran', 'Flow direction'),
@@ -352,6 +356,35 @@ const Map<String, String> kDrawingFixtureNamesId = {
   'FD': 'floor drain',
   'HYD': 'kotak hidran',
   'HR': 'hose reel',
+};
+
+/// Consultant-draft round I — the (Indonesian, English) legend name of each
+/// FIXTURE symbol, keyed by its plan code (`FixtureSymbol.code`).
+const Map<String, (String, String)> kDrawingFixtureSymbolNames = {
+  'WC': ('Kloset', 'Water closet'),
+  'UR': ('Urinal', 'Urinal'),
+  'LAV': ('Wastafel', 'Lavatory'),
+  'SH': ('Pancuran', 'Shower'),
+  'BT': ('Bak mandi', 'Bathtub'),
+  'KS': ('Bak cuci dapur', 'Kitchen sink'),
+  'HB': ('Kran taman', 'Hose bibb'),
+  'FIX': ('Titik alat', 'Fixture terminal'),
+};
+
+/// Consultant-draft round I — the (Indonesian, English) legend name of each
+/// ELECTRICAL layout symbol, keyed by its G-003 code (`ElectricalSymbol.code`).
+const Map<String, (String, String)> kDrawingElectricalSymbolNames = {
+  'E-PNL': ('Panel', 'Panel'),
+  'E-LT': ('Titik lampu', 'Lighting point'),
+  'E-SO': ('Stop kontak', 'Socket outlet'),
+  'E-M': ('Beban motor', 'Motor load'),
+  'E-AC': ('Beban AC', 'HVAC load'),
+  'E-H': ('Pemanas', 'Heater'),
+  'E-EV': ('Pengisi EV', 'EV charger'),
+  'E-W': ('Mesin las', 'Welding outlet'),
+  'E-C': ('Kapasitor', 'Capacitor bank'),
+  'E-UPS': ('UPS', 'UPS'),
+  'E-LD': ('Titik beban', 'Load point'),
 };
 
 /// The unit / tag tokens [drawingUpper] never upper-cases (compared after the
@@ -466,6 +499,20 @@ class DrawingStrings {
       language == DrawingLanguage.english
           ? en
           : (kDrawingFixtureNamesId[code] ?? en);
+
+  /// Consultant-draft round I — the legend row name of the fixture symbol
+  /// with plan [code] ([kDrawingFixtureSymbolNames]).
+  String fixtureSymbolName(String code) {
+    final (id, en) = kDrawingFixtureSymbolNames[code]!;
+    return nameOf(id, en);
+  }
+
+  /// Consultant-draft round I — the legend row name of the electrical
+  /// symbol with G-003 [code] ([kDrawingElectricalSymbolNames]).
+  String electricalSymbolName(String code) {
+    final (id, en) = kDrawingElectricalSymbolNames[code]!;
+    return nameOf(id, en);
+  }
 
   /// Is [name] the code note's name of fixture [code] in ANY language?
   static bool isFixtureName(String code, String name, String en) =>

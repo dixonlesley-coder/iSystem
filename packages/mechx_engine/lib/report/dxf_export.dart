@@ -21,12 +21,14 @@ import '../network/network.dart';
 import '../sizing/drainage_advisory.dart' show laidGravitySlope;
 import '../sizing/network_sizing.dart';
 import '../units.dart';
+import 'cover_sheet.dart' show planSymbolLegendCode;
 import 'drawing_chrome.dart';
 import 'line_weights.dart';
 import 'plan_annotation_layout.dart';
 import 'plan_detail.dart';
 import 'plan_symbols.dart';
 import 'sld_sheet.dart';
+import 'symbol_library.dart';
 
 /// Round 10 (mech-drawing-props-2) — the neutral (grey) layer an UNCONNECTED
 /// component's glyph is drawn on: no incident edge ⇒ no service layer to own
@@ -341,12 +343,10 @@ String networkToDxf({
     // glyph (neutral layer) and joins the chrome extent.
     final layer = svc?.name ?? kDxfLayerUnconnected;
     include(n.x, -n.y);
-    final comp = n.component;
-    if (comp != null) {
-      emitPrims(
-          planComponentPrims(comp, cx: n.x, cy: -n.y, size: 16), layer, -n.y);
-    } else if (n.role == NodeRole.fixture) {
-      emitPrims(planFixturePrims(cx: n.x, cy: -n.y, size: 16), layer, -n.y);
+    // Consultant-draft round I — the ONE symbol table's entry.
+    final sym = planNodeSymbol(n);
+    if (sym != null) {
+      emitPrims(symbolSldPrims(sym, cx: n.x, cy: -n.y, size: 16), layer, -n.y);
     }
     // G1: the stable equipment tag (`P-01` …) as TEXT beside the glyph;
     // Round 33 — a plumbing fixture's plan code (WC / LAV …) likewise.
@@ -953,16 +953,14 @@ String _professionalDxf({
     // neutral grey) so its equipment tag never floats without a symbol.
     final layer = svc == null ? kDxfLayerUnconnected : dxfLayerNameFor(svc);
     final cyMm = -n.y * mmPerPx;
-    final comp = n.component;
-    if (comp != null) {
+    // Consultant-draft round I — the ONE symbol table's entry, announced by
+    // a `999 SYMBOL <key> <code>` comment (pre-check SY1 lists the kinds a
+    // sheet draws from it).
+    final sym = planNodeSymbol(n);
+    if (sym != null) {
+      g(999, dxfSymbolComment(sym, planSymbolLegendCode(n)));
       emitPrims(
-          planComponentPrims(comp,
-              cx: n.x * mmPerPx, cy: cyMm, size: kPlanGlyphSizeMm * u),
-          layer,
-          cyMm);
-    } else if (n.role == NodeRole.fixture) {
-      emitPrims(
-          planFixturePrims(
+          symbolSldPrims(sym,
               cx: n.x * mmPerPx, cy: cyMm, size: kPlanGlyphSizeMm * u),
           layer,
           cyMm);

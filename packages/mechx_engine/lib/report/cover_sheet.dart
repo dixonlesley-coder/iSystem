@@ -31,8 +31,10 @@ import 'drawing_chrome.dart'
 import 'drawing_strings.dart';
 import 'number_format.dart' show kAutoMark, kAutoMarkMeaning;
 import 'plan_symbols.dart' show planComponentPrims, planFixturePrims;
+import 'report_pdf.dart' show kReportTableMinCarryRows;
 import 'riser_tags.dart' show riserServiceCode;
 import 'sld_sheet.dart';
+import 'symbol_library.dart';
 
 // ── Public model: one drawing-list row ──────────────────────────────────────
 
@@ -101,6 +103,10 @@ enum LegendGlyphKind {
 
   /// No glyph — a text-only row (cable families, abbreviations).
   none,
+
+  /// Consultant-draft round I — a fixture / electrical device symbol drawn
+  /// from the ONE symbol table ([MasterLegendEntry.symbol]).
+  symbol,
 }
 
 /// One row of the master legend: the [kind] of symbol to draw, the (optional)
@@ -117,12 +123,17 @@ class MasterLegendEntry {
   /// plan colour and the DXF puts it on the service's AIA layer: the key reads
   /// the same as the coloured runs it explains. Null for non-service rows.
   final ServiceType? service;
+
+  /// Consultant-draft round I — the table symbol a [LegendGlyphKind.symbol]
+  /// row draws.
+  final DrawingSymbol? symbol;
   const MasterLegendEntry({
     required this.kind,
     required this.code,
     required this.meaning,
     this.component,
     this.service,
+    this.symbol,
   });
 }
 
@@ -205,6 +216,8 @@ List<MasterLegendSection> buildMasterLegendSections({
   Iterable<NodeComponent> fireBreakTankComponents = const [],
   bool autoMark = false,
   DrawingLanguage language = kDefaultDrawingLanguage,
+  Iterable<FixtureSymbol> fixtureSymbols = const [],
+  Iterable<ElectricalSymbol> electricalSymbols = const [],
 }) {
   final out = <MasterLegendSection>[];
   final t = DrawingStrings(language);
@@ -259,6 +272,23 @@ List<MasterLegendSection> buildMasterLegendSections({
         MasterLegendSection(t.header(DwgText.legendEquipment), compRows));
   }
 
+  // Consultant-draft round I — FIXTURES: one row per fixture symbol the set
+  // draws (the generic drop is the MARKERS 'FIX' row), table order.
+  final fx = fixtureSymbols.toSet();
+  final fixRows = <MasterLegendEntry>[
+    for (final f in FixtureSymbol.values)
+      if (fx.contains(f) && f != FixtureSymbol.generic)
+        MasterLegendEntry(
+          kind: LegendGlyphKind.symbol,
+          symbol: fixtureSymbol(f),
+          code: f.code,
+          meaning: t.fixtureSymbolName(f.code),
+        ),
+  ];
+  if (fixRows.isNotEmpty) {
+    out.add(MasterLegendSection(t.header(DwgText.legendFixtures), fixRows));
+  }
+
   // MARKERS — the plan symbols keyed nowhere on the plan today (N24).
   String marker(DwgText k) {
     final (id, en) = t.pair(k);
@@ -290,6 +320,24 @@ List<MasterLegendSection> buildMasterLegendSections({
       const MasterLegendEntry(
           kind: LegendGlyphKind.none, code: kAutoMark, meaning: kAutoMarkMeaning),
     ]);
+  }
+
+  // Consultant-draft round I — ELECTRICAL DEVICES: one row per layout
+  // symbol the set draws, table order.
+  final ex = electricalSymbols.toSet();
+  final elecRows = <MasterLegendEntry>[
+    for (final e in ElectricalSymbol.values)
+      if (ex.contains(e))
+        MasterLegendEntry(
+          kind: LegendGlyphKind.symbol,
+          symbol: electricalSymbol(e),
+          code: e.code,
+          meaning: t.electricalSymbolName(e.code),
+        ),
+  ];
+  if (elecRows.isNotEmpty) {
+    out.add(
+        MasterLegendSection(t.header(DwgText.legendElectrical), elecRows));
   }
 
   // CABLES — one row per family, each its own construction (N24).
@@ -654,6 +702,8 @@ SldSheet buildGeneralNotesSheet({
   bool autoMark = false,
   List<String>? notes,
   DrawingLanguage language = kDefaultDrawingLanguage,
+  Iterable<FixtureSymbol> fixtureSymbols = const [],
+  Iterable<ElectricalSymbol> electricalSymbols = const [],
 }) {
   final prims = <SldPrim>[];
   void label(double x, double y, String t, double size, {bool bold = false}) =>
@@ -676,9 +726,6 @@ SldSheet buildGeneralNotesSheet({
 
   // ── Right column: the master legend, drawn with real glyphs ───────────────
   const legendL = _sheetW / 2 + 20; // section/heading + glyph column left
-  const glyphCx = legendL + 22;
-  const codeX = legendL + 52;
-  const meaningX = legendL + 128;
   label(legendL, 108, strings.header(DwgText.legendHeading), 13, bold: true);
   var ry = 140.0;
   final sections = buildMasterLegendSections(
@@ -688,21 +735,55 @@ SldSheet buildGeneralNotesSheet({
     fireBreakTankComponents: fireBreakTankComponents,
     autoMark: autoMark,
     language: language,
+    fixtureSymbols: fixtureSymbols,
+    electricalSymbols: electricalSymbols,
   );
+  // Consultant-draft round I — the legend flows: the right column down to
+  // [kMasterLegendColumnBottom], then on in the left column under the notes
+  // (a section never leaves its heading alone at a column foot). A legend
+  // that fits the right column lays out exactly as before.
+  var colL = legendL;
+  var movedLeft = false;
+  var leftBottomUsed = 0.0;
+  void ensureRoom(double need) {
+    if (movedLeft || ry + need <= kMasterLegendColumnBottom) return;
+    movedLeft = true;
+    colL = notesL;
+    ry = ny + 30;
+  }
+
   for (final section in sections) {
-    label(legendL, ry, section.title, 11, bold: true);
+    // A section starts with its heading and at least
+    // [kReportTableMinCarryRows] rows (all of a shorter one) in one column.
+    final n = section.entries.length;
+    ensureRoom(22.0 + 22 * (n < kReportTableMinCarryRows ? n : kReportTableMinCarryRows));
+    label(colL, ry, section.title, 11, bold: true);
     ry += 22;
-    for (final e in section.entries) {
-      _addLegendGlyph(prims, e, cx: glyphCx, cy: ry - 3);
-      label(codeX, ry, e.code, 10, bold: true);
-      label(meaningX, ry, e.meaning, 10);
+    for (var k = 0; k < n; k++) {
+      final e = section.entries[k];
+      // A split carries at least the carry rows over (the tail stays
+      // together) and re-heads the section `(LANJUTAN)`.
+      final rest = n - k;
+      final wasLeft = movedLeft;
+      ensureRoom(22.0 * (rest <= kReportTableMinCarryRows ? rest : 1));
+      if (movedLeft && !wasLeft) {
+        label(colL, ry,
+            '${section.title} ${strings.header(DwgText.listContinued)}', 11,
+            bold: true);
+        ry += 22;
+      }
+      _addLegendGlyph(prims, e, cx: colL + 22, cy: ry - 3);
+      label(colL + 52, ry, e.code, 10, bold: true);
+      label(colL + 128, ry, e.meaning, 10);
       ry += 22;
     }
     ry += 8; // gap between sections
+    if (movedLeft) leftBottomUsed = ry;
   }
-  final rightBottom = ry;
+  final rightBottom = movedLeft ? kMasterLegendColumnBottom : ry;
 
-  final bottom = leftBottom > rightBottom ? leftBottom : rightBottom;
+  final leftEnd = leftBottomUsed > leftBottom ? leftBottomUsed : leftBottom;
+  final bottom = leftEnd > rightBottom ? leftEnd : rightBottom;
   return SldSheet(
     prims: prims,
     minX: 0,
@@ -713,6 +794,10 @@ SldSheet buildGeneralNotesSheet({
     supplyNote: '',
   );
 }
+
+/// Consultant-draft round I — the lowest row of the G-003 right-hand legend
+/// column (drawing units) before the legend continues in the left column.
+const double kMasterLegendColumnBottom = 760;
 
 /// The full submittal FRONT MATTER as an ordered sheet list —
 /// [cover, drawing list, general notes + master legend] — ready for
@@ -736,6 +821,8 @@ List<SldSheet> buildSubmittalFrontMatter({
   bool autoMark = false,
   List<String>? notes,
   DrawingLanguage language = kDefaultDrawingLanguage,
+  Iterable<FixtureSymbol> fixtureSymbols = const [],
+  Iterable<ElectricalSymbol> electricalSymbols = const [],
 }) =>
     [
       buildCoverSheet(
@@ -762,6 +849,8 @@ List<SldSheet> buildSubmittalFrontMatter({
         autoMark: autoMark,
         notes: notes,
         language: language,
+        fixtureSymbols: fixtureSymbols,
+        electricalSymbols: electricalSymbols,
       ),
     ];
 
@@ -800,6 +889,10 @@ void _addLegendGlyph(
       }
     case LegendGlyphKind.fixtureTriangle:
       prims.addAll(planFixturePrims(cx: cx, cy: cy, size: 14));
+    case LegendGlyphKind.symbol:
+      if (e.symbol != null) {
+        prims.addAll(symbolSldPrims(e.symbol!, cx: cx, cy: cy, size: 15));
+      }
     case LegendGlyphKind.riserUp:
     case LegendGlyphKind.riserDown:
       // Round 29 (drawings-3-8) — EXACTLY the plan's riser-end mark: the
@@ -909,4 +1002,21 @@ String componentLegendName(NodeComponent c) => switch (c) {
       NodeComponent.acSplitWall => 'AC split (wall)',
       NodeComponent.acDucted => 'AC ducted unit',
       NodeComponent.waterHeater => 'Electric water heater',
+    };
+
+/// Consultant-draft round I — the G-003 legend CODE of the symbol a plan
+/// draws at node [n] (its component's [componentLegendCode], else its
+/// fixture symbol's plan code). A zone break tank draws its tank's symbol;
+/// G-003 keys it 'BT' ([kFireBreakTankLegendCode]).
+String planSymbolLegendCode(NetNode n) => n.component != null
+    ? componentLegendCode(n.component!)
+    : fixtureSymbolOf(n.fixture).code;
+
+/// Consultant-draft round I — every fixture symbol the plans of [net] draw
+/// (a fixture-role node with no component, by its fixture type): the G-003
+/// master legend's FIXTURES rows.
+Set<FixtureSymbol> masterLegendFixtureSymbolsOf(Network net) => {
+      for (final n in net.nodes)
+        if (n.component == null && n.role == NodeRole.fixture)
+          fixtureSymbolOf(n.fixture),
     };

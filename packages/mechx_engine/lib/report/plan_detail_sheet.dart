@@ -28,6 +28,7 @@ import 'plan_annotation_layout.dart' show kPlanLabelTextMm, kPlanPaperMmPerPt;
 import 'plan_detail.dart';
 import 'plan_pdf_export.dart';
 import 'plan_symbols.dart' show fixturePlanCode, kFixturePlanCodeNames;
+import 'symbol_library.dart' show fixtureSymbolOf;
 
 /// One detail as plotted on its sheet.
 class PlanDetailPlot {
@@ -585,9 +586,18 @@ DrawingChrome? planDetailLegendChrome(
     for (final n in plot.net.nodes)
       if (!plot.hiddenNodeIds.contains(n.id)) fixturePlanCode(n),
   }..remove(null);
+  // Consultant-draft round I — and the fixture symbols drawn there.
+  final fixtures = {
+    for (final n in plot.net.nodes)
+      if (n.component == null &&
+          n.role == NodeRole.fixture &&
+          !plot.hiddenNodeIds.contains(n.id))
+        fixtureSymbolOf(n.fixture),
+  };
   final narrowed = chrome.withLegendNarrowedTo(
       keepService: services.contains,
       keepSymbol: symbols.contains,
+      keepFixture: fixtures.contains,
       narrowNotes: (notes) => planDetailNarrowCodeNotes(notes, codes));
   // Fix round 6 part 3 (T4) — the break mark is keyed only where drawn.
   return plot.breakMarks > 0

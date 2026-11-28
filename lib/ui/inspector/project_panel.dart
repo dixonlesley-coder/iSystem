@@ -33,6 +33,7 @@ import 'package:mechx_engine/report/plan_symbols.dart'
         customFixturePlanTags,
         equipmentNodeTags,
         fixturePlanTags,
+        planLegendFixtureSymbols,
         planLegendSymbolRows,
         planEdgeElevationLabels,
         planSheetNotes;
@@ -1908,6 +1909,9 @@ DrawingChrome issuableChrome(
     // tank' (the derived naming G-003 / the riser use).
     legendSymbols: legendRows.symbols,
     legendSymbolNames: legendRows.names,
+    // Consultant-draft round I — the fixture symbols drawn on this floor.
+    legendFixtureSymbols: planLegendFixtureSymbols(net,
+        sheetId: sheetId, floorIndex: floorIndex),
     // N19: the plan's drawing number is DERIVED per sheet — the mechanical plan
     // band `M-1xx`, running by RAIL POSITION — so sheet 1 is `M-101`, sheet 2
     // `M-102`, never one number on every plan. A manual `documentNumber`
@@ -2895,6 +2899,10 @@ Future<bool> writeSubmittalPackageToDir(
               ? const <String>{'NYY', 'NYM'}
               : const <String>{}),
     language: doc.drawingLanguage,
+    // Consultant-draft round I — every fixture / electrical device symbol
+    // the set draws keys a G-003 row (pre-check SY1).
+    fixtureSymbols: masterLegendFixtureSymbolsOf(netFm),
+    electricalSymbols: electricalLayoutSymbolsOf(eProjectFm),
   );
   await File(out('00-cover-sheets.pdf')).writeAsBytes(
     sldSheetsToPdf(

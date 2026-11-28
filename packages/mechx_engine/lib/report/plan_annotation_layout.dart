@@ -32,6 +32,7 @@ import 'lettering.dart';
 import 'plan_detail.dart';
 import 'plan_symbols.dart';
 import 'riser_tags.dart' show riserServiceCode;
+import 'symbol_library.dart' show kSymbolPlanPaperMm;
 
 /// Paper millimetres per PDF point.
 const double kPlanPaperMmPerPt = 25.4 / 72;
@@ -48,10 +49,12 @@ const double kPlanDetailLetterMm = 4;
 /// Plotted height of a riser tie-dimension figure: the ISO 3098 minimum.
 const double kPlanTieTextMm = kMinPlotTextMm;
 
-/// Plotted box of an equipment / fixture glyph (14 pt).
-const double kPlanGlyphSizeMm = 14 * kPlanPaperMmPerPt;
+/// Plotted box of an equipment / fixture glyph (14 pt) — consultant-draft
+/// round I: the symbol table's stated paper size ([kSymbolPlanPaperMm]).
+const double kPlanGlyphSizeMm = kSymbolPlanPaperMm;
 
-/// Half-size of the area a glyph node keeps clear of tags (7 pt).
+/// Half-size of the area a glyph node keeps clear of tags (7 pt): half the
+/// symbol box, which every table symbol stays inside ([symbolUnitExtent]).
 const double kPlanGlyphClearMm = 7 * kPlanPaperMmPerPt;
 
 /// Half-size of the area a plain junction keeps clear of tags (2.5 pt).
