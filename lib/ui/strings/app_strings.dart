@@ -541,6 +541,27 @@ enum StringKey {
   // other packages (autoSizedRuns by app_state.dart H4, recoveryTornUnreadable
   // by app_shell.dart H5).
   autoSizedRuns, // {count} — the sizing-success status toast
+
+  // Round L — Straighten runs (palette, context menu, Draw panel, preview bar).
+  straightenAction,
+  straightenAllAction,
+  straightenSubtitle,
+  straightenAllSubtitle,
+  straightenFlipElbow,
+  straightenNothing,
+  straightenNothingSkipped, // {k}
+  straightenBarRuns, // {n}
+  straightenBarRunOne,
+  straightenBarAddedM, // {m}
+  straightenBarUncalibrated,
+  straightenBarElbows, // {n} {k}
+  straightenBarElbowOne, // {k}
+  straightenBarLeft, // {k}
+  straightenAllow45,
+  straightenApply,
+  straightenCancel,
+  straightenDone, // {n}
+  straightenDoneOne,
   autoSizedRunOne, // {count} — its singular form (Round 12: never "1 runs")
   recoveryTornUnreadable, // torn / unreadable crash-recovery banner
 
@@ -2006,6 +2027,28 @@ const Map<StringKey, String> _en = {
 
   // Apple design review Wave 2 — status + recovery copy.
   StringKey.autoSizedRuns: 'Auto-sized {count} runs · sizes shown on the plan',
+  StringKey.straightenAction: 'Straighten',
+  StringKey.straightenAllAction: 'Straighten all runs',
+  StringKey.straightenSubtitle:
+      'Square the selected runs (or this sheet) with one bend each',
+  StringKey.straightenAllSubtitle:
+      'Square every off-square run in the project',
+  StringKey.straightenFlipElbow: 'Flip elbow',
+  StringKey.straightenNothing: 'Nothing to straighten',
+  StringKey.straightenNothingSkipped:
+      'Nothing to straighten · {k} left as drawn',
+  StringKey.straightenBarRuns: 'Straighten {n} runs',
+  StringKey.straightenBarRunOne: 'Straighten 1 run',
+  StringKey.straightenBarAddedM: '+{m} m',
+  StringKey.straightenBarUncalibrated: 'uncalibrated',
+  StringKey.straightenBarElbows: '+{n} elbows ({k} at 45 degrees)',
+  StringKey.straightenBarElbowOne: '+1 elbow ({k} at 45 degrees)',
+  StringKey.straightenBarLeft: '{k} left as drawn',
+  StringKey.straightenAllow45: 'Allow 45',
+  StringKey.straightenApply: 'Apply',
+  StringKey.straightenCancel: 'Cancel',
+  StringKey.straightenDone: 'Straightened {n} runs · Ctrl+Z to undo',
+  StringKey.straightenDoneOne: 'Straightened 1 run · Ctrl+Z to undo',
   StringKey.autoSizedRunOne: 'Auto-sized {count} run · sizes shown on the plan',
   StringKey.recoveryTornUnreadable:
       'The recovery file could not be read. Start a new project or open a '
@@ -3771,6 +3814,28 @@ const Map<StringKey, String> _id = {
   // Apple design review Wave 2 — status + recovery copy.
   StringKey.autoSizedRuns:
       'Ukuran otomatis {count} saluran · ukuran ditampilkan pada denah',
+  StringKey.straightenAction: 'Luruskan',
+  StringKey.straightenAllAction: 'Luruskan semua jalur',
+  StringKey.straightenSubtitle:
+      'Siku-kan jalur terpilih (atau lembar ini), satu belokan per jalur',
+  StringKey.straightenAllSubtitle:
+      'Siku-kan semua jalur miring dalam proyek',
+  StringKey.straightenFlipElbow: 'Balik siku',
+  StringKey.straightenNothing: 'Tidak ada yang perlu diluruskan',
+  StringKey.straightenNothingSkipped:
+      'Tidak ada yang perlu diluruskan · {k} dibiarkan apa adanya',
+  StringKey.straightenBarRuns: 'Luruskan {n} jalur',
+  StringKey.straightenBarRunOne: 'Luruskan 1 jalur',
+  StringKey.straightenBarAddedM: '+{m} m',
+  StringKey.straightenBarUncalibrated: 'belum dikalibrasi',
+  StringKey.straightenBarElbows: '+{n} siku ({k} pada 45 derajat)',
+  StringKey.straightenBarElbowOne: '+1 siku ({k} pada 45 derajat)',
+  StringKey.straightenBarLeft: '{k} dibiarkan apa adanya',
+  StringKey.straightenAllow45: 'Izinkan 45',
+  StringKey.straightenApply: 'Terapkan',
+  StringKey.straightenCancel: 'Batal',
+  StringKey.straightenDone: '{n} jalur diluruskan · Ctrl+Z untuk membatalkan',
+  StringKey.straightenDoneOne: '1 jalur diluruskan · Ctrl+Z untuk membatalkan',
   StringKey.autoSizedRunOne:
       'Ukuran otomatis {count} saluran · ukuran ditampilkan pada denah',
   StringKey.recoveryTornUnreadable:

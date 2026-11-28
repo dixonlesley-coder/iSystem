@@ -234,7 +234,12 @@ class _DrawingOverlayState extends ConsumerState<DrawingOverlay> {
     } else if (_hoverWorld != null) {
       if (routeActive) {
         end = resolveEnd(_hoverWorld!);
-        final kind = routeKindPref ?? autoRouteKind(pending, end.point);
+        // Round L — a pressurised / air run defaults to a right-angle L;
+        // only a gravity run keeps the 45-degree chamfer (Tab still cycles).
+        final kind = routeKindPref ??
+            autoRouteKind(pending, end.point,
+                preferChamfer:
+                    drawing.service.regime == FlowRegime.gravity);
         _routePts = orthoRoute(pending, end.point, kind: kind);
         _endExact = _isExact(end.kind);
         _commitWorld = _endExact ? end.point : null;

@@ -80,6 +80,7 @@ import '../canvas/tank_overlay.dart';
 import '../canvas/room_overlay.dart';
 import '../canvas/network_layer.dart';
 import '../canvas/selection_overlay.dart';
+import '../canvas/straighten_preview_overlay.dart';
 import '../canvas/service_style.dart' show serviceLabel;
 import '../canvas/sheet_canvas.dart' show sheetContentBuilderProvider;
 import '../canvas/viewport.dart';
@@ -1986,6 +1987,11 @@ class _SharedSheet extends ConsumerWidget {
           ),
         if (calibrating)
           Positioned.fill(child: CalibrationOverlay(sheetId: sheet.id)),
+        // Round L — the Straighten preview (dashed proposed legs + bend
+        // dots); renders nothing while no preview is open.
+        if (mechanicalVisible && !calibrating)
+          Positioned.fill(
+              child: StraightenPreviewOverlay(sheetId: sheet.id)),
         // Round 31 (ui-simplicity-4) — the top-centre 'Set drawing scale'
         // pill is gone from Layout: the floor breadcrumb's tappable
         // ' · Not calibrated' tail (rendered beside every Layout sheet) states

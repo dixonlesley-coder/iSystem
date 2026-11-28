@@ -122,6 +122,7 @@ import '../../store/reference_line_store.dart';
 import '../../store/room_air_store.dart';
 import '../../store/selection_scope.dart';
 import '../../store/selection_store.dart';
+import '../../store/straighten_store.dart';
 import '../../store/models/sheet.dart' show Sheet;
 import '../../store/sheets_store.dart';
 import '../../store/sizing_store.dart';
@@ -4301,6 +4302,14 @@ class _DrawSection extends ConsumerWidget {
                 label: 'Ortho',
                 selected: ortho,
                 onTap: () => ref.read(orthoProvider.notifier).toggle(),
+              ),
+              // Round L — square the selected runs (or this sheet): opens
+              // the Straighten preview + confirm bar.
+              MechXButton(
+                label: context.strings(StringKey.straightenAction),
+                onPressed: () => ref
+                    .read(straightenPreviewProvider.notifier)
+                    .start(StraightenScope.selectionOrSheet),
               ),
               // B12: gates ALL plan-underlay snap sources (DXF vector, reference
               // lines, PDF ink) — never the node/grid snap. Default ON.

@@ -237,6 +237,10 @@ const List<ShortcutGroup> kCanvasShortcutGroups = [
     ShortcutDoc('Backspace', 'Undo the last point'),
     ShortcutDoc('Tab', 'Flip the route legs'),
   ]),
+  ShortcutGroup('Straighten preview (Layout)', [
+    ShortcutDoc('Enter', 'Apply the straightened runs'),
+    ShortcutDoc('Esc', 'Cancel the preview'),
+  ]),
   ShortcutGroup('Base-point commands (Layout)', [
     ShortcutDoc('G', 'Move the selection from a base point'),
     ShortcutDoc('C', 'Copy the selection from a base point (repeats)'),

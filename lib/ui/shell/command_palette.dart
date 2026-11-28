@@ -45,6 +45,7 @@ import '../shell/duplicate_floor_dialog.dart';
 import '../shell/nav_rail.dart';
 import '../shell/project_io.dart';
 import '../shell/templates_dialog.dart';
+import '../../store/straighten_store.dart';
 import '../strings/app_strings.dart';
 import '../theme/design_tokens.dart';
 import '../widgets/glass_surface.dart';
@@ -326,6 +327,31 @@ List<_Command> _buildCommands(WidgetRef ref, BuildContext context) {
       title: 'Ask Claude',
       subtitle: 'Design or change the selection with AI',
       run: () => ref.read(copilotOpenProvider.notifier).open(),
+    ),
+    // Round L — Straighten: open the preview (dashed proposed bends + the
+    // confirm bar) for the selection / current sheet, or the whole project.
+    _Command(
+      id: 'net.straighten',
+      title: context.strings(StringKey.straightenAction),
+      subtitle: context.strings(StringKey.straightenSubtitle),
+      aliases: const ['Square runs', 'Orthogonal'],
+      run: () {
+        openDesign(WorkspaceView.plan);
+        ref
+            .read(straightenPreviewProvider.notifier)
+            .start(StraightenScope.selectionOrSheet);
+      },
+    ),
+    _Command(
+      id: 'net.straightenAll',
+      title: context.strings(StringKey.straightenAllAction),
+      subtitle: context.strings(StringKey.straightenAllSubtitle),
+      run: () {
+        openDesign(WorkspaceView.plan);
+        ref
+            .read(straightenPreviewProvider.notifier)
+            .start(StraightenScope.all);
+      },
     ),
     _Command(
       id: 'net.clear',

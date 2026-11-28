@@ -42,6 +42,7 @@ import 'shell/projects_screen.dart';
 import 'shell/shell_shortcuts.dart';
 import 'shell/export_sheet.dart';
 import 'shell/shortcuts_sheet.dart';
+import 'shell/straighten_bar.dart';
 import 'sheets/sheet_rail.dart';
 import 'strings/app_strings.dart';
 import 'theme/design_tokens.dart';
@@ -292,6 +293,7 @@ class _AppShellState extends ConsumerState<AppShell> {
           const CommandPaletteOverlay(),
           const ShortcutsSheetOverlay(),
           const ExportSheetOverlay(),
+          const StraightenBarOverlay(),
           const CopilotOverlay(),
         ],
       ),

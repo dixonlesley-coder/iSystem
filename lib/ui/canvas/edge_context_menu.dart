@@ -1,6 +1,8 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:mechx_engine/geometry/run_straighten.dart';
 import 'package:mechx_engine/network/network.dart';
+import 'package:mechx_engine/network/run_chain.dart' show bendTurns, isBendNode;
 import 'package:mechx_engine/sizing/duct_sizing.dart' show standardDuctDiametersMm;
 import 'package:mechx_engine/sizing/grille_sizing.dart'
     show standardGrilleFacesMm;
@@ -17,6 +19,7 @@ import '../../store/project_store.dart';
 import '../shell/duplicate_floor_dialog.dart' show showPasteToFloorsDialog;
 import '../../store/selection_store.dart';
 import '../../store/sizing_store.dart';
+import '../../store/straighten_store.dart';
 import '../strings/app_strings.dart';
 import '../theme/mechx_theme.dart';
 import '../widgets/context_menu.dart';
@@ -468,6 +471,17 @@ class _NodeMenuLayer extends ConsumerWidget {
             final partner = cornerJoinPartner(net, nodeId);
             if (partner != null) ctrl.joinCorner(nodeId, partner);
             sel.clear();
+            onDismiss();
+          },
+        ),
+      // Round L — 'Flip elbow': a turning bend moves to the opposite corner
+      // of its two legs (refused, with no change, when that corner is not
+      // clear).
+      if (!isMulti && isBendNode(net, nodeId) && bendTurns(net, nodeId))
+        MechXMenuRow(
+          label: context.strings(StringKey.straightenFlipElbow),
+          onTap: () {
+            ctrl.flipElbow(nodeId);
             onDismiss();
           },
         ),
@@ -968,6 +982,24 @@ class _EdgeMenuPanel extends ConsumerWidget {
                   pipeProduct: edge.pipeProduct,
                 ),
               );
+          close();
+        },
+      ));
+    }
+    // Round L — 'Straighten': opens the preview for the selected runs (this
+    // run when it is the only target). Offered only when one of them is
+    // off-square.
+    final straightenIds = multi ? selection.edgeIds : {edge.id};
+    if (offSquareRunIds(net, within: straightenIds).isNotEmpty) {
+      children.add(MechXMenuRow(
+        label: context.strings(StringKey.straightenAction),
+        onTap: () {
+          if (!multi) {
+            ref.read(selectionProvider.notifier).selectEdge(edge.id);
+          }
+          ref
+              .read(straightenPreviewProvider.notifier)
+              .start(StraightenScope.selectionOrSheet);
           close();
         },
       ));
