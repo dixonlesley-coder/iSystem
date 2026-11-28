@@ -223,6 +223,9 @@ class _Point {
   const _Point(this.x, this.y, this.id);
 }
 
+bool _coincident(_Point a, _Point b) =>
+    (a.x - b.x).abs() <= _kEps && (a.y - b.y).abs() <= _kEps;
+
 double _distPointSeg(double px, double py, _Seg s) {
   final dx = s.dx, dy = s.dy;
   final l2 = dx * dx + dy * dy;
@@ -482,6 +485,9 @@ StraightenPlan planStraightenRuns(
       if (!state.endClear(q.id!, svc, -c.legQ.dx, -c.legQ.dy)) return false;
       for (final pt in state.points) {
         if (pt.id != null && (pt.id == p.id || pt.id == q.id)) continue;
+        // A node drawn exactly ON one of the run's ends (a return grille
+        // under a diffuser) is not something a leg passes through.
+        if (_coincident(pt, p) || _coincident(pt, q)) continue;
         if (_distPointSeg(pt.x, pt.y, c.legP) <= _kEps) return false;
         if (_distPointSeg(pt.x, pt.y, c.legQ) <= _kEps) return false;
       }
@@ -635,7 +641,9 @@ bool straightenRouteIsClear(
   if (legP.length <= _kEps || legQ.length <= _kEps) return false;
   if (!state.endClear(a.id, service, legP.dx, legP.dy)) return false;
   if (!state.endClear(b.id, service, -legQ.dx, -legQ.dy)) return false;
+  final pa = _Point(a.x, a.y, a.id), pb = _Point(b.x, b.y, b.id);
   for (final pt in state.points) {
+    if (_coincident(pt, pa) || _coincident(pt, pb)) continue;
     if (_distPointSeg(pt.x, pt.y, legP) <= _kEps) return false;
     if (_distPointSeg(pt.x, pt.y, legQ) <= _kEps) return false;
   }

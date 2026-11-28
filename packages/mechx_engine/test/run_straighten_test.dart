@@ -171,6 +171,13 @@ void main() {
       expect((r.bendX, r.bendY), (0.0, 40.0));
     });
 
+    test('a node drawn exactly on one of the run\'s ends (a grille under a '
+        'diffuser) blocks nothing', () {
+      final net = lone([_n('N', 100, 40)]);
+      final r = planStraightenRuns(net, edgeIds: {'ab'}).runs.single;
+      expect((r.bendX, r.bendY), (100.0, 0.0));
+    });
+
     test('crossing a same-service run is forbidden; crossing another service '
         'is only avoided', () {
       // A run from (50,-10) to (50,10) crosses the horizontal leg y = 0.
