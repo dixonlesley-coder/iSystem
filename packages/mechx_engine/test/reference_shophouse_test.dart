@@ -22,6 +22,7 @@ import 'package:mechx_engine/electrical/fault.dart'
 import 'package:mechx_engine/electrical/model.dart' show PhaseLine;
 import 'package:mechx_engine/electrical/panel_results.dart'
     show ElectricalSystemResult;
+import 'package:mechx_engine/geometry/run_straighten.dart';
 import 'package:mechx_engine/hydraulics.dart' show headLossHazenWilliams;
 import 'package:mechx_engine/network/network.dart';
 import 'package:mechx_engine/network/pressure_solve.dart';
@@ -39,6 +40,7 @@ import 'package:mechx_engine/units.dart';
 import 'package:test/test.dart';
 
 import 'reference/shophouse.dart';
+import 'reference/square_network.dart';
 
 // The app-side defaults `sizingDetailProvider` feeds the sizer
 // (lib/store/sizing_store.dart `kDefaultLeafDemand` /
@@ -76,6 +78,11 @@ String _f(double v, [int dp = 3]) => v.toStringAsFixed(dp);
 
 /// [id] with its unit suffix stripped (`e_cw_WM_A_GT_A` → `e_cw_WM_GT`).
 String _unsuffixed(String id) => id.replaceAll(RegExp(r'_[ABC](?=_|$)'), '');
+
+/// True when edge [e] belongs to unit [u]. Its id names both ends with the
+/// unit suffix (`e_cw_B2_A_WC2_A`, a bent run's other leg `..._A_a`); a leg
+/// may start at a bend node, so the end ids are not read.
+bool _inUnit(NetEdge e, String u) => e.id.contains('_${u}_');
 
 void main() {
   final shop = buildShophouse();
@@ -124,9 +131,17 @@ void main() {
   test('the shophouse fixture is the spec: 3 floors, 3 identical units, '
       'every run its exact length', () {
     expect(shop.building.levelCount, 3);
-    // Per unit 31 nodes (+2 cassette ACs in unit A), 35 edges.
-    expect(net.nodes.length, 3 * 31 + 2);
-    expect(net.edges.length, 3 * 35);
+    // Per unit 31 spec nodes (+2 cassette ACs in unit A), 35 spec edges.
+    // Round L (2026-11-28) — drawn square, each unit bends 14 runs once:
+    // per floor the WC and LAV cold branch + drain (4 x 3 = 12), plus the
+    // KS0 cold branch and the KS0 drain = 14 bare bends and 14 more legs.
+    expect(net.nodes.length, 3 * (31 + 14) + 2);
+    expect(net.edges.length, 3 * (35 + 14));
+    expect(offSquareRunIds(net), isEmpty);
+    expect(
+        planStraightenRuns(net, edgeIds: {for (final e in net.edges) e.id})
+            .runs,
+        isEmpty);
     const runM = {
       'e_cw_WM_GT': 3.0, 'e_cw_GT_TP': 1.0, 'e_cw_TP_U0': 1.0,
       'e_cw_U2_RT': 2.0, 'e_cw_RT_BS': 1.0, 'e_cw_BS_A2': 1.0,
@@ -142,9 +157,10 @@ void main() {
     for (final u in kShopUnits) {
       for (final MapEntry(:key, :value) in runM.entries) {
         final e = net.edges.firstWhere((e) => _unsuffixed(e.id) == key &&
-            e.fromId.endsWith('_$u'));
+            _inUnit(e, u));
         final cal = shop.calibrations[net.nodeById(e.fromId)!.sheetId]!;
-        expect(cal.lengthForPixels(runPixelLength(e, net)).meters,
+        // The developed length of the (bent) pipe.
+        expect(cal.lengthForPixels(chainPixelLength(net, e.id)).meters,
             closeTo(value, 1e-9),
             reason: '${e.id}');
       }
@@ -159,7 +175,7 @@ void main() {
     final sizing = size();
     _p('## ENGINE sizing (unit A; B and C compared below)');
     for (final e in net.edges) {
-      if (!e.fromId.endsWith('_A')) continue;
+      if (!_inUnit(e, 'A')) continue;
       final s = sizing[e.id];
       final len = edgeLength(e, net,
               calibrationBySheet: shop.calibrations,
@@ -193,11 +209,11 @@ void main() {
     }
 
     final diffs = <String>[];
-    for (final e in net.edges.where((e) => e.fromId.endsWith('_A'))) {
+    for (final e in net.edges.where((e) => _inUnit(e, 'A'))) {
       final base = _unsuffixed(e.id);
       for (final u in ['B', 'C']) {
         final other = net.edges.firstWhere(
-            (o) => _unsuffixed(o.id) == base && o.fromId.endsWith('_$u'));
+            (o) => _unsuffixed(o.id) == base && _inUnit(o, u));
         if (sig(e.id) != sig(other.id)) {
           diffs.add('${other.id}: ${sig(other.id)} vs A ${sig(e.id)}');
         }
@@ -369,11 +385,11 @@ void main() {
       sz = size();
       fu = Map.of(fuOut);
     });
-    double lengthOf(String id) => edgeLength(net.edgeById(id)!, net,
-            calibrationBySheet: shop.calibrations,
-            building: shop.building,
-            mounting: shop.mounting)
-        .meters;
+    // Round L — the developed length of the whole (bent) pipe.
+    double lengthOf(String id) => chainLengthM(net, id,
+        calibrationBySheet: shop.calibrations,
+        building: shop.building,
+        mounting: shop.mounting);
     // UBAP (private): WC flush tank 2.5, LAV 1.0, KS 2.0. Demand curve
     // (flush tank) 10..25 segment: q = 0.5 + (u - 10) x 0.38333 / 15; below
     // 10 linear 0.05 L/s per UBAP. DN: first nominal with Q / (pi D^2 / 4)
@@ -418,7 +434,7 @@ void main() {
         for (final u in kShopUnits) {
           final id = net.edges
               .firstWhere((e) =>
-                  _unsuffixed(e.id) == base && e.fromId.endsWith('_$u'))
+                  _unsuffixed(e.id) == base && _inUnit(e, u))
               .id;
           expect(lengthOf(id), closeTo(x.l, 1e-9), reason: id);
           expect(fu[id], closeTo(x.fu, 1e-9), reason: id);
@@ -509,11 +525,11 @@ void main() {
       sz = size();
       fu = Map.of(fuOut);
     });
-    double lengthOf(String id) => edgeLength(net.edgeById(id)!, net,
-            calibrationBySheet: shop.calibrations,
-            building: shop.building,
-            mounting: shop.mounting)
-        .meters;
+    // Round L — the developed length of the whole (bent) pipe.
+    double lengthOf(String id) => chainLengthM(net, id,
+        calibrationBySheet: shop.calibrations,
+        building: shop.building,
+        mounting: shop.mounting);
     // DFU: WC 4, LAV 1, KS 2. Branch table 3/6/12/20/160 → 40/50/65/75/100,
     // stack table 2/10/20/42/240 → 40/50/65/75/100; any drain carrying a WC
     // is ≥ DN75, > 2 WCs on a branch ⇒ DN100.
@@ -540,7 +556,7 @@ void main() {
         for (final u in kShopUnits) {
           final id = net.edges
               .firstWhere((e) =>
-                  _unsuffixed(e.id) == base && e.fromId.endsWith('_$u'))
+                  _unsuffixed(e.id) == base && _inUnit(e, u))
               .id;
           expect(fu[id], closeTo(x.dfu, 1e-9), reason: id);
           expect(sz[id]!.diameter.inMillimeters, x.dn, reason: id);
@@ -556,7 +572,7 @@ void main() {
         ]) {
           final id = net.edges
               .firstWhere((e) =>
-                  _unsuffixed(e.id) == base && e.fromId.endsWith('_$u'))
+                  _unsuffixed(e.id) == base && _inUnit(e, u))
               .id;
           expect(sz[id]!.flow.inLitersPerSecond, closeTo(4.0, 1e-4),
               reason: id);

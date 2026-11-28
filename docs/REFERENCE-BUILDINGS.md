@@ -9,7 +9,7 @@ comment: the tests are the spec.
 Shared value class: `packages/mechx_engine/test/reference/reference_building.dart`
 (`ReferenceBuilding`, `ReferenceSheet`).
 
-## Square layouts (Round L-5 / L-6, 2026-11-28 — proven; the house is drawn)
+## Square layouts (Round L-5 .. L-7, 2026-11-28 — proven; the house and the shophouse are drawn)
 
 A reference building specifies its topology and each run's developed length;
 node positions are free. Round L redraws all five so that every leg lies on
@@ -18,9 +18,14 @@ positions and bends are the tables in
 `packages/mechx_engine/test/reference/square_layouts.dart`, built with the
 leg solves in `square_layout.dart` and proven by
 `reference_square_layouts_test.dart` BEFORE any fixture file changes. The
-house fixture reads its table since stage L-6; the others still hold the
-diagonal drawings until stages L-7 (shophouse, office) and L-8 (apartment,
-tower). A fixture mints its bends with `bentRun`
+house fixture reads its table since stage L-6 and the shophouse since
+stage L-7; the office, apartment and tower still hold the diagonal
+drawings. The office was drawn and backed out in L-7: on its square
+Lantai 1 plan one pipe-key leader runs along the baseline of the trunk tag
+(pre-check FAIL "leader through text"); the cure belongs in the key
+placer (a leader should keep clear of a placed tag's descenders, as it
+does of a text box) and is not landed yet — a strict rule cures the office
+but leaves one unresolved key on the tower's Lantai 16 plan. A fixture mints its bends with `bentRun`
 (`test/reference/square_network.dart`): bend node `<from>_<to>_k1`, the
 run's edge id on the leg touching the fixture / plant item, `<id>_a` on the
 other leg.
@@ -108,6 +113,7 @@ _(empty)_
 - **Cold water (per unit):** water meter → ground tank → transfer pump → riser → roof tank (the fill line); roof tank → booster set → down-riser to a WC + lavatory on every floor and a kitchen sink on Lantai 1. Roof-tank downfeed, private occupancy.
 - **Drainage / vent / rainwater (per unit):** every fixture drains to a 3-storey soil stack and an 8 m building drain; one stack vent from the top junction; one 80 m² roof drain, leader, downpipe and collector.
 - **Room:** one retail room in unit A (5 × 12 m, `RoomType.retail`, the Room tool's seeded 3.7 m ceiling) with two cassette ACs.
+- **Geometry (square drawing, Round L-7, 2026-11-28):** no position is typed in the fixture; `squareNetwork` (`test/reference/square_network.dart`) places every node and draws every run from `shophouseSquareSheets()`. Trunks, the outfall and the rainwater runs are straight on axis. The stack D sits 1.5 m east of the tee B on every floor; each WC and lavatory hangs on a right-angle cold branch and drains on a right-angle run, and the kitchen sink has a right-angle 4.0 m cold branch and a 2.0 m drain with one 45-degree leg. That is 14 bare bends a unit, 42 in all: 93 + 2 spec nodes + 42 = 137 nodes, 105 spec edges + 42 = 147 edges. Against the diagonal drawing only the node / edge counts and the elbows moved (cold DN15 +21, drainage DN75 +9, DN40 +12: one per bend, `test/round_l7_square_reference_fittings_test.dart`); every flow, DN, head, duty, issue and BOM metre is unchanged.
 - **Electrical:** one 3-phase 400 V service board `PP Ruko` on a declared 33 000 VA PLN connection, feeding the single-phase sub-boards `Panel Ruko A/B/C` (8 ways each) on L1 / L2 / L3. The pumps, booster sets and ACs are not added by hand: the app's MEP sync mints the "MEP Equipment" board and wires it to `PP Ruko`.
 
 **Files.**

@@ -25,6 +25,11 @@ Moved out of `CLAUDE.md` (2026-11-09) so agents do not load it on every turn. Re
   (7) L-6: Straighten plans one bend per run; on the frozen diagonal house it leaves 2 of 12
   off-square runs as drawn (one below the 0.10 m minimum leg, one with no clear one-bend
   route at a four-pipe tee). A two-bend route is not offered.
+  (8) L-7: the office square redraw is blocked: on its Lantai 1 plan a pipe-key leader runs
+  along the baseline of a placed tag (the key placer gives a placed tag no margin). A hard
+  margin cures the office but leaves an unresolved key on the tower's Lantai 16 plan.
+  Still to do: that placer fix, then the office, apartment and tower redraws (L-7 second
+  half, L-8) and the off-square Review issue (L-9).
 
 - **Workflow-friction review (2026-07-30) — `WORKFLOW-FRICTION-REVIEW.md` (root),
   a post-campaign review of HOW THE WORK IS DONE — is COMPLETE: all four waves

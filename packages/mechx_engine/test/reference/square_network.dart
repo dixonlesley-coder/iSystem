@@ -110,3 +110,48 @@ double chainPixelLength(Network net, String edgeId) {
   }
   return sum;
 }
+
+/// The network of a reference fixture DRAWN on its square layout: every
+/// node of [nodes] takes its position from the layout sheet named after its
+/// `sheetId` ([SqSheet.at]), and every RUN of [edges] is drawn through the
+/// layout's bends for it ([SqSheet.run] → [bentRun]). Topology, ids and
+/// every non-positional node attribute are the fixture's own; risers are
+/// kept as they are. The bend nodes are appended after the spec nodes; a
+/// run's legs take its place in the edge list. Throws when the layout lacks
+/// a node or a run (the layout and the fixture must describe one building).
+Network squareNetwork({
+  required List<NetNode> nodes,
+  required List<NetEdge> edges,
+  required List<SqSheet> sheets,
+  required BuildingLevels building,
+  MountingHeights mounting = const MountingHeights(),
+}) {
+  final byName = {for (final s in sheets) s.name: s};
+  SqSheet sheetOf(NetNode n) =>
+      byName[n.sheetId] ??
+      (throw StateError('no layout sheet ${n.sheetId} for node ${n.id}'));
+  final placed = <NetNode>[
+    for (final n in nodes)
+      () {
+        final at = sheetOf(n).at(n.id);
+        return n.copyWith(x: at.$1, y: at.$2);
+      }(),
+  ];
+  final byId = {for (final n in placed) n.id: n};
+  final out = <NetEdge>[];
+  for (final e in edges) {
+    final a = byId[e.fromId], b = byId[e.toId];
+    if (e.kind != EdgeKind.run ||
+        a == null ||
+        b == null ||
+        a.sheetId != b.sheetId) {
+      out.add(e);
+      continue;
+    }
+    final r = sheetOf(a).run(e.service, e.fromId, e.toId);
+    final via = r.from == e.fromId ? r.via : r.via.reversed.toList();
+    out.addAll(
+        bentRun(e, via, nodes: placed, building: building, mounting: mounting));
+  }
+  return Network(nodes: placed, edges: out);
+}
