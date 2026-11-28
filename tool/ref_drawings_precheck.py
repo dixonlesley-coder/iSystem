@@ -733,7 +733,16 @@ def riser_key_symbol_hits(pdf, clear=0.3):
             lines = _page_lines(pg)
             # Pipes are the heaviest strokes on a riser; symbols, leaders,
             # chevrons and rules are drawn lighter.
-            thin = 0.85 * max([l[4] for l in lines] or [0.0])
+            mx = max([l[4] for l in lines] or [0.0])
+            thin = 0.85 * mx
+            # Consultant-draft round B2 - the riser draws TWO pipe tiers
+            # (risers thick 1.8, runs medium 1.0, each x scale + 0.3): when
+            # the medium tier is present, the pipes start at it.
+            if mx > 0.3:
+                for m in sorted({l[4] for l in lines if l[4] < mx}):
+                    if abs((m - 0.3) / (mx - 0.3) - 1.0 / 1.8) <= 0.03:
+                        thin = 0.85 * m
+                        break
             # Closed shapes of thin strokes: a connected component with at
             # least as many strokes as distinct end points holds a cycle.
             tl = [l for l in lines if l[4] <= thin and not _grey(l[5])]

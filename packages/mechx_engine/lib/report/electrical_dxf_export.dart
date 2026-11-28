@@ -47,6 +47,7 @@ import 'drawing_chrome.dart'
         serviceAciColorFor,
         wrapTitleLines;
 import 'electrical_sld_drawing.dart';
+import 'line_weights.dart' show PlanLineClass, dxfClassLayerName;
 import 'plan_annotation_layout.dart' show planOverlapWarning;
 import 'riser_tags.dart' show riserServiceCode;
 import 'sld_plot_fit.dart';
@@ -471,8 +472,10 @@ SldSheet _emitSldPage(
   // routes by weight — thick busbars → bus, medium feeder runs → feeder, thin
   // device/way graphics → device. Under the mechanical namespace bus/feeder/
   // device all collapse to M-DETAIL, so a plumbing riser never emits E-*.
+  // Consultant-draft round B2 — a THICK line on a service layer (a riser)
+  // rides `<layer>-MAIN`, the plan DXF's main class layer.
   String lineLayer(SldLine l) =>
-      _serviceLayerFor(l.layer)?.$1 ??
+      _serviceLayerForLine(l)?.$1 ??
       l.layer ??
       (l.role == SldRole.essential
           ? layers.essential
@@ -673,8 +676,8 @@ String _sldDxfDocument(_Dxf d, List<SldSheet> pages, SldDxfLayers layers) {
   // (`P-DOM-CWS` ACI 5 …), so riser and plan DXFs share one layer vocabulary.
   final serviceLayers = <(String, int, String)>{
     for (final p in allPrims)
-      if (p is SldLine && _serviceLayerFor(p.layer) != null)
-        _serviceLayerFor(p.layer)!,
+      if (p is SldLine && _serviceLayerForLine(p) != null)
+        _serviceLayerForLine(p)!,
   }.toList()
     ..sort((a, b) => a.$1.compareTo(b.$1));
   final tables = dxfTablesSection(layers: [
@@ -699,6 +702,18 @@ String _sldDxfDocument(_Dxf d, List<SldSheet> pages, SldDxfLayers layers) {
     }
   }
   return null;
+}
+
+/// [_serviceLayerFor] for line [l], with a THICK line's layer on the main
+/// class (`<layer>-MAIN`, same colour + linetype) — consultant-draft round B2.
+(String, int, String)? _serviceLayerForLine(SldLine l) {
+  final base = _serviceLayerFor(l.layer);
+  if (base == null || l.weight != SldWeight.thick) return base;
+  return (
+    dxfClassLayerName(base.$1, PlanLineClass.main),
+    base.$2,
+    base.$3,
+  );
 }
 
 /// The chrome's title-block rows for the DXF frame — the shared

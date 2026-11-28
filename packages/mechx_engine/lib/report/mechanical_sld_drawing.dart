@@ -1717,7 +1717,7 @@ SldSheet _buildMechanicalRiserSld({
         final upper = identical(lower, na) ? nb : na;
         final x = pageX(lower.id);
         prims.add(SldLine(x, bottomEdgeY, x, topEdgeY,
-            weight: SldWeight.medium,
+            weight: _pipeWeight(e),
             role: _edgeRole(network, e),
             layer: layer,
             dashed: e.service == ServiceType.vent));
@@ -1744,7 +1744,7 @@ SldSheet _buildMechanicalRiserSld({
         final up = farNode.floorIndex > hiFloor;
         final edgeY = up ? topEdgeY : bottomEdgeY;
         prims.add(SldLine(here.dx, here.dy, here.dx, edgeY,
-            weight: SldWeight.medium,
+            weight: _pipeWeight(e),
             role: _edgeRole(network, e),
             layer: layer,
             dashed: e.service == ServiceType.vent));
@@ -1831,14 +1831,14 @@ SldSheet _buildMechanicalRiserSld({
         final dashed = e.service == ServiceType.vent;
         if ((y - a.dy).abs() > 0.5) {
           prims.add(SldLine(a.dx, a.dy, a.dx, y,
-              weight: SldWeight.medium,
+              weight: _pipeWeight(e),
               role: role,
               layer: layer,
               dashed: dashed));
           placer.reserveLine(a.dx, a.dy, a.dx, y);
         }
         prims.add(SldLine(a.dx, y, xEdge, y,
-            weight: SldWeight.medium,
+            weight: _pipeWeight(e),
             role: role,
             layer: layer,
             dashed: dashed));
@@ -1894,8 +1894,10 @@ SldSheet _buildMechanicalRiserSld({
   }
 
   // ── Edges: runs + risers with the SIZE-SERVICE-MATERIAL[-FUNCTION] tag ───────
-  // B4: every pipe run/riser is MEDIUM weight (vs the thin datum), carries its
+  // B4: every pipe run is MEDIUM weight (vs the thin datum), carries its
   // service code as the CAD layer, and the vent service draws DASHED.
+  // Consultant-draft round B2 — a RISER (and its pass-through / continuation
+  // / cut stubs) is THICK (`_pipeWeight`): the riser's main pen.
   for (final e in network.edges) {
     if (focus != null && e.service != focus) continue;
     final a = posById[e.fromId];
@@ -1914,15 +1916,15 @@ SldSheet _buildMechanicalRiserSld({
     final y = runY(e, a);
     if ((y - a.dy).abs() > 0.5) {
       prims.add(SldLine(a.dx, a.dy, a.dx, y,
-          weight: SldWeight.medium, role: role, layer: layer, dashed: dashed));
+          weight: _pipeWeight(e), role: role, layer: layer, dashed: dashed));
     }
     if ((b.dx - a.dx).abs() >= 0.5) {
       prims.add(SldLine(a.dx, y, b.dx, y,
-          weight: SldWeight.medium, role: role, layer: layer, dashed: dashed));
+          weight: _pipeWeight(e), role: role, layer: layer, dashed: dashed));
     }
     if ((b.dy - y).abs() > 0.5) {
       prims.add(SldLine(b.dx, y, b.dx, b.dy,
-          weight: SldWeight.medium, role: role, layer: layer, dashed: dashed));
+          weight: _pipeWeight(e), role: role, layer: layer, dashed: dashed));
     }
 
     // B1 flow chevron — only where the solve confidently recorded the
@@ -2379,6 +2381,13 @@ SldRole _nodeRole(NetNode n) {
       return SldRole.normal;
   }
 }
+
+/// Consultant-draft round B2 (2026-11-28) — the riser's two pipe tiers: a
+/// RISER edge (and every pass-through / continuation / cut stub of one) is
+/// [SldWeight.thick], every run [SldWeight.medium] (the thin bucket is the
+/// datum weight). Presentation only — the weight feeds no clearance.
+SldWeight _pipeWeight(NetEdge e) =>
+    e.kind == EdgeKind.riser ? SldWeight.thick : SldWeight.medium;
 
 /// A run/riser touching plant (tank/pump) is drawn in the `source` colour so the
 /// supply spine reads clearly; everything else is `normal`.

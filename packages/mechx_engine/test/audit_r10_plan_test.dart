@@ -447,7 +447,8 @@ void main() {
       }
       final riserX = lines
           .firstWhere((l) =>
-              l.weight == SldWeight.medium && (l.x1 - l.x2).abs() < 0.5)
+              // Round B2 — the riser strokes THICK.
+              l.weight == SldWeight.thick && (l.x1 - l.x2).abs() < 0.5)
           .x1;
       final tagLabels = sheet.prims
           .whereType<SldLabel>()
