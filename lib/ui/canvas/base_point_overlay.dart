@@ -11,7 +11,7 @@ import '../../store/base_point_command_store.dart';
 import '../../store/layer_store.dart';
 import '../../store/network_store.dart';
 import '../../store/project_store.dart';
-import '../../store/reference_line_store.dart';
+import '../../store/grid_store.dart' show snapLinesProvider;
 import '../../store/selection_scope.dart';
 import '../../store/selection_store.dart';
 import '../../store/sheets_store.dart';
@@ -163,7 +163,7 @@ class _BasePointOverlayState extends ConsumerState<BasePointOverlay> {
     final inert = ref.watch(inertServicesProvider);
     final ortho = ref.watch(orthoProvider);
     final snapToPlan = ref.watch(snapToPlanProvider);
-    final refLines = ref.watch(referenceLinesProvider);
+    final refLines = ref.watch(snapLinesProvider);
     final sheet = ref.watch(sheetsContentProvider).sheetById(widget.sheetId);
     final underlaySvc = ref.read(underlaySnapServiceProvider);
     final gridMpp = calibration?.metersPerPixel;

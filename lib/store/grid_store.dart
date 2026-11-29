@@ -643,3 +643,40 @@ final sheetGridProvider = Provider.family<ReferenceGrid, String>((ref, sheetId) 
 final sheetHasExplicitGridProvider = Provider.family<bool, String>(
     (ref, sheetId) =>
         ref.watch(gridLinesProvider).any((l) => l.sheetId == sheetId));
+
+/// The construction lines the canvas SNAPS to: the traced reference lines
+/// plus every gridline as a full-sheet segment (10 % past the sheet each way,
+/// the range a gridline may lie in). One list for every snap consumer. A
+/// synthetic segment's id carries its position, so a moved gridline rebuilds
+/// the snap index.
+final snapLinesProvider = Provider<List<ReferenceLine>>((ref) {
+  final grid = ref.watch(gridLinesProvider);
+  final refs = ref.watch(referenceLinesProvider);
+  if (grid.isEmpty) return refs;
+  final sizes = {
+    for (final s in ref.watch(sheetsControllerProvider.select((s) => s.sheets)))
+      s.id: s.sizePx,
+  };
+  return [
+    ...refs,
+    for (final l in grid)
+      if (sizes[l.sheetId] case final size?)
+        l.family == GridFamily.column
+            ? ReferenceLine(
+                id: 'grid:${l.id}@${l.position}',
+                sheetId: l.sheetId,
+                x1: l.position,
+                y1: -kGridOutsideSheetFraction * size.height,
+                x2: l.position,
+                y2: (1 + kGridOutsideSheetFraction) * size.height,
+              )
+            : ReferenceLine(
+                id: 'grid:${l.id}@${l.position}',
+                sheetId: l.sheetId,
+                x1: -kGridOutsideSheetFraction * size.width,
+                y1: l.position,
+                x2: (1 + kGridOutsideSheetFraction) * size.width,
+                y2: l.position,
+              ),
+  ];
+});

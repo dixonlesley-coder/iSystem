@@ -40,6 +40,7 @@ import 'package:mechx_engine/network/network.dart' show EdgeKind, Network;
 import '../../data/app_settings.dart';
 import '../../store/annotation_store.dart';
 import '../../store/canvas_modes.dart';
+import '../../store/grid_tool_store.dart';
 import '../../store/base_point_command_store.dart';
 import '../../store/app_state.dart';
 import '../../store/calibration_store.dart';
@@ -74,6 +75,7 @@ import '../canvas/edge_context_menu.dart'
 import '../canvas/heatmap_layer.dart';
 import '../canvas/measurement_overlay.dart';
 import '../canvas/mode_pill.dart';
+import '../canvas/grid_overlay.dart';
 import '../canvas/reference_line_overlay.dart';
 import '../canvas/segment_palette.dart' show armedPlacementProvider;
 import '../canvas/smart_input_bar.dart';
@@ -985,6 +987,21 @@ class _LayoutCanvasState extends ConsumerState<LayoutCanvas> {
     // Copy / paste / delete only act on the mechanical selection (the active
     // mechanical layer). The current sheet/floor mirror what _SharedSheet uses.
     final activeMechanical = ref.read(activeDisciplineProvider).isMechanical;
+    // Round K — KEY PRECEDENCE: while the grid tool is armed, digits (top row
+    // and numpad), '-', Backspace, Delete and Enter belong to it. This runs
+    // AHEAD of the selection-delete and service-digit branches (as a pending
+    // run pre-empts them), so a typed offset never changes the draw service
+    // and Backspace never deletes the drawn selection.
+    if (activeMechanical &&
+        !mod &&
+        !otherFieldFocused &&
+        ref.read(gridModeProvider)) {
+      final sheetId = ref.read(sheetsControllerProvider).current?.id;
+      if (sheetId != null &&
+          handleGridToolKey(ref.read, key, sheetId: sheetId)) {
+        return KeyEventResult.handled;
+      }
+    }
     if (activeMechanical && mod && key == LogicalKeyboardKey.keyC) {
       final sel = ref.read(selectionProvider);
       final nodeIds = sel.nodeIds.isEmpty
@@ -1152,6 +1169,17 @@ class _LayoutCanvasState extends ConsumerState<LayoutCanvas> {
         ref.read(canvasFitRequestProvider.notifier).request();
         return KeyEventResult.handled;
       }
+      // Round K — A arms the grid tool (gridlines = AXES). Mechanical layers
+      // only: on the Electrical layer the grid shows but is not edited.
+      if (key == LogicalKeyboardKey.keyA && !shifted) {
+        ref.read(basePointCommandProvider.notifier).cancel();
+        if (!armGridTool(ref.read)) {
+          ref
+              .read(statusMessageProvider.notifier)
+              .showStatus(kGridToolLayerHint);
+        }
+        return KeyEventResult.handled;
+      }
       if (activeMechanical) {
         if (key == LogicalKeyboardKey.keyO) {
           ref.read(orthoProvider.notifier).toggle();
@@ -1243,6 +1271,12 @@ class _LayoutCanvasState extends ConsumerState<LayoutCanvas> {
       // Step out of any active canvas MODE back to Select — Esc must always
       // back out (the tool buttons live behind two collapsible layers, so a
       // key path is the only reliable exit).
+      // Round K — inside the grid tool Esc first drops what it was in the
+      // middle of (a pending first click, 'Move grid', a typed offset); the
+      // next Esc leaves the tool.
+      if (ref.read(gridModeProvider) && gridToolEscape(ref.read)) {
+        return KeyEventResult.handled;
+      }
       if (activeCanvasMode(ref.read) != null) {
         clearCanvasModes(ref.read);
         return KeyEventResult.handled;
@@ -1697,6 +1731,10 @@ class _SharedSheet extends ConsumerWidget {
     final tankMode = ref.watch(tankModeProvider);
     final roomMode = ref.watch(roomModeProvider);
     final refLineMode = ref.watch(refLineModeProvider);
+    final gridMode = ref.watch(gridModeProvider);
+    // ANY annotation mode (measure / tank / room / ref line / grid) owns the
+    // clicks: the selection + drop overlays and the first-draw hint stand down.
+    final anyMode = ref.watch(canvasModeActiveProvider) != null;
     final commandActive =
         ref.watch(basePointCommandProvider.select((c) => c != null));
 
@@ -1730,7 +1768,7 @@ class _SharedSheet extends ConsumerWidget {
         ? null
         : (calibrating ||
                 (mechanicalActive &&
-                    (drawing || measureMode || tankMode || roomMode))
+                    (drawing || measureMode || tankMode || roomMode || gridMode))
             ? SystemMouseCursors.precise
             : SystemMouseCursors.basic);
 
@@ -1889,6 +1927,21 @@ class _SharedSheet extends ConsumerWidget {
               ),
             )),
           ),
+        // Round K — the structural grid. Its lines + bubbles show on EVERY
+        // Layout layer (it is the setting-out reference of the whole sheet);
+        // the tool captures clicks only on a mechanical layer. With no
+        // gridline and the tool off the overlay builds nothing.
+        if (!calibrating)
+          Positioned.fill(
+            child: RepaintBoundary(
+              child: IgnorePointer(
+              ignoring: spaceHeld,
+              child: GridOverlay(
+                sheetId: sheet.id,
+                active: mechanicalActive && gridMode && !drawing,
+              ),
+            )),
+          ),
         // Mechanical drawing / drop / selection overlays — ONLY when a mechanical
         // layer is active (so editing routes to the active discipline). The
         // selection/drop overlays stand down while the measure tool is on.
@@ -1910,10 +1963,7 @@ class _SharedSheet extends ConsumerWidget {
         if (mechanicalActive &&
             !drawing &&
             !calibrating &&
-            !measureMode &&
-            !tankMode &&
-            !roomMode &&
-            !refLineMode)
+            !anyMode)
           Positioned.fill(
             child: RepaintBoundary(
               child: IgnorePointer(
@@ -1933,10 +1983,7 @@ class _SharedSheet extends ConsumerWidget {
         if (mechanicalActive &&
             !drawing &&
             !calibrating &&
-            !measureMode &&
-            !tankMode &&
-            !roomMode &&
-            !refLineMode)
+            !anyMode)
           Positioned.fill(
             child: RepaintBoundary(
               child: IgnorePointer(
@@ -1979,10 +2026,7 @@ class _SharedSheet extends ConsumerWidget {
             calibrated &&
             !calibrating &&
             !drawing &&
-            !measureMode &&
-            !tankMode &&
-            !roomMode &&
-            !refLineMode &&
+            !anyMode &&
             !hasDrawing)
           const Positioned(
             top: MechXSpacing.md,

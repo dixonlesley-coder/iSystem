@@ -802,6 +802,8 @@ enum StringKey {
   // Round L-9 — runs drawn off the 0 / 45 / 90 degree directions.
   issueRunsOffSquareTitle,
   issueRunsOffSquareMessage, // {runs} {name}
+  issueGridMissingTitle,
+  issueGridMissingMessage, // {name}
   issueNounRunOne,
   issueNounRunMany,
   issueUpfeedAssumedTitle,
@@ -2454,6 +2456,11 @@ const Map<StringKey, String> _en = {
       '{runs} on "{name}" lie on neither an axis nor a 45-degree line. '
       'Straighten squares them up: each gets one bend and the length of '
       'its squared route.',
+  StringKey.issueGridMissingTitle: 'Sheet has no grid',
+  StringKey.issueGridMissingMessage:
+      '"{name}" carries drawn work but no grid lines, while other sheets '
+      'have a grid: it would print without grid bubbles and setting-out '
+      'dimensions. Copy the grid to it (Grid section: Copy grid to sheets).',
   StringKey.issueNounRunOne: 'run',
   StringKey.issueNounRunMany: 'runs',
   StringKey.issueRoofTankBelowTopTitle:
@@ -4268,6 +4275,12 @@ const Map<StringKey, String> _id = {
       '{runs} di "{name}" tidak searah sumbu maupun garis 45 derajat. '
       'Luruskan merapikannya: tiap jalur mendapat satu belokan dan panjang '
       'rute sikunya.',
+  StringKey.issueGridMissingTitle: 'Lembar tanpa garis as',
+  StringKey.issueGridMissingMessage:
+      '"{name}" berisi gambar tetapi tidak punya garis as, sedangkan lembar '
+      'lain memilikinya: lembar ini akan tercetak tanpa balon as dan dimensi '
+      'setting-out. Salin garis as ke lembar ini (bagian Grid: Copy grid to '
+      'sheets).',
   StringKey.issueNounRunOne: 'jalur',
   StringKey.issueNounRunMany: 'jalur',
   StringKey.issueRoofTankBelowTopTitle:

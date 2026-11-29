@@ -220,6 +220,7 @@ const List<ShortcutGroup> kCanvasShortcutGroups = [
     ShortcutDoc('M', 'Measure'),
     ShortcutDoc('K', 'Tank area'),
     ShortcutDoc('B', 'Room area'),
+    ShortcutDoc('A', 'Grid lines (axes)'),
     ShortcutDoc('O', 'Ortho on / off'),
     ShortcutDoc('F8', 'Ortho on / off'),
     ShortcutDoc('F3', 'Snap to plan on / off'),
@@ -236,6 +237,14 @@ const List<ShortcutGroup> kCanvasShortcutGroups = [
     ShortcutDoc('len < ang', 'Type a length at an angle (0 = east, CCW +)'),
     ShortcutDoc('Backspace', 'Undo the last point'),
     ShortcutDoc('Tab', 'Flip the route legs'),
+  ]),
+  ShortcutGroup('Grid tool (Layout)', [
+    ShortcutDoc('0 - 9', 'Type an offset from the selected line (mm)'),
+    ShortcutDoc('-', 'Reverse the offset direction'),
+    ShortcutDoc('Enter', 'Place the line / add the typed offset'),
+    ShortcutDoc('Backspace', 'Erase the last typed digit'),
+    ShortcutDoc('Delete', 'Delete the selected grid line'),
+    ShortcutDoc('Esc', 'Drop the pending point, then leave the tool'),
   ]),
   ShortcutGroup('Straighten preview (Layout)', [
     ShortcutDoc('Enter', 'Apply the straightened runs'),

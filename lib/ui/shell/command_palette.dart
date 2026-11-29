@@ -29,6 +29,7 @@ import '../../store/layer_store.dart';
 import '../../store/network_store.dart';
 import '../../store/sheets_store.dart';
 import '../../store/canvas_modes.dart';
+import '../../store/grid_tool_store.dart';
 import '../inspector/project_panel.dart'
     show
         exportAnnotatedPlanPdf,
@@ -303,6 +304,23 @@ List<_Command> _buildCommands(WidgetRef ref, BuildContext context) {
       subtitle: 'Draw a room footprint for air sizing',
       shortcut: 'B',
       run: () => enableMode(room: true),
+    ),
+    // Round K — the structural grid tool. Mechanical layers only: on the
+    // Electrical layer the command says where the grid is edited instead.
+    _Command(
+      id: 'tool.grid',
+      title: 'Place gridlines',
+      subtitle: 'Column / row grid lines for setting out',
+      shortcut: 'A',
+      aliases: const ['Tool: Grid', 'Structural grid', 'Axes'],
+      run: () {
+        openDesign(WorkspaceView.plan);
+        if (!armGridTool(ref.read)) {
+          ref
+              .read(statusMessageProvider.notifier)
+              .showStatus(kGridToolLayerHint);
+        }
+      },
     ),
     // — Edit —
     _Command(

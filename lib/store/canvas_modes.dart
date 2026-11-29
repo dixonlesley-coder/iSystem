@@ -1,4 +1,4 @@
-/// The canvas ANNOTATION MODES — Measure, Tank, Room, Ref line — and the one
+/// The canvas ANNOTATION MODES — Measure, Tank, Room, Ref line, Grid — and the one
 /// helper that clears them.
 ///
 /// The modes are mutually exclusive with each other and with the network draw
@@ -15,10 +15,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../data/autosave.dart' show ProviderReader;
 import 'annotation_store.dart'
     show measureModeProvider, roomModeProvider, tankModeProvider;
+import 'grid_tool_store.dart' show gridModeProvider;
 import 'snap_settings_store.dart' show refLineModeProvider;
 
 /// One canvas annotation mode.
-enum CanvasMode { measure, tank, room, refLine }
+enum CanvasMode { measure, tank, room, refLine, grid }
 
 /// The mode's on/off provider.
 ProviderListenable<bool> _providerOf(CanvasMode m) => switch (m) {
@@ -26,6 +27,7 @@ ProviderListenable<bool> _providerOf(CanvasMode m) => switch (m) {
       CanvasMode.tank => tankModeProvider,
       CanvasMode.room => roomModeProvider,
       CanvasMode.refLine => refLineModeProvider,
+      CanvasMode.grid => gridModeProvider,
     };
 
 void _setOff(ProviderReader read, CanvasMode m) {
@@ -38,6 +40,8 @@ void _setOff(ProviderReader read, CanvasMode m) {
       read(roomModeProvider.notifier).set(false);
     case CanvasMode.refLine:
       read(refLineModeProvider.notifier).set(false);
+    case CanvasMode.grid:
+      read(gridModeProvider.notifier).set(false);
   }
 }
 
@@ -62,3 +66,12 @@ CanvasMode? activeCanvasMode(ProviderReader read) {
   }
   return null;
 }
+
+/// The active canvas mode as a watchable value (null = none) — for a widget
+/// that only needs to know whether ANY mode owns the clicks.
+final canvasModeActiveProvider = Provider<CanvasMode?>((ref) {
+  for (final m in CanvasMode.values) {
+    if (ref.watch(_providerOf(m))) return m;
+  }
+  return null;
+});

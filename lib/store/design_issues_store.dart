@@ -78,6 +78,7 @@ import 'history_store.dart' show SettingsUndoEntry, settingsHistoryProvider;
 import 'models/sheet.dart';
 import 'network_store.dart';
 import 'project_store.dart';
+import 'grid_store.dart' show gridLinesProvider;
 import 'sheets_store.dart';
 import 'sizing_store.dart';
 import 'solve_store.dart';
@@ -1036,6 +1037,28 @@ final designIssuesProvider = Provider<List<DesignIssue>>((ref) {
       // only the jump target changes and re-surfaces when a run is added.
       ackScope: '${s.id}|n=${ids.length}',
     ));
+  }
+
+  // ── 3b''. A sheet with drawn work but no structural grid (round K, info) ────
+  // Once ANY sheet carries an explicit grid the set is being issued on a
+  // grid: a sheet that carries drawn work (a network node) but no gridline
+  // would print without bubbles and without setting-out dimensions. One row
+  // per such sheet, in rail order; read-only (the cure is 'Copy grid to
+  // sheets' or drawing one). Nothing while no sheet has a gridline.
+  final gridSheetIds = {for (final l in ref.watch(gridLinesProvider)) l.sheetId};
+  if (gridSheetIds.isNotEmpty) {
+    final drawnSheetIds = {for (final n in net.nodes) n.sheetId};
+    for (final s in sheets.sheets) {
+      if (gridSheetIds.contains(s.id) || !drawnSheetIds.contains(s.id)) continue;
+      infos.add(DesignIssue(
+        severity: IssueSeverity.info,
+        kind: 'grid-missing:${s.id}',
+        title: str(StringKey.issueGridMissingTitle),
+        message:
+            str.format(StringKey.issueGridMissingMessage, {'name': s.name}),
+        locate: IssueLocation(s.id),
+      ));
+    }
   }
 
   // ── 3c. Sheet→floor pile-up (warning, locatable) ────────────────────────────

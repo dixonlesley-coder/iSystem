@@ -31,6 +31,7 @@ import 'package:mechx_engine/report/mep_commercial.dart'
 import 'package:mechx_engine/report/mep_report.dart';
 import 'package:mechx_engine/report/pdf_export.dart';
 import 'package:mechx_engine/report/plan_pdf_export.dart';
+import 'package:mechx_engine/report/plan_setting_out.dart' show roomAreaLabel;
 import 'package:mechx_engine/report/plan_symbols.dart'
     show
         customFixturePlanTags,
@@ -155,6 +156,8 @@ import '../theme/design_tokens.dart';
 import '../theme/mechx_theme.dart';
 import '../widgets/mechx_button.dart';
 import '../../store/canvas_modes.dart';
+import '../../store/grid_tool_store.dart';
+import 'grid_section.dart';
 import '../widgets/tinted_toggle.dart';
 import '../widgets/mechx_focus_ring.dart';
 import '../widgets/mechx_scrollbar.dart';
@@ -3543,6 +3546,11 @@ class _ProjectPanelState extends ConsumerState<ProjectPanel> {
               // Building page, so a third control here was redundant.)
               _scaleSection(context),
 
+              // ── Grid (round K) ────────────────────────────────────────────
+              // The structural grid of the current sheet. Built only while
+              // the sheet has a gridline or the grid tool is armed.
+              const GridSection(),
+
               // ── Draw ──────────────────────────────────────────────────────
               const _DrawSection(),
               const SizedBox(height: MechXSpacing.lg),
@@ -4149,6 +4157,7 @@ class _DrawSection extends ConsumerWidget {
     final tankMode = ref.watch(tankModeProvider);
     final roomMode = ref.watch(roomModeProvider);
     final refLineMode = ref.watch(refLineModeProvider);
+    final gridMode = ref.watch(gridModeProvider);
     // Every peer draw tool shares ONE selected idiom — the tinted
     // selected-segment look (F1) — so the tool group reads consistently and no
     // tool competes with the layer/service accent as a solid-accent fill.
@@ -4161,7 +4170,8 @@ class _DrawSection extends ConsumerWidget {
           !measureMode &&
           !tankMode &&
           !roomMode &&
-          !refLineMode,
+          !refLineMode &&
+          !gridMode,
       onTap: () {
         ctrl.setTool(t);
         clearCanvasModes(ref.read);
@@ -4187,7 +4197,8 @@ class _DrawSection extends ConsumerWidget {
         !measureMode &&
         !tankMode &&
         !roomMode &&
-        !refLineMode;
+        !refLineMode &&
+        !gridMode;
 
     // C3: Draw is the biggest section in the panel (Tools + Service chips +
     // Undo/Redo/Ortho + the full SegmentPalette) and, unlike every other
@@ -4251,6 +4262,24 @@ class _DrawSection extends ConsumerWidget {
                   if (on) {
                     clearCanvasModes(ref.read, except: CanvasMode.refLine);
                     ctrl.setTool(DrawTool.select);
+                  }
+                },
+              ),
+              // Grid (round K): the structural column / row gridlines of the
+              // sheet — the setting-out reference the issued plans print and
+              // dimension from. Mechanical layers only (the Electrical layer
+              // shows the grid; it is edited from a mechanical layer).
+              TintedToggle(
+                key: const ValueKey('draw-grid-toggle'),
+                label: 'Grid',
+                selected: gridMode,
+                onTap: () {
+                  if (gridMode) {
+                    ref.read(gridModeProvider.notifier).set(false);
+                  } else if (!armGridTool(ref.read)) {
+                    ref
+                        .read(statusMessageProvider.notifier)
+                        .showStatus(kGridToolLayerHint);
                   }
                 },
               ),
@@ -4651,11 +4680,18 @@ class _RoomsSection extends ConsumerWidget {
     String pkStr(double pk) =>
         pk == pk.roundToDouble() ? pk.toStringAsFixed(0) : pk.toString();
 
+    // Round K — the footprint plus the NET floor area, through the SAME
+    // formatter the issued plan prints the room's area with
+    // (`roomAreaLabel`), so the inspector and the drawing can never disagree.
+    // 'net' is said only when a smaller room inside was subtracted.
     String dims(RoomArea r) {
       if (cal == null) return '';
       final mpp = cal.metersPerPixel;
+      final net = r.netAreaM2(mpp, allRooms);
+      final nested = (r.areaM2(mpp) - net).abs() > 1e-9;
       return '${(r.widthPx * mpp).toStringAsFixed(1)} x '
-          '${(r.heightPx * mpp).toStringAsFixed(1)} m';
+          '${(r.heightPx * mpp).toStringAsFixed(1)} m · '
+          '${roomAreaLabel(net)}${nested ? ' net' : ''}';
     }
 
     String duct(RoomAirResult s) {
@@ -4758,16 +4794,24 @@ class _RoomsSection extends ConsumerWidget {
                                 },
                               ),
                             ),
-                            const SizedBox(width: MechXSpacing.sm),
-                            Text(
+                          ],
+                        ),
+                        // Round K — footprint + net area on their own line
+                        // (with the area the line no longer fits beside the
+                        // name field).
+                        if (cal != null) ...[
+                          const SizedBox(height: MechXSpacing.xs),
+                          Align(
+                            alignment: Alignment.centerRight,
+                            child: Text(
                               dims(r),
                               // L2: live dims while the footprint drags.
                               style: MechXTypography.tabular(
                                 type.caption.copyWith(color: colors.textMuted),
                               ),
                             ),
-                          ],
-                        ),
+                          ),
+                        ],
                         const SizedBox(height: MechXSpacing.sm),
                         // C4: identity (name, above) leads; the 1-2 headline
                         // results — design airflow and the sized equipment's duty

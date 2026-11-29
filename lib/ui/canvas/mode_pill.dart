@@ -1,6 +1,7 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../store/grid_tool_store.dart';
 import '../../store/annotation_store.dart';
 import '../../store/base_point_command_store.dart';
 import '../../store/network_store.dart';
@@ -35,6 +36,7 @@ class ModePill extends ConsumerWidget {
     final tank = ref.watch(tankModeProvider);
     final room = ref.watch(roomModeProvider);
     final refLine = ref.watch(refLineModeProvider);
+    final grid = ref.watch(gridModeProvider);
     // M4 — the select-mode ARMED actions (B18 trim/extend boundary pick, B27
     // match-properties brush) are modes too: named here with the same Esc /
     // Done exit, so the armed state is never invisible.
@@ -91,6 +93,29 @@ class ModePill extends ConsumerWidget {
     } else if (refLine) {
       label = 'Ref line';
       done = () => ref.read(refLineModeProvider.notifier).set(false);
+    } else if (grid) {
+      // Round K — the pill is the grid tool's read-out: the canvas keeps the
+      // keyboard, so the typed offset and any refusal are shown here.
+      final tool = ref.watch(gridToolProvider);
+      final from = ref.watch(selectedGridLineProvider);
+      if (tool.message != null) {
+        label = 'Grid · ${tool.message}';
+      } else if (tool.moveArmed) {
+        label = tool.moveFrom == null
+            ? 'Move grid · click a point on the grid'
+            : 'Move grid · click where that point goes';
+      } else if (tool.pending != null) {
+        label = 'Grid · click again to set the direction';
+      } else if (from != null && tool.typed.isNotEmpty) {
+        label = 'Grid · ${tool.negative ? '-' : ''}${tool.typed} mm from '
+            '${from.label} · Enter';
+      } else if (from != null) {
+        label = 'Grid · ${from.label} selected · type an offset in mm';
+      } else {
+        label = 'Grid · click a point on the new line';
+      }
+      keyHint = 'A';
+      done = () => ref.read(gridModeProvider.notifier).set(false);
     } else if (trimArmed) {
       label = context.strings(StringKey.trimExtendArmedHint);
       done = () => ref.read(trimExtendArmedProvider.notifier).disarm();

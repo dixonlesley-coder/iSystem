@@ -16,6 +16,7 @@ import '../../store/project_store.dart';
 import '../../store/route_geometry.dart';
 import '../../store/sheets_store.dart';
 import '../../store/smart_input_store.dart';
+import '../../store/grid_store.dart' show snapLinesProvider;
 import '../../store/reference_line_store.dart';
 import '../../store/snap_settings_store.dart';
 import '../strings/app_strings.dart';
@@ -140,7 +141,7 @@ class _DrawingOverlayState extends ConsumerState<DrawingOverlay> {
 
     final sheet = ref.watch(sheetsContentProvider).sheetById(widget.sheetId);
     final snapToPlan = ref.watch(snapToPlanProvider);
-    final refLines = ref.watch(referenceLinesProvider);
+    final refLines = ref.watch(snapLinesProvider);
     final underlaySvc = ref.read(underlaySnapServiceProvider);
     final gridMpp = calibration?.metersPerPixel;
     // M5 — F9 switches the magnetic grid off (still ortho-gated below).
