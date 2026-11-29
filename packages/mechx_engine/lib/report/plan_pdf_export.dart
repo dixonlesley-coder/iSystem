@@ -534,10 +534,12 @@ Uint8List planToPdf({
   bool inlineCodesOnePerChain = false,
   bool settingOut = false,
   List<PlanRoomTag> rooms = const [],
+  List<PlanGridWindow> gridWindows = const [],
 }) =>
     _planPdfBuild(
       settingOut: settingOut,
       rooms: rooms,
+      gridWindows: gridWindows,
       inlineServiceCodes: inlineServiceCodes,
       inlineCodesOnePerChain: inlineCodesOnePerChain,
       net: net,
@@ -738,7 +740,9 @@ List<PlanDetailCallout> planSheetDetails({
         areaMm: area,
         edgeTags: edgeTags,
         edgeElevationLabels: edgeElevationLabels,
-        language: chrome?.language ?? kDefaultDrawingLanguage);
+        language: chrome?.language ?? kDefaultDrawingLanguage,
+        // Round K-5 — the windows' grid bubbles are marks every tag avoids.
+        grid: grid);
     final overlap = _planPdfBuild(
     inlineServiceCodes: inlineServiceCodes,
       net: plot.net,
@@ -764,6 +768,7 @@ List<PlanDetailCallout> planSheetDetails({
       fixedFit: const PlanFixedFit(),
       layoutOnly: true,
       settingOut: settingOut,
+      gridWindows: plot.gridWindows,
     ).ann.overlapCount;
     return (
       overlap: overlap,
@@ -1080,6 +1085,7 @@ const double kPlanDetailMarginMm = 4;
   bool inlineCodesOnePerChain = false,
   bool settingOut = false,
   List<PlanRoomTag> rooms = const [],
+  List<PlanGridWindow> gridWindows = const [],
 }) {
   bool onFloor(NetNode n) => n.sheetId == sheetId && n.floorIndex == floorIndex;
   // Round K — the setting-out legend note, decided before the fit.
@@ -1318,6 +1324,7 @@ const double kPlanDetailMarginMm = 4;
     settingOut: settingOut,
     settingOutProbe: layoutOnly,
     rooms: rooms,
+    gridWindows: gridWindows,
     lineClasses: settingOut && !layoutOnly
         ? {
             for (final e in net.edges)

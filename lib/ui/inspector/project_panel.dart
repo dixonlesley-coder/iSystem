@@ -2276,7 +2276,10 @@ Future<IssuedPlanSet> buildIssuedPlanSet(
                   details: d.callouts,
                   areaMm: area0,
                   edgeTags: tags0,
-                  edgeElevationLabels: elev0),
+                  edgeElevationLabels: elev0,
+                  // Round K-5 — typical floors merge only when their grids
+                  // match (the signature's #G section).
+                  grid: ref.read(sheetGridProvider(sheet.id))),
               nodeTags: nodeTags0),
       ].join('\n##\n');
       canonOf[sheet.id] = bySig.putIfAbsent(sig, () => sheet.id);
@@ -2548,6 +2551,9 @@ IssuedPlanSheetFiles issuedPlanSheetFiles(
         edgeTags: dTags,
         nodeTags: dNodeTags,
         gravitySlope: gravitySlope,
+        // Round K-5 — the windows inherit the plan's grid + setting-out.
+        grid: grid,
+        settingOut: true,
       ),
       dxf: planDetailSheetToDxf(
         inlineServiceCodes: true,
@@ -2568,6 +2574,9 @@ IssuedPlanSheetFiles issuedPlanSheetFiles(
         edgeTags: dTags,
         nodeTags: dNodeTags,
         gravitySlope: gravitySlope,
+        // Round K-5 — the windows inherit the plan's grid + setting-out.
+        grid: grid,
+        settingOut: true,
       ),
     ));
   }

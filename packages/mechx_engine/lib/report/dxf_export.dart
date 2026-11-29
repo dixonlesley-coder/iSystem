@@ -127,11 +127,13 @@ String networkToDxf({
   bool inlineCodesOnePerChain = false,
   bool settingOut = false,
   List<PlanRoomTag> rooms = const [],
+  List<PlanGridWindow> gridWindows = const [],
 }) {
   if (metersPerPixel != null && metersPerPixel > 0) {
     return _professionalDxf(
       settingOut: settingOut,
       rooms: rooms,
+      gridWindows: gridWindows,
       inlineServiceCodes: inlineServiceCodes,
       inlineCodesOnePerChain: inlineCodesOnePerChain,
       unlabelledIds: unlabelledIds,
@@ -409,6 +411,7 @@ String _professionalDxf({
   bool inlineCodesOnePerChain = false,
   bool settingOut = false,
   List<PlanRoomTag> rooms = const [],
+  List<PlanGridWindow> gridWindows = const [],
 }) {
   // Round K — the setting-out legend note (the plan PDF's own rule).
   chrome = planSettingOutChrome(chrome,
@@ -717,6 +720,7 @@ String _professionalDxf({
       settingOut: settingOut,
       rooms: rooms,
       lineClasses: lineClasses,
+      gridWindows: gridWindows,
     );
     // Page point → sheet px → model mm (y-up): X = (x − offX) / scale ·
     // mmPerPx + minX · mmPerPx; Y = (y − (pageH − offY)) / scale · mmPerPx −
@@ -774,6 +778,7 @@ String _professionalDxf({
       settingOut: settingOut,
       rooms: rooms,
       lineClasses: lineClasses,
+      gridWindows: gridWindows,
     );
   }
 
@@ -1181,6 +1186,12 @@ String _professionalDxf({
   final layers = [
     ...tableLayers,
     if (ann.rooms.isNotEmpty) (kDxfLayerRoomName, 7, 'CONTINUOUS'),
+    // Round K-5 — a sheet of windows (a detail sheet) declares the grid /
+    // dimension layers only when it draws on them.
+    if (gridWindows.isNotEmpty && ann.grid.isNotEmpty)
+      (kDxfLayerGrid, 8, 'DASHDOT'),
+    if (gridWindows.isNotEmpty && ann.ties.isNotEmpty)
+      (kDxfLayerDims, 8, 'CONTINUOUS'),
   ];
   final out = b.toString().replaceFirst(
       tablesSlot,

@@ -845,6 +845,12 @@ PlanAnnotations layoutPlanAnnotations({
   bool settingOutProbe = false,
   List<PlanRoomTag> rooms = const [],
   Map<String, PlanLineClass> lineClasses = const {},
+  // Round K-5 — a sheet of WINDOWS (a detail sheet): each window's grid
+  // lines and inside bubbles are hard marks (always, like a plan's grid),
+  // and with [settingOut] its labelled elements are dimensioned to the
+  // window's own axes, every figure from the source sheet. Empty ⇒ the plan
+  // rule ([grid]) alone.
+  List<PlanGridWindow> gridWindows = const [],
 }) {
   // Drawing review R1 — an element anchored inside a detail boundary is
   // labelled on the detail sheet only (its symbol and pipes stay here).
@@ -902,10 +908,14 @@ PlanAnnotations layoutPlanAnnotations({
     layout.addBox((minX: p.x - r, minY: p.y - r, maxX: p.x + r, maxY: p.y + r));
   }
   final ext = gridExtentPx;
-  final gridMarks = grid != null && !grid.isEmpty && ext != null
-      ? layoutGridMarks(
-          grid: grid, extentPx: ext, map: map, unitsPerMm: u, layout: layout)
-      : const <PlanGridMark>[];
+  final gridMarks = [
+    if (grid != null && !grid.isEmpty && ext != null)
+      ...layoutGridMarks(
+          grid: grid, extentPx: ext, map: map, unitsPerMm: u, layout: layout),
+    if (gridWindows.isNotEmpty)
+      ...layoutGridWindowMarks(
+          windows: gridWindows, map: map, unitsPerMm: u, layout: layout),
+  ];
   // Every on-floor riser endpoint, in emission order, with its UP/DN senses.
   final riserNodes = <String, List<String>>{};
   for (final e in net.edges) {
@@ -1793,7 +1803,20 @@ PlanAnnotations layoutPlanAnnotations({
   if (settingOut && !settingOutProbe) {
     roomLabels = placePlanRoomLabels(
         rooms: rooms, map: map, unitsPerMm: u, layout: layout);
-    if (grid != null &&
+    if (gridWindows.isNotEmpty) {
+      final r = placeWindowSettingOutDimensions(
+          net: net,
+          sheetId: sheetId,
+          floorIndex: floorIndex,
+          windows: gridWindows,
+          map: map,
+          unitsPerMm: u,
+          layout: layout,
+          lineClasses: lineClasses,
+          skipIds: {...unlabelledIds, ...optionalLabelIds});
+      ties = r.dims;
+      settingOutSkipped = r.skipped;
+    } else if (grid != null &&
         !grid.isEmpty &&
         metersPerPixel != null &&
         metersPerPixel > 0) {
