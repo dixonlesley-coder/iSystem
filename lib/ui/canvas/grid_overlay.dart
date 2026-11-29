@@ -85,10 +85,8 @@ class _GridOverlayState extends ConsumerState<GridOverlay> {
       ref.read(sheetsControllerProvider).viewportFor(widget.sheetId) ??
       const ViewportTransform();
 
-  List<GridLine> get _lines => [
-        for (final l in ref.read(gridLinesProvider))
-          if (l.sheetId == widget.sheetId) l,
-      ];
+  List<GridLine> get _lines =>
+      ref.read(sheetGridLinesProvider(widget.sheetId));
 
   /// Snap a world point to the plan (DXF linework / reference lines / PDF
   /// ink) — never to the grid itself.
@@ -274,8 +272,7 @@ class _GridOverlayState extends ConsumerState<GridOverlay> {
 
   @override
   Widget build(BuildContext context) {
-    final all = ref.watch(gridLinesProvider);
-    final mine = [for (final l in all) if (l.sheetId == widget.sheetId) l];
+    final mine = ref.watch(sheetGridLinesProvider(widget.sheetId));
     if (mine.isEmpty && !widget.active) return const SizedBox.shrink();
 
     final transform = ref.watch(sheetViewportProvider(widget.sheetId)) ??

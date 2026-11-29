@@ -828,6 +828,11 @@ double _distPointPiece(ArchPoint q, _Piece p) => p.vertical
 /// drawing is fitted — the strip the structural-grid bubbles stand in. The
 /// part-plan window is sized for the viewport LESS that strip, so a set
 /// issued with its grid keeps the scale rung its content has.
+///
+/// [appNamesFixtureRooms] (round K fix, default false): the issued sheets
+/// print the app's own room label for every room the fixture drew, so the
+/// background leaves those rooms (and an open-plan bay one of them names)
+/// unlettered — a room is named once.
 ArchPlanSet buildReferenceArchPlans(
   ReferenceBuilding b, {
   required List<ArchRoomInput> rooms,
@@ -838,9 +843,10 @@ ArchPlanSet buildReferenceArchPlans(
   List<ArchElecPoint>? elec,
   Map<String, ArchSheetHint> hints = const {},
   double viewportInsetM = 0,
+  bool appNamesFixtureRooms = false,
 }) =>
     _Generator(b, rooms, program, sheetW, sheetH, grid, elec, hints,
-            viewportInsetM)
+            viewportInsetM, appNamesFixtureRooms)
         .build();
 
 class _Generator {
@@ -851,6 +857,7 @@ class _Generator {
   final ArchGrid? givenGrid;
   final Map<String, ArchSheetHint> hints;
   final double viewportInsetM;
+  final bool appNamesFixtureRooms;
   late final double mpp;
   late final List<ArchRoomInput> roomInputs;
   late final List<ArchElecPoint> elec;
@@ -868,7 +875,7 @@ class _Generator {
 
   _Generator(this.b, List<ArchRoomInput> rooms, this.program, this.sheetW,
       this.sheetH, this.givenGrid, List<ArchElecPoint>? elecIn, this.hints,
-      [this.viewportInsetM = 0]) {
+      [this.viewportInsetM = 0, this.appNamesFixtureRooms = false]) {
     final cals = {for (final s in b.sheets) b.calibrations[s.id]?.metersPerPixel};
     if (cals.length != 1 || cals.single == null) {
       throw StateError('the sheets of ${b.name} do not share one calibration');
@@ -1914,35 +1921,38 @@ class _Generator {
     // holds it as far as its own nodes reach and cuts the rest with a
     // break line (it can be far larger than the pipework in it).
     final vm = px(kArchViewMarginM), rm = px(kArchViewRoomMarginM);
-    var content = <ArchPoint>[
-      for (final p in [
-        ...clearPts,
-        for (final o in outdoor)
-          if (o.state != ArchOutdoorState.outside) (x: o.x, y: o.y),
-      ]) ...[
-        (x: p.x - vm, y: p.y - vm),
-        (x: p.x + vm, y: p.y + vm),
-      ],
-      for (final r in [
-        for (final r in rooms)
-          if (!r.fixture) r.rect,
-        ...shaftsHere,
-      ]) ...[
-        (x: r.x0 - rm, y: r.y0 - rm),
-        (x: r.x1 + rm, y: r.y1 + rm),
-      ],
-    ];
-    content = [
-      for (final p in content)
-        (
-          x: p.x.clamp(_outline.x0, _outline.x1).toDouble(),
-          y: p.y.clamp(_outline.y0, _outline.y1).toDouble()
-        ),
-    ];
+    List<ArchPoint> contentFor(double vm) {
+      final content = <ArchPoint>[
+        for (final p in [
+          ...clearPts,
+          for (final o in outdoor)
+            if (o.state != ArchOutdoorState.outside) (x: o.x, y: o.y),
+        ]) ...[
+          (x: p.x - vm, y: p.y - vm),
+          (x: p.x + vm, y: p.y + vm),
+        ],
+        for (final r in [
+          for (final r in rooms)
+            if (!r.fixture) r.rect,
+          ...shaftsHere,
+        ]) ...[
+          (x: r.x0 - rm, y: r.y0 - rm),
+          (x: r.x1 + rm, y: r.y1 + rm),
+        ],
+      ];
+      return [
+        for (final p in content)
+          (
+            x: p.x.clamp(_outline.x0, _outline.x1).toDouble(),
+            y: p.y.clamp(_outline.y0, _outline.y1).toDouble()
+          ),
+      ];
+    }
+
+    final content = contentFor(vm);
     var view = _outline;
     var whole = true;
     if (content.isNotEmpty) {
-      final box = _bbox(content);
       // The window is the content box on the 5 px snap lattice; an edge
       // that would leave only a sliver of the building beyond it goes to
       // the outline instead.
@@ -1957,12 +1967,17 @@ class _Generator {
         return edge - w <= sliver + _eps ? edge : w;
       }
 
-      final snapped = (
-        x0: low(box.x0, _outline.x0),
-        y0: low(box.y0, _outline.y0),
-        x1: high(box.x1, _outline.x1),
-        y1: high(box.y1, _outline.y1),
-      );
+      ArchRect snapOf(List<ArchPoint> content) {
+        final box = _bbox(content);
+        return (
+          x0: low(box.x0, _outline.x0),
+          y0: low(box.y0, _outline.y0),
+          x1: high(box.x1, _outline.x1),
+          y1: high(box.y1, _outline.y1),
+        );
+      }
+
+      var snapped = snapOf(content);
       // Round O fix — the sheet has room for more than the content: each
       // axis grows to what the viewport holds at the content's own rung.
       // The rung is that of what the window DRAWS: a column standing on an
@@ -1980,7 +1995,22 @@ class _Generator {
         return rungOf(x1 - x0, y1 - y0);
       }
 
-      final rung = drawnRung(snapped);
+      var rung = drawnRung(snapped);
+      // Round K fix — a sheet issued with its grid: the bubbles stand in
+      // the margins, so where the content misses a finer rung only by the
+      // strip the fit reserves for them, the VIEW margin gives it up (half
+      // the strip, at that finer rung, on each side; never below the wall
+      // clearance) instead of the sheet dropping a rung.
+      if (viewportInsetM > 0 && rung > 0) {
+        final tight = math.max(px(kArchClearM),
+            vm - px(viewportInsetM * kArchIssuedLadder[rung - 1] / 2));
+        final s2 = snapOf(contentFor(tight));
+        final r2 = drawnRung(s2);
+        if (r2 < rung) {
+          snapped = s2;
+          rung = r2;
+        }
+      }
       final n = kArchIssuedLadder[rung];
       (double, double) grown(
           double lo, double hi, double oLo, double oHi, double paperM) {
@@ -2519,6 +2549,10 @@ class _Generator {
       });
     for (final i in order) {
       final room = rooms[i];
+      // Round K fix — a room the fixture drew is named by the ISSUED sheet
+      // itself (the app's room label, name over area): the background does
+      // not letter it a second time.
+      if (appNamesFixtureRooms && room.fixture) continue;
       final shown = _clamp(room.rect, view);
       if (shown.x1 - shown.x0 <= _eps || shown.y1 - shown.y0 <= _eps) continue;
       place(room.name, shown, [
@@ -2560,8 +2594,9 @@ class _Generator {
       final named = rooms.any((r) =>
           r.name.startsWith(open) &&
           _rectsOverlap(r.rect, bay) &&
-          labels.any((l) =>
-              l.text == r.name && _pointInRect(l.cx, l.cy, r.rect)));
+          ((appNamesFixtureRooms && r.fixture) ||
+              labels.any((l) =>
+                  l.text == r.name && _pointInRect(l.cx, l.cy, r.rect))));
       place(
         named ? '' : open,
         shown,

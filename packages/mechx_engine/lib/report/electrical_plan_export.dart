@@ -976,7 +976,11 @@ _ElecPlanFit _electricalPlanFit({
       grow(minX, a.position);
     }
   }
-  final gridPad = hasGrid ? planGridBubbleStripMm(grid) / kPlanPaperMmPerPt : 0.0;
+  // Round K fix — on an issued layout the bubbles stand in the fit margin
+  // ([planGridFitReserveMm]).
+  final gridPad = hasGrid
+      ? planGridFitReserveMm(grid, issued: strip) / kPlanPaperMmPerPt
+      : 0.0;
   LabelBox? drawnBackground;
   if (underlay != null) {
     final drawn = strip ? planUnderlayDrawnBoundsPx(underlay) : null;

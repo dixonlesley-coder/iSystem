@@ -192,6 +192,10 @@ class PlanPageFrame {
   /// Consultant-draft round H — the right-hand strip room a pipe-key table
   /// takes when it fits there (page points, y-up); null ⇒ none.
   final LabelBox? keyStripPt;
+
+  /// Round K fix — the sheet viewport (page points, y-up) every pipe-key
+  /// block stays inside; null ⇒ unbounded (an unframed sheet).
+  final LabelBox? viewportPt;
   const PlanPageFrame({
     required this.offX,
     required this.offY,
@@ -203,6 +207,7 @@ class PlanPageFrame {
     required this.occupiedPt,
     required this.extent,
     this.keyStripPt,
+    this.viewportPt,
   });
 
   double tx(double x) => offX + (x - minX) * scale;
@@ -829,6 +834,10 @@ PlanAnnotations layoutPlanAnnotations({
   // Round O fix — the sheet-px extent an architectural background draws:
   // the key table stands clear of it when a spot exists (a soft rule).
   LabelBox? keyTableBackgroundPx,
+  // Round K fix — the strokes that background draws (sheet px), and the
+  // sheet viewport (output units) every key-table block stays inside.
+  List<(double, double, double, double)> keyTableBackgroundInkPx = const [],
+  LabelBox? keyTableViewport,
   Map<String, String> flowFromIds = const {},
   bool inlineServiceCodes = false,
   bool inlineCodesOnePerChain = false,
@@ -989,7 +998,7 @@ PlanAnnotations layoutPlanAnnotations({
     // further out along its corner's diagonal (tied back to the corner by a
     // leader) before the sheet counts an overprint (the first ring is
     // unchanged).
-    for (final (cx, cy, sx, sy, m) in [
+    final bubbleSpots = [
       for (final step in const [1.0, 2.0, 3.0, 4.5, 6.0]) ...[
         (x1, y1, 1.0, 1.0, step),
         (x0, y1, -1.0, 1.0, step),
@@ -1005,73 +1014,83 @@ PlanAnnotations layoutPlanAnnotations({
           (x0, (y0 + y1) / 2, -1.0, 0.0, step),
         ],
       ],
-    ]) {
-      for (final capSide in [sx, -sx]) {
-        final px = cx + sx * rb * m, py = cy + sy * rb * m;
-        final bb = (minX: px - rb, minY: py - rb, maxX: px + rb, maxY: py + rb);
-        final cxs = capSide > 0 ? px + rb + 1.5 * u : px - rb - 1.5 * u - capW;
-        final cb = (
-          minX: cxs,
-          minY: py - 0.5 * ts,
-          maxX: cxs + capW,
-          maxY: py + 0.7 * ts
-        );
-        if (bubbleBox == null) {
-          bubbleBox = bb;
-          capBox = cb;
-          bx = px;
-          by = py;
-          capX = cxs;
+    ];
+    // Round K fix — on a gridded sheet the bubble first looks (up to the
+    // third ring) for a spot no grid line passes through, so it never hides
+    // a grid intersection / column mark while a clear spot is that near;
+    // only then may it stand on a grid line (which is cut away under it).
+    for (final offGrid in layout.hasGrid ? const [true, false] : const [false]) {
+      for (final (cx, cy, sx, sy, m) in bubbleSpots) {
+        if (offGrid && m > 3.0) continue;
+        for (final capSide in [sx, -sx]) {
+          final px = cx + sx * rb * m, py = cy + sy * rb * m;
+          final bb = (minX: px - rb, minY: py - rb, maxX: px + rb, maxY: py + rb);
+          final cxs = capSide > 0 ? px + rb + 1.5 * u : px - rb - 1.5 * u - capW;
+          final cb = (
+            minX: cxs,
+            minY: py - 0.5 * ts,
+            maxX: cxs + capW,
+            maxY: py + 0.7 * ts
+          );
+          if (bubbleBox == null) {
+            bubbleBox = bb;
+            capBox = cb;
+            bx = px;
+            by = py;
+            capX = cxs;
+          }
+          // A pulled-out bubble's leader (corner -> bubble edge) must cross no
+          // run or placed label.
+          final far = m > 1;
+          // The bubble's near edge: its centre sits m·rb·√2 out along the
+          // diagonal, the edge rb short of it.
+          final k = far ? 1 - 1 / (m * math.sqrt2) : 0.0;
+          final lx = cx + (px - cx) * k, ly = cy + (py - cy) * k;
+          // Tested from a little off the corner: the leader starts ON the
+          // detail's own boundary, which is not an obstacle to it.
+          final sx0 = cx + (px - cx) * 0.15 * k, sy0 = cy + (py - cy) * 0.15 * k;
+          final lb = (
+            minX: math.min(sx0, lx),
+            minY: math.min(sy0, ly),
+            maxX: math.max(sx0, lx),
+            maxY: math.max(sy0, ly)
+          );
+          final leaderClear = !far ||
+              (!layout.hitsRun(lb, clearance: 0) &&
+                  !layout.hitsBox(lb) &&
+                  !placedLeaders
+                      .any((p) => _leadersCross(p, (cx, cy, lx, ly))));
+          // Fix round 6 part 2 (T10) — the bubble is tested against every run
+          // and flow chevron on the FIRST ring too (it used to skip the run test
+          // there, so bubble B sat on the FH-L1 run over its chevron). Its box
+          // is inset a hair so the detail's own dashed boundary, which it only
+          // touches at the corner, is no obstacle.
+          final inset = 0.08 * rb;
+          final bbIn = (
+            minX: bb.minX + inset,
+            minY: bb.minY + inset,
+            maxX: bb.maxX - inset,
+            maxY: bb.maxY - inset
+          );
+          if (!layout.hitsBox(bb) &&
+              !layout.hitsBox(cb) &&
+              !layout.hitsRun(cb, clearance: 0.1 * ts) &&
+              !layout.hitsRun(bbIn, clearance: 0) &&
+              (!offGrid || !layout.hitsGrid(bb)) &&
+              leaderClear) {
+            bubbleBox = bb;
+            capBox = cb;
+            bx = px;
+            by = py;
+            capX = cxs;
+            leadX = cx;
+            leadY = cy;
+            bestM = m;
+            placed = true;
+            break;
+          }
         }
-        // A pulled-out bubble's leader (corner -> bubble edge) must cross no
-        // run or placed label.
-        final far = m > 1;
-        // The bubble's near edge: its centre sits m·rb·√2 out along the
-        // diagonal, the edge rb short of it.
-        final k = far ? 1 - 1 / (m * math.sqrt2) : 0.0;
-        final lx = cx + (px - cx) * k, ly = cy + (py - cy) * k;
-        // Tested from a little off the corner: the leader starts ON the
-        // detail's own boundary, which is not an obstacle to it.
-        final sx0 = cx + (px - cx) * 0.15 * k, sy0 = cy + (py - cy) * 0.15 * k;
-        final lb = (
-          minX: math.min(sx0, lx),
-          minY: math.min(sy0, ly),
-          maxX: math.max(sx0, lx),
-          maxY: math.max(sy0, ly)
-        );
-        final leaderClear = !far ||
-            (!layout.hitsRun(lb, clearance: 0) &&
-                !layout.hitsBox(lb) &&
-                !placedLeaders
-                    .any((p) => _leadersCross(p, (cx, cy, lx, ly))));
-        // Fix round 6 part 2 (T10) — the bubble is tested against every run
-        // and flow chevron on the FIRST ring too (it used to skip the run test
-        // there, so bubble B sat on the FH-L1 run over its chevron). Its box
-        // is inset a hair so the detail's own dashed boundary, which it only
-        // touches at the corner, is no obstacle.
-        final inset = 0.08 * rb;
-        final bbIn = (
-          minX: bb.minX + inset,
-          minY: bb.minY + inset,
-          maxX: bb.maxX - inset,
-          maxY: bb.maxY - inset
-        );
-        if (!layout.hitsBox(bb) &&
-            !layout.hitsBox(cb) &&
-            !layout.hitsRun(cb, clearance: 0.1 * ts) &&
-            !layout.hitsRun(bbIn, clearance: 0) &&
-            leaderClear) {
-          bubbleBox = bb;
-          capBox = cb;
-          bx = px;
-          by = py;
-          capX = cxs;
-          leadX = cx;
-          leadY = cy;
-          bestM = m;
-          placed = true;
-          break;
-        }
+        if (placed) break;
       }
       if (placed) break;
     }
@@ -1554,6 +1573,14 @@ PlanAnnotations layoutPlanAnnotations({
         // Round H — the issued sheet's right-hand strip first.
         preferred: keyTableStrip,
         textSize: ts,
+        within: keyTableViewport,
+        softInk: [
+          for (final (ax, ay, bx, by) in keyTableBackgroundInkPx)
+            () {
+              final a = map(ax, ay), c = map(bx, by);
+              return (x1: a.x, y1: a.y, x2: c.x, y2: c.y);
+            }(),
+        ],
         softAvoid: [
           if (keyTableBackgroundPx != null)
             () {
@@ -1738,7 +1765,12 @@ PlanAnnotations layoutPlanAnnotations({
               textMarginAcross: (fallback
                       ? kPlanInlineCodeFallbackMarginAcrossFactor
                       : kPlanInlineCodeTextMarginAcrossFactor) *
-                  ts);
+                  ts,
+              // Round K fix — the fallback (the one code of a service the
+              // sheet has not coded) may stand on a grid line: a run drawn
+              // ON a grid line has no station off it, and both writers cut
+              // the grid away under the code (`planKnockoutQuads`).
+              gridBlocks: !fallback);
         }
 
         final n = math.max(1, (len / spacing).floor());

@@ -442,7 +442,7 @@ The core (stairs, lifts) is drawn on every sheet but the tower's Lantai 16
 (house 2 / 2, shophouse 3 / 3, office 4 / 4, apartment 12 / 12, tower
 29 / 30 — pinned in `reference_arch_background_test.dart` test 13).
 
-## Grids (consultant-draft round K-7, 2026-11-28)
+## Grids (consultant-draft round K-7 and its review fix round, 2026-11-28)
 
 Test support only: `loadRefDrawingSpec(grids: true)` (the drawing-set export;
 `REF_EXPORT_GRID=0` exports grid-free) places on every sheet the structural
@@ -455,47 +455,46 @@ no axis lies beyond the building) — NOT the fixed bays the round-K spec
 proposed. `referenceGridFor` letters it once for the building (columns A..
 left to right, rows 1.. top to bottom) and gives each sheet the axes that
 cross its part-plan window, so a label names the same building line on every
-sheet (`GRID.json`, pre-check GR1). The part-plan window is sized for the
-viewport less the bubble strip (`buildReferenceArchPlans(viewportInsetM:)`,
-7.9 mm), so the grid costs a rung only where the content itself no longer
-fits beside the strip.
+sheet (`GRID.json`, pre-check GR1).
+
+The fit (review fix round): the grid bubbles stand IN the issued sheet's
+7.5 mm fit margin, 1.5 mm off the viewport edge, so the fit gives up only
+what the 7.91 mm bubble strip needs beyond that margin —
+`planGridFitReserveMm(issued: true)` = 7.91 + 1.5 - 7.5 = 1.91 mm. The
+part-plan window is sized for the viewport less that reserve
+(`buildReferenceArchPlans(viewportInsetM:)`); where the content misses a
+finer rung only by the reserve, the window's view margin gives it up (half
+the reserve at that rung on each side, never below the 0.15 m wall
+clearance). One sheet uses it: tower Lantai 16, content 74.9 m against
+(301 - 1.91) mm x 250 = 74.77 m, window 74.7 m with the margin at 0.16 m.
+With `grids: true` the background does not letter a room the fixture drew
+(`appNamesFixtureRooms`): the issued sheet's own room label names it.
 
 | Building | Columns x rows | Bays (m) | Setting-out figures in the set | Room labels printed on |
 |---|---|---|---|---|
-| House | 7 x 4 | x: 6 x 3; y: 3 x 3 | 1 | - |
-| Shophouse | 5 x 4 | x: 4 x 6; y: 3 x 6 | 7 | 2 sheets |
-| Office | 6 x 4 | x: 5 x 8; y: 3 x 8 | 10 | 1 sheet |
-| Apartment | 7 x 5 | x: 6 x 7.5; y: 4 x 6 | 14 | 1 sheet |
-| Tower | 11 x 5 | x: 10 x 8; y: 4 x 8 | 73 | 1 sheet |
+| House | 7 x 4 | x: 6 x 3; y: 3 x 3 | 4 | - |
+| Shophouse | 5 x 4 | x: 4 x 6; y: 3 x 6 | 18 | 2 sheets |
+| Office | 6 x 4 | x: 5 x 8; y: 3 x 8 | 15 | 1 sheet |
+| Apartment | 7 x 5 | x: 6 x 7.5; y: 4 x 6 | 53 | 1 sheet |
+| Tower | 11 x 5 | x: 10 x 8; y: 4 x 8 | 118 | 1 sheet |
 
-Scale, with background -> with background and grid (title-block SCALE);
-detail-sheet counts are unchanged in every building (1 / 3 / 4 / 6 / 12):
+(The figure counts rose with the fix round's fallbacks — the next nearest
+axis, twice the offset, the main-run fallback — and each sheet's skipped
+candidates are stated in its DM1 line.)
 
-- House, shophouse, office: every plan and layout keeps its scale.
-- Apartment: the nine mechanical plans that issued at 1 : 100 issue at
-  1 : 200 (all twelve are now 1 : 200, each showing the whole building).
-  Their part plans were 29.8 x 24.0 m against a 30.1 x 24.8 m viewport; the
-  7.9 mm bubble strip (0.79 m at 1 : 100) no longer fits beside the drawn
-  content. The electrical layouts keep their scales.
-- Tower: Lantai 1 1 : 100 -> 1 : 200 (plan and electrical layout), Lantai 16
-  1 : 250 -> 1 : 500 (content 74.9 m wide against 75.25 m).
+Scale, with background -> with background and grid (title-block SCALE):
+EVERY plan and electrical layout of the five buildings keeps the scale it
+has without the grid, and the detail-sheet counts are unchanged
+(1 / 3 / 4 / 6 / 12). Pre-check: FAIL 0 in all five buildings (the three
+tower FAILs K-7 recorded — the Lantai 16 overlap stamp, the SP inline code,
+T5's `0001` — are closed: the first by the scale, the second because the
+inline-code fallback may stand on a grid line (the SP run is drawn on
+column D), the third because T5 now ignores non-upright words).
 
-OPEN after K-7 (tower pre-check FAIL 3, all three from those two rung
-drops; house / shophouse / office / apartment are FAIL 0):
-
-1. item 6 — Lantai 16 at 1 : 500 stamps one overlapping label;
-2. L1 — with Lantai 1 at 1 : 200 no sprinkler run is 25 paper mm long, so
-   SP is keyed in a legend and printed inline nowhere;
-3. T5 — the Lantai 1 detail sheet's scale-bar check reads `0001` (not yet
-   diagnosed: a rotated setting-out figure beside a scale bar, or a real
-   label defect).
-
-The cure is a product decision, not a fixture tweak: the bubble strip is
-reserved from the fit IN ADDITION to the 7.5 mm fit margin. Letting the
-bubbles stand in that margin (about 1.5 mm off the frame) would cut the cost
-from 7.9 mm to about 1.9 mm and return the apartment floors and tower
-Lantai 1 to 1 : 100; tower Lantai 16 has only 1.4 mm to spare and would
-also need its part-plan window margin trimmed.
+Recorded residuals of the fix round: the pipe-key table still stands inside
+the plan where the building fills the viewport (it is wider than the
+right-hand strip); it then takes a spot clear of the background's strokes,
+inside the frame, and the grid lines under it are cut away.
 
 ## Daily water demand and water reserve (backlog W-4, 2026-11-14)
 

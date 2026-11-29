@@ -742,6 +742,12 @@ LabelBox planKeyTableExtent(List<PlacedLabelLine> texts,
 /// draws) is tried first: ONE block clear of it, so the table stands beside
 /// the building and never covers its outline; with no such spot the search
 /// runs exactly as without it.
+///
+/// Round K fix — [softInk] (the strokes that background draws) is the next
+/// preference: a spot that covers none of them, so a table that must stand
+/// over the building stands on empty floor, never over a stair or a room
+/// name. [within] (the sheet's viewport) bounds every block, less 0.6 text
+/// heights, so none lies on the frame line.
 PlanKeyTable? placePlanKeyTable(
   PlanLabelLayout layout,
   PlanKeyRegistry keys, {
@@ -751,6 +757,8 @@ PlanKeyTable? placePlanKeyTable(
   List<LabelBox> softAvoid = const [],
   DrawingLanguage language = kDefaultDrawingLanguage,
   LabelBox? preferred,
+  List<LabelSegment> softInk = const [],
+  LabelBox? within,
 }) {
   if (keys.isEmpty) return null;
   final title = pipeKeyTableTitle(language);
@@ -799,7 +807,60 @@ PlanKeyTable? placePlanKeyTable(
   // the table may stand ON grid lines: both writers cut the grid away under
   // each block ([PlanKeyTable.blocks]), so no line strikes through it.
   var avoidGrid = true;
+  // Round K fix — the background's ink, bucketed on a 4-text-height lattice
+  // so a candidate box tests only the strokes near it.
+  var avoidInk = false;
+  final inkCell = 4 * ts;
+  final inkCells = <(int, int), List<LabelSegment>>{};
+  for (final sg in softInk) {
+    final i0 = (math.min(sg.x1, sg.x2) / inkCell).floor();
+    final i1 = (math.max(sg.x1, sg.x2) / inkCell).floor();
+    final j0 = (math.min(sg.y1, sg.y2) / inkCell).floor();
+    final j1 = (math.max(sg.y1, sg.y2) / inkCell).floor();
+    for (var i = i0; i <= i1; i++) {
+      for (var j = j0; j <= j1; j++) {
+        (inkCells[(i, j)] ??= <LabelSegment>[]).add(sg);
+      }
+    }
+  }
+  bool hitsInk(LabelBox b) {
+    const pad = 0.0;
+    final i0 = ((b.minX - pad) / inkCell).floor();
+    final i1 = ((b.maxX + pad) / inkCell).floor();
+    final j0 = ((b.minY - pad) / inkCell).floor();
+    final j1 = ((b.maxY + pad) / inkCell).floor();
+    for (var i = i0; i <= i1; i++) {
+      for (var j = j0; j <= j1; j++) {
+        final cell = inkCells[(i, j)];
+        if (cell == null) continue;
+        for (final sg in cell) {
+          if (_segHitsBox(sg, b, 0)) return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  // Round K fix — the frame a block must stay inside ([within] less 0.6
+  // text heights), at every margin step: a block never lies on the sheet
+  // frame line.
+  final inside = within == null
+      ? null
+      : (
+          minX: within.minX + 0.6 * ts,
+          minY: within.minY + 0.6 * ts,
+          maxX: within.maxX - 0.6 * ts,
+          maxY: within.maxY - 0.6 * ts,
+        );
   bool clear(LabelBox b) {
+    if (inside != null &&
+        (b.minX < inside.minX ||
+            b.minY < inside.minY ||
+            b.maxX > inside.maxX ||
+            b.maxY > inside.maxY)) {
+      return false;
+    }
+    if (avoidInk && hitsInk(b)) return false;
     for (final w in soft) {
       if (b.minX - margin < w.maxX &&
           w.minX < b.maxX + margin &&
@@ -870,36 +931,53 @@ PlanKeyTable? placePlanKeyTable(
     soft = const [];
   }
   final fullMargin = margin;
-  for (var pass = 0; pass < 6 && plan == null; pass++) {
-    // Passes 0..2 keep off the grid lines; 3..5 repeat them on the grid
-    // (only reached when a grid line leaves the table no spot at all).
-    avoidGrid = pass < 3;
-    if (pass == 3 && !layout.hasGrid) break;
-    final step = pass % 3;
-    // A tighter (0.6 text height) margin before the margin-free resort.
-    margin = step == 0 ? fullMargin : (step == 1 ? 0.6 * ts : 0);
-    xStep = step == 0 ? ts : ts / 4;
-    for (var k = 1; k <= 4 && plan == null; k++) {
-      final per = (rows.length / k).ceil();
-      final chosen = <(double, double, int, int)>[];
-      own.clear();
-      var ok = true;
-      for (var i = 0; i < rows.length; i += per) {
-        final n = math.min(per, rows.length - i);
-        final h = blockH(n);
-        final at = spot(h);
-        if (at == null) {
-          ok = false;
-          break;
+  // Round K fix — the search order. Outermost: a spot clear of the
+  // background's INK ([softInk] — walls, stairs, room names) before one
+  // that covers any. Then the margin (full, 0.6 text heights, none). Then
+  // the block count (one table before a split one), and for each count a
+  // spot clear of the grid lines before one ON them (both writers cut the
+  // grid away under each block). So one whole table standing on a grid line
+  // over empty floor is preferred to four blocks scattered round the sheet,
+  // and either to a table over the stair. Without a grid and without
+  // background ink this is the long-standing order (margin, then count).
+  for (final inkTier in softInk.isNotEmpty ? const [true, false] : const [false]) {
+    avoidInk = inkTier;
+    for (var step = 0; step < 3 && plan == null; step++) {
+      // A tighter (0.6 text height) margin before the margin-free resort.
+      margin = step == 0 ? fullMargin : (step == 1 ? 0.6 * ts : 0);
+      xStep = step == 0 ? ts : ts / 4;
+      for (var k = 1; k <= 4 && plan == null; k++) {
+        for (final offGrid
+            in layout.hasGrid ? const [true, false] : const [true]) {
+          if (plan != null) break;
+          avoidGrid = offGrid;
+          final per = (rows.length / k).ceil();
+          final chosen = <(double, double, int, int)>[];
+          own.clear();
+          var ok = true;
+          for (var i = 0; i < rows.length; i += per) {
+            final n = math.min(per, rows.length - i);
+            final h = blockH(n);
+            final at = spot(h);
+            if (at == null) {
+              ok = false;
+              break;
+            }
+            final box = (
+              minX: at.$1,
+              minY: at.$2 - h,
+              maxX: at.$1 + tableW,
+              maxY: at.$2
+            );
+            own.add(box);
+            chosen.add((at.$1, at.$2, i, n));
+          }
+          own.clear();
+          if (ok) plan = chosen;
         }
-        final box =
-            (minX: at.$1, minY: at.$2 - h, maxX: at.$1 + tableW, maxY: at.$2);
-        own.add(box);
-        chosen.add((at.$1, at.$2, i, n));
       }
-      own.clear();
-      if (ok) plan = chosen;
     }
+    if (plan != null) break;
   }
   if (plan == null) {
     layout.markUnresolved();
@@ -1226,6 +1304,43 @@ class PlanLabelLayout {
   bool hitsRun(LabelBox b, {double clearance = 0}) {
     for (final r in _runs) {
       if (_segHitsBox(r.seg, b, clearance)) return true;
+    }
+    return false;
+  }
+
+  /// Round K fix — true when a registered run (other than [ownRunId]) or
+  /// setting-out grid line runs PARALLEL to [s] (within about 3 degrees),
+  /// closer than [dist] across it and beside it over part of its length: a
+  /// dimension line drawn there would read as one doubled line with it.
+  bool parallelStrokeNear(LabelSegment s, double dist, {String? ownRunId}) {
+    final dx = s.x2 - s.x1, dy = s.y2 - s.y1;
+    final len = math.sqrt(dx * dx + dy * dy);
+    if (!(len > 0)) return false;
+    final ux = dx / len, uy = dy / len;
+    bool near(LabelSegment t) {
+      final tx = t.x2 - t.x1, ty = t.y2 - t.y1;
+      final tl = math.sqrt(tx * tx + ty * ty);
+      if (!(tl > 0)) return false;
+      // sin of the angle between the two (3 degrees: 0.0523).
+      if ((ux * ty - uy * tx).abs() > 0.0523 * tl) return false;
+      final a = (t.x1 - s.x1) * ux + (t.y1 - s.y1) * uy;
+      final b = (t.x2 - s.x1) * ux + (t.y2 - s.y1) * uy;
+      final lo = math.max(0.0, math.min(a, b));
+      final hi = math.min(len, math.max(a, b));
+      if (!(hi - lo > 1e-9)) return false;
+      // Across distance at the middle of the shared stretch.
+      final f = ((lo + hi) / 2 - a) / (b - a);
+      final mx = t.x1 + tx * f, my = t.y1 + ty * f;
+      final across = ((mx - s.x1) * uy - (my - s.y1) * ux).abs();
+      return across < dist;
+    }
+
+    for (final r in _runs) {
+      if (r.id != null && r.id == ownRunId) continue;
+      if (near(r.seg)) return true;
+    }
+    for (final g in _grid) {
+      if (near(g)) return true;
     }
     return false;
   }

@@ -450,6 +450,11 @@ class GridLineController extends Notifier<List<GridLine>> {
     final source = _sheetLines(fromSheetId);
     final from = sheets[fromSheetId];
     final skipped = <({String sheetId, GridCopySkip reason})>[];
+    // Round K fix — a sheet with no grid has nothing to copy: the targets
+    // keep theirs (a "copy" of nothing must never clear a grid).
+    if (source.isEmpty) {
+      return (copied: 0, copiedByScale: 0, skipped: skipped, droppedLines: 0);
+    }
     final by = _bySheet(state);
     var copied = 0, byScale = 0, dropped = 0;
     final targets = toSheetIds.toSet().toList()..sort();
@@ -574,6 +579,19 @@ class GridLineController extends Notifier<List<GridLine>> {
     state = _redo.removeLast();
   }
 
+  /// Round K fix — drop the gridlines of [sheetId] the sheet can no longer
+  /// hold (its plan was replaced by a smaller one: an axis beyond the allowed
+  /// range). Bookkeeping of the source swap, like the swap itself: nothing is
+  /// recorded. Returns how many lines were dropped.
+  int pruneToSheet(String sheetId) {
+    final n = _normalize(state, sheetId);
+    if (n.dropped == 0) return 0;
+    final by = _bySheet(state)..remove(sheetId);
+    if (n.lines.isNotEmpty) by[sheetId] = n.lines;
+    state = _canonicalList(by);
+    return n.dropped;
+  }
+
   /// Restore a captured list WITHOUT recording undo and WITHOUT clearing the
   /// local stacks — the structural coordinator's restore path for a compound
   /// sheet edit (a removed sheet prunes its gridlines; a duplicated sheet
@@ -637,6 +655,21 @@ final sheetGridProvider = Provider.family<ReferenceGrid, String>((ref, sheetId) 
         sheetWidthPx: size?.width, sheetHeightPx: size?.height));
   }
   return buildReferenceGrid(ref.watch(referenceLinesProvider), sheetId);
+});
+
+/// The explicit gridlines of [sheetId] AS THE SHEET HOLDS THEM — normalised
+/// against its current size, the list every issued sheet prints
+/// ([sheetGridProvider]) — for the canvas overlay and the Grid section, so
+/// the screen never shows an axis that no longer prints (round K fix).
+final sheetGridLinesProvider =
+    Provider.family<List<GridLine>, String>((ref, sheetId) {
+  final lines = ref.watch(gridLinesProvider);
+  if (!lines.any((l) => l.sheetId == sheetId)) return const [];
+  final size = ref.watch(
+      sheetsControllerProvider.select((s) => s.sheetById(sheetId)?.sizePx));
+  return normalizedGrid(lines, sheetId,
+          sheetWidthPx: size?.width, sheetHeightPx: size?.height)
+      .lines;
 });
 
 /// True when [sheetId] has at least one explicit gridline.

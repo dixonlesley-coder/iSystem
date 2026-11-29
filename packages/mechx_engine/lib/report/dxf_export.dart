@@ -26,6 +26,7 @@ import 'drawing_chrome.dart';
 import 'line_weights.dart';
 import 'plan_annotation_layout.dart';
 import 'plan_detail.dart';
+import 'plan_detail_sheet.dart' show planUnderlaySegmentsPx;
 import 'plan_symbols.dart';
 import 'sld_sheet.dart';
 import 'symbol_library.dart';
@@ -714,6 +715,10 @@ String _professionalDxf({
       keyTableAvoidPx: keyTableAvoidPx,
       keyTableBackgroundPx:
           underlay == null ? null : planUnderlayDrawnBoundsPx(underlay),
+      keyTableBackgroundInkPx: underlay is VectorPlanUnderlay
+          ? planUnderlaySegmentsPx(underlay)
+          : const [],
+      keyTableViewport: frame.viewportPt,
       inlineServiceCodes: inlineServiceCodes,
       inlineCodesOnePerChain: inlineCodesOnePerChain,
       language: chrome?.language ?? kDefaultDrawingLanguage,
@@ -772,6 +777,9 @@ String _professionalDxf({
       keyTableAvoidPx: keyTableAvoidPx,
       keyTableBackgroundPx:
           underlay == null ? null : planUnderlayDrawnBoundsPx(underlay),
+      keyTableBackgroundInkPx: underlay is VectorPlanUnderlay
+          ? planUnderlaySegmentsPx(underlay)
+          : const [],
       inlineServiceCodes: inlineServiceCodes,
       inlineCodesOnePerChain: inlineCodesOnePerChain,
       language: chrome?.language ?? kDefaultDrawingLanguage,
@@ -1016,6 +1024,11 @@ String _professionalDxf({
   // N4: per-riser TIE dimensions on their own grey layer — two extension lines,
   // the offset dimension line, two 45-degree oblique ticks (R12 has no DIMSTYLE
   // table here, so the dimension is drawn as LINE entities) + the figure.
+  // Round K fix — what the setting-out pass did, as a comment (pre-check
+  // DM1 reads it): only when the pass had something to dimension.
+  if (ann.ties.isNotEmpty || ann.settingOutSkipped > 0) {
+    g(999, dxfSettingOutComment(ann.ties.length, ann.settingOutSkipped));
+  }
   for (final t in ann.ties) {
     for (final l in [...t.extensions, t.dimension, ...t.ticks]) {
       g(0, 'LINE');
@@ -1169,7 +1182,10 @@ String _professionalDxf({
         chromeMinY = math.min(chromeMinY, t.y - 0.3 * ktab.textSize);
       }
     }
-    b.write(dxfPlanChrome(chrome,
+    // Round K fix — the setting-out note prints only with a dimension
+    // (the PDF's rule, on the same laid-out annotations).
+    b.write(dxfPlanChrome(
+        planSettingOutLegendChrome(chrome, placedDimensions: ann.ties.length),
         minX: minX - bubblePad,
         minY: chromeMinY,
         maxX: maxX,
@@ -1204,3 +1220,9 @@ String _professionalDxf({
           dxfUnderlayEntities(underlay,
               unitsPerSheetPx: mmPerPx, knockouts: knockouts));
 }
+
+/// Round K fix — the `999` comment a plan / detail DXF carries when its
+/// setting-out pass found something to dimension: the figures it [placed]
+/// and the candidates that found no legal slot ([skipped]).
+String dxfSettingOutComment(int placed, int skipped) =>
+    'SETTING-OUT placed=$placed skipped=$skipped';

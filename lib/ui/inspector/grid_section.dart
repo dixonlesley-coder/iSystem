@@ -88,8 +88,7 @@ class _GridSectionState extends ConsumerState<GridSection> {
   Widget build(BuildContext context) {
     final sheet = ref.watch(sheetsContentProvider).current;
     if (sheet == null) return const SizedBox.shrink();
-    final all = ref.watch(gridLinesProvider);
-    final lines = [for (final l in all) if (l.sheetId == sheet.id) l];
+    final lines = ref.watch(sheetGridLinesProvider(sheet.id));
     final gridMode = ref.watch(gridModeProvider);
     if (lines.isEmpty && !gridMode) return const SizedBox.shrink();
 

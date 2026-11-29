@@ -28,7 +28,7 @@ import 'package:mechx/store/sheets_store.dart';
 import 'package:mechx_engine/geometry/dxf_drawing.dart' show DxfBounds;
 import 'package:mechx_engine/geometry/structural_grid.dart';
 import 'package:mechx_engine/report/plan_setting_out.dart'
-    show planGridBubbleStripMm;
+    show planGridFitReserveMm;
 import 'package:mechx_engine/report/plan_symbols.dart'
     show GridAxis, ReferenceGrid;
 import 'package:mechx_engine/sizing/fire_sprinkler.dart' show FireHazardClass;
@@ -201,8 +201,8 @@ final List<RefDrawingSpec> kRefDrawingSpecs = [
 /// move names only (never a wall or the part-plan window).
 ///
 /// [grids] (round K-7) sizes each part-plan window for a sheet that also
-/// prints the structural grid: the viewport less the bubble strip
-/// ([referenceGridStripM]), so the grid costs no scale rung.
+/// prints the structural grid: the viewport less what the fit reserves for
+/// the bubbles ([referenceGridStripM]), so the grid costs no scale rung.
 ArchPlanSet referenceArchPlans(RefDrawingSpec spec,
         {ReferenceBuilding? b,
         Map<String, ArchSheetHint> hints = const {},
@@ -225,13 +225,20 @@ ArchPlanSet referenceArchPlans(RefDrawingSpec spec,
       sheetH: spec.sheetPx.height,
       hints: hints,
       viewportInsetM: grids ? referenceGridStripM : 0,
+      // Round K fix — the set issued with setting-out names the fixture's
+      // rooms itself (name over area): the background does not repeat them.
+      appNamesFixtureRooms: grids,
     );
 
-/// The strip (paper metres) an issued plan reserves on each axis for the
-/// bubbles of a two-family grid whose labels fit the standard bubble — the
-/// engine's own [planGridBubbleStripMm] (2 r + gap = 18 + 4.44 pt = 7.9 mm).
-final double referenceGridStripM = planGridBubbleStripMm(const ReferenceGrid(
-        columns: [GridAxis('A', 0)], rows: [GridAxis('1', 0)])) /
+/// The strip (paper metres) an issued plan's FIT reserves on each axis for
+/// the bubbles of a two-family grid whose labels fit the standard bubble —
+/// the engine's own [planGridFitReserveMm] for an issued sheet: the bubbles
+/// stand in the 7.5 mm fit margin, 1.5 mm off the viewport edge, so only
+/// 7.92 + 1.5 - 7.5 = 1.92 mm is taken from the viewport (round K fix).
+final double referenceGridStripM = planGridFitReserveMm(
+        const ReferenceGrid(
+            columns: [GridAxis('A', 0)], rows: [GridAxis('1', 0)]),
+        issued: true) /
     1000;
 
 /// The background DXF text of every sheet of [spec], by sheet id. Pure.

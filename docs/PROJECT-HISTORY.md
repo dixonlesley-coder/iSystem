@@ -11,13 +11,18 @@ Moved out of `CLAUDE.md` (2026-11-09) so agents do not load it on every turn. Re
   (6) a grid copied between sheets that share no source file and no DXF frame is scaled about the
   pixel origin and may need 'Move grid'; (7) a build older than round K opens a gridded file,
   drops `gridLines` on save and falls back to printing reference lines as grid (additive key, no
-  version bump); (8) a setting-out dimension ties to the NEAREST axis only — an element too close
-  to it for the figure to fit, or whose two offset slots are taken, gets no dimension (house
-  Lantai 1 prints none), while the legend still states the setting-out rule; (9) on the reference
-  set the generated background letters a room the fixture also draws, so such a room can read
-  twice (grey background name + black room label with its area); (10) OPEN owner decision — the
-  bubble strip (7.9 mm) is reserved from the fit, so a plan whose content fills its viewport drops
-  a scale rung when it gains a grid (see `docs/REFERENCE-BUILDINGS.md` "Grids").
+  version bump); (8) CLOSED by the review fix round — a dimension too short for its figure ties to the next
+  nearest axis, a point item's line also tries twice the offset, and the legend note prints only
+  with a figure; what still finds no legal slot is omitted and counted (`999 SETTING-OUT`,
+  pre-check DM1); (9) CLOSED — the reference background no longer letters a room the fixture
+  draws (a real imported plan that names its rooms can still read twice: no per-sheet switch to
+  suppress the app's room labels yet); (10) CLOSED — the bubbles stand in the fit margin
+  (`planGridFitReserveMm`, 1.91 mm reserved), every reference sheet keeps its scale; (11) the
+  pipe-key table is wider than the right-hand strip, so on a sheet the building fills it stands
+  inside the plan (clear of background strokes, grid cut away under it); (12) a detail-window
+  grid bubble sits at the bottom / right edge when the top / left spot is taken (by design, not
+  noted in the legend); (13) an electrical part plan's cut sides carry no break line of their
+  own (the reference backgrounds draw theirs).
 - **Consultant-draft round O fix (2026-11-28) — what the review round closed and what stays open**:
   CLOSED: residual (2) below (electrical layouts now cut the background under their tags, PDF + DXF);
   residual (3) (no layout is more than one scale rung coarser: a layout the background would coarsen

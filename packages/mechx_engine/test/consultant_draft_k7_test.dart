@@ -169,10 +169,20 @@ void main() {
       final rows = buildMasterLegendSections(gridLine: true).single.entries;
       expect(rows[4].kind, LegendGlyphKind.gridLine);
       expect(rows[4].meaning, 'Garis as / Grid line');
-      // The rule is the plans' own legend note, from the one string table.
+      // Round K fix — a G-003 row reads `ID / EN` like its neighbours (the
+      // plans' legend NOTE keeps the upper-case Indonesian line).
       expect(rows[5].meaning,
-          const DrawingStrings().note(DwgText.settingOutNote));
-      expect(rows[5].meaning, 'DIMENSI SETTING-OUT DALAM mm DARI AS TERDEKAT');
+          'Dimensi setting-out (mm dari as terdekat) / '
+          'Setting-out dimension (mm from nearest grid line)');
+      expect(const DrawingStrings().note(DwgText.settingOutNote),
+          'DIMENSI SETTING-OUT DALAM mm DARI AS TERDEKAT');
+      expect(
+          buildMasterLegendSections(
+                  gridLine: true, language: DrawingLanguage.indonesian)
+              .single
+              .entries[5]
+              .meaning,
+          'Dimensi setting-out (mm dari as terdekat)');
       // English-only set.
       expect(
           buildMasterLegendSections(

@@ -15,6 +15,7 @@ import 'app_state.dart';
 import 'electrical_store.dart';
 import 'fire_store.dart';
 import 'grid_store.dart';
+import 'models/sheet.dart' show Sheet;
 import 'network_store.dart';
 import 'project_store.dart';
 import 'reference_line_store.dart';
@@ -295,6 +296,29 @@ class StructuralSnapshot {
     this.settings = const [],
   });
 
+  /// Round K fix — this snapshot with [added] sheets joined to its sheet
+  /// list (ids it already holds are left alone); itself when it captured no
+  /// sheets state. See [StructuralHistoryController.noteSheetsAdded].
+  StructuralSnapshot withSheetsAdded(List<Sheet> added) {
+    final st = sheets;
+    if (st == null) return this;
+    final have = {for (final s in st.sheets) s.id};
+    final extra = [for (final s in added) if (!have.contains(s.id)) s];
+    if (extra.isEmpty) return this;
+    return StructuralSnapshot(
+      project: project,
+      sheets: st.copyWith(sheets: [...st.sheets, ...extra]),
+      network: network,
+      measurements: measurements,
+      tanks: tanks,
+      rooms: rooms,
+      referenceLines: referenceLines,
+      gridLines: gridLines,
+      electrical: electrical,
+      settings: settings,
+    );
+  }
+
   StructuralSnapshot withSettings(List<SettingsUndoEntry> next) =>
       StructuralSnapshot(
         project: project,
@@ -342,6 +366,20 @@ class StructuralHistoryController extends Notifier<int> {
 
   bool get canUndo => _undo.isNotEmpty;
   bool get canRedo => _redo.isNotEmpty;
+
+  /// Round K fix — a plan IMPORT is not an undo step, so the sheets it adds
+  /// must survive every structural undo / redo: a structural snapshot holds
+  /// the whole sheet list, and restoring one taken before the import would
+  /// silently discard the imported sheet. The import tells the history, and
+  /// every stored snapshot that captured the sheet list gains the new sheets.
+  void noteSheetsAdded(List<Sheet> added) {
+    if (added.isEmpty) return;
+    for (final stack in [_undo, _redo]) {
+      for (var i = 0; i < stack.length; i++) {
+        stack[i] = stack[i].withSheetsAdded(added);
+      }
+    }
+  }
 
   StructuralSnapshot _capture({
     required bool project,

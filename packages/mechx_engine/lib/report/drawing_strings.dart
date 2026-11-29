@@ -103,6 +103,7 @@ enum DwgText {
   noteTypical,
   // Round K — setting-out.
   settingOutNote,
+  settingOutLegend,
   roomDefault,
   gridLineLegend,
   // ── Riser feed notes ──────────────────────────────────────────────────────
@@ -227,6 +228,10 @@ const Map<DwgText, (String, String)> kDrawingText = {
   DwgText.settingOutNote: (
     'DIMENSI SETTING-OUT DALAM mm DARI AS TERDEKAT',
     'SETTING-OUT DIMENSIONS IN mm FROM NEAREST GRID LINE'
+  ),
+  DwgText.settingOutLegend: (
+    'Dimensi setting-out (mm dari as terdekat)',
+    'Setting-out dimension (mm from nearest grid line)'
   ),
   DwgText.roomDefault: ('RUANG', 'ROOM'),
   DwgText.gridLineLegend: ('Garis as', 'Grid line'),

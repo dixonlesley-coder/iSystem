@@ -329,6 +329,30 @@ void main() {
       });
     });
 
+    test('a source sheet with no grid copies nothing: the targets keep '
+        'theirs', () {
+      // Round K fix — a "copy" of an empty grid used to CLEAR every
+      // transferable target and count them as copied.
+      final c = container(sheets: const [
+        Sheet(id: 'a', name: 'A', pdfPath: '/p.pdf', sizePx: Size(1000, 800)),
+        Sheet(id: 'b', name: 'B', pdfPath: '/p.pdf', sizePx: Size(1000, 800)),
+      ]);
+      final g = c.read(gridLinesProvider.notifier);
+      g.add(sheetId: 'b', family: GridFamily.column, position: 300);
+      late GridCopyResult r;
+      expectNothing(c, () {
+        r = g.copyToSheets(
+          fromSheetId: 'a',
+          toSheetIds: ['b'],
+          calibrations: const {},
+          sheets: sheetMap(c),
+        );
+      });
+      expect(r.copied, 0);
+      expect(r.droppedLines, 0);
+      expect(shape(c), ['b/c/A@300.0']);
+    });
+
     test('two DXF floors on one CAD origin register through their frames', () {
       // Source frame x 0..100, y 0..50 world units on a 1000 x 500 px sheet:
       //   k_from = 1000 / 100 = 10 px per unit.
@@ -617,6 +641,78 @@ void main() {
       expect(shape(c).length, 4);
       expect(c.read(projectControllerProvider).calibrationFor(id),
           const ScaleCalibration(0.02));
+    });
+
+    test('a sheet imported after a duplicate survives the undo of the '
+        'duplicate', () {
+      // Round K fix — an import is not an undo step. The duplicate's
+      // structural snapshot holds the whole sheet list; restoring it must
+      // not discard a sheet imported afterwards.
+      final c = container(sheets: const [
+        Sheet(
+            id: 'typ',
+            name: 'Typical',
+            pdfPath: '/t.pdf',
+            sizePx: Size(1000, 800)),
+      ]);
+      final sheets = c.read(sheetsControllerProvider.notifier);
+      final h = c.read(historyProvider.notifier);
+      final dup = sheets.duplicateSheetToFloor('typ', 0)!;
+      sheets.addSheets(const [
+        Sheet(id: 'new', name: 'Imported', pdfPath: '/n.pdf', sizePx: Size(900, 700)),
+      ]);
+      List<String> ids() =>
+          [for (final s in c.read(sheetsControllerProvider).sheets) s.id];
+      expect(ids(), ['typ', dup, 'new']);
+      h.undo(); // the duplicate only
+      expect(ids(), ['typ', 'new']);
+      h.redo();
+      expect(ids().toSet(), {'typ', dup, 'new'});
+      // The single-sheet import path too.
+      h.undo();
+      sheets.addSheet(
+          const Sheet(id: 'one', name: 'One more', sizePx: Size(900, 700)));
+      h.redo();
+      expect(ids().toSet(), {'typ', dup, 'new', 'one'});
+    });
+
+    test('replacing a plan by a smaller one drops the gridlines it cannot '
+        'hold, with the swap', () {
+      // Round K fix — sheet 1000 px wide, columns at 100 and 1000. The
+      // replacement is 500 px wide: the range is -50 .. 550, so the column
+      // at 1000 goes with the swap (not with the next unrelated edit), and
+      // the canvas list is the printed list throughout.
+      final c = container(sheets: const [
+        Sheet(id: 's1', name: 'One', pdfPath: '/a.pdf', sizePx: Size(1000, 800)),
+      ]);
+      final g = c.read(gridLinesProvider.notifier);
+      g.add(sheetId: 's1', family: GridFamily.column, position: 100);
+      g.add(sheetId: 's1', family: GridFamily.column, position: 1000);
+      expect(c.read(sheetGridLinesProvider('s1')).length, 2);
+      c.read(sheetsControllerProvider.notifier).replaceSheetSource(
+          's1',
+          const Sheet(
+              id: 'x', name: 'X', pdfPath: '/b.pdf', sizePx: Size(500, 800)));
+      expect(shape(c), ['s1/c/A@100.0']);
+      expect([for (final l in c.read(sheetGridLinesProvider('s1'))) l.label],
+          ['A']);
+      expect(c.read(sheetGridProvider('s1')).columns.length, 1);
+    });
+
+    test('the canvas list is the printed list even while the state holds an '
+        'out-of-range line', () {
+      final c = container();
+      final g = c.read(gridLinesProvider.notifier);
+      g.add(sheetId: 's1', family: GridFamily.column, position: 100);
+      g.add(sheetId: 's1', family: GridFamily.column, position: 1000);
+      // A whole-set reload with a narrower sheet (no source-swap step).
+      c.read(sheetsControllerProvider.notifier).loadSheets(const [
+        Sheet(id: 's1', name: 'One', sizePx: Size(500, 800)),
+      ]);
+      expect(shape(c).length, 2, reason: 'the state still holds both');
+      expect([for (final l in c.read(sheetGridLinesProvider('s1'))) l.label],
+          ['A']);
+      expect(c.read(sheetGridLinesProvider('s2')), isEmpty);
     });
 
     test('a sheet whose source shrank heals on its next edit', () {

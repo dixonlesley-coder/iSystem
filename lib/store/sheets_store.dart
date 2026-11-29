@@ -210,6 +210,8 @@ class SheetsController extends Notifier<SheetsState> {
 
   void addSheet(Sheet sheet) {
     state = state.copyWith(sheets: [...state.sheets, sheet]);
+    // Round K fix — an import is no undo step: it survives structural undo.
+    ref.read(structuralHistoryProvider.notifier).noteSheetsAdded([sheet]);
     _rehomeGhostNodes();
   }
 
@@ -229,6 +231,9 @@ class SheetsController extends Notifier<SheetsState> {
   /// through the controllers' NON-recording setters, so one Ctrl+Z removes
   /// the duplicate entirely. (Before round K the sheet-add was not undoable
   /// and Ctrl+Z cleared only the copied scale, leaving an uncalibrated copy.)
+  /// A sheet IMPORTED after the duplicate survives that undo: an import is
+  /// not an undo step, and it joins every stored structural snapshot
+  /// ([StructuralHistoryController.noteSheetsAdded]).
   ///
   /// Portability is unaffected: the `.mechx` embed dedupes by source path
   /// (`gatherSheetAssets`), so two sheets sharing one plan store that plan ONCE.
@@ -329,6 +334,8 @@ class SheetsController extends Notifier<SheetsState> {
       added.add(id == s.id ? s : s.copyWith(id: id));
     }
     state = state.copyWith(sheets: [...state.sheets, ...added]);
+    // Round K fix — an import is no undo step: it survives structural undo.
+    ref.read(structuralHistoryProvider.notifier).noteSheetsAdded(added);
     _rehomeGhostNodes();
     return added.length;
   }
@@ -393,6 +400,10 @@ class SheetsController extends Notifier<SheetsState> {
     sheets[idx] = replaced;
     state = state.copyWith(sheets: sheets);
     ref.read(projectControllerProvider.notifier).markCalibrationStale(sheetId);
+    // Round K fix — a smaller plan may leave a gridline outside the range a
+    // sheet can hold: it is dropped HERE, with the swap that caused it, never
+    // by the next unrelated grid edit.
+    ref.read(gridLinesProvider.notifier).pruneToSheet(sheetId);
   }
 
   /// Round 24 (r2) — a DXF sheet's file was seen revised IN PLACE: its live

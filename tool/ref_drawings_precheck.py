@@ -29,7 +29,8 @@ both formats, weight, containment in the viewport, coverage, room-name
 height MEASURED on the issued strokes, every name whole or absent,
 no background stroke through an electrical-layout word); round K: GR1 the
 structural grid (bubbles, labels and axes PDF = DXF, labels = `GRID.json`),
-RM1 the room labels, DM1 the setting-out figures. Report only:
+RM1 the room labels, DM1 the setting-out figures; round K fix: ES1 no
+two electrical device symbols over each other. Report only:
 it never edits a drawing.
 
 Needs: pdftoppm + pdftotext (poppler), ImageMagick `montage`, python3 with
@@ -1044,6 +1045,68 @@ def room_label_defects(pdf, texts):
     return missing, defects
 
 
+def dxf_symbol_boxes(path, prefix):
+    """Round K fix (ES1) - (key, x0, y0, x1, y1) of every symbol of [path]
+    whose `999 SYMBOL <key> <code>` key starts with [prefix]: the box of the
+    LINE / CIRCLE / ARC entities that follow the comment, up to the next
+    comment or any other entity."""
+    with open(path, encoding='utf-8', errors='replace') as f:
+        raw = [l.strip() for l in f.read().splitlines()]
+    out, cur, ent = [], None, None
+
+    def close_ent():
+        if cur is None or ent is None:
+            return
+        kind, g = ent
+        if kind == 'LINE' and all(k in g for k in ('10', '20', '11', '21')):
+            cur[1] += [(g['10'], g['20']), (g['11'], g['21'])]
+        elif kind in ('CIRCLE', 'ARC') and all(k in g for k in
+                                                ('10', '20', '40')):
+            r = g['40']
+            cur[1] += [(g['10'] - r, g['20'] - r), (g['10'] + r, g['20'] + r)]
+
+    def close_sym():
+        if cur is not None and cur[1]:
+            xs = [p[0] for p in cur[1]]
+            ys = [p[1] for p in cur[1]]
+            out.append((cur[0], min(xs), min(ys), max(xs), max(ys)))
+
+    for i in range(0, len(raw) - 1, 2):
+        code, val = raw[i], raw[i + 1]
+        if code == '999':
+            close_ent()
+            close_sym()
+            cur, ent = None, None
+            v = val.split()
+            if len(v) >= 2 and v[0] == 'SYMBOL' and v[1].startswith(prefix):
+                cur = [v[1], []]
+        elif code == '0':
+            close_ent()
+            ent = None
+            if cur is not None:
+                if val in ('LINE', 'CIRCLE', 'ARC'):
+                    ent = (val, {})
+                else:
+                    close_sym()
+                    cur = None
+        elif ent is not None and code in ('10', '20', '11', '21', '40'):
+            try:
+                ent[1].setdefault(code, float(val))
+            except ValueError:
+                pass
+    close_ent()
+    close_sym()
+    return out
+
+
+def dxf_setting_out_skipped(path):
+    """Round K fix - the `skipped` count of the plan DXF's
+    `999 SETTING-OUT placed=N skipped=M` comment (0 when absent)."""
+    with open(path, encoding='utf-8', errors='replace') as f:
+        m = re.search(r'SETTING-OUT placed=(\d+) skipped=(\d+)', f.read())
+    return int(m.group(2)) if m else 0
+
+
 def dim_facts(pdf):
     """Round K (DM1) - the setting-out figures the PDF prints, summed over
     its pages: ([(text, angle)], defects). A figure is an all-digit token
@@ -1766,7 +1829,11 @@ def round6_checks(bdir, project, pages, emit, lines):
     for f in glob.glob(os.path.join(bdir, '*-detail*.pdf')):
         with pdfplumber.open(f) as doc:
             for i, pg in enumerate(doc.pages, 1):
-                ws = pg.extract_words(x_tolerance=1.5)
+                # Round K fix - a scale bar reads left to right: a rotated
+                # setting-out figure ('1000' at 90 degrees, extracted as
+                # '0001') is no scale-bar label.
+                ws = [w for w in pg.extract_words(x_tolerance=1.5)
+                      if w.get('upright', True)]
                 zeros = [w for w in ws if w['text'] == '0']
                 for z in zeros:
                     for w in ws:
@@ -3486,6 +3553,32 @@ def run_building(root, b):
             emit('SY1', 'PASS', lab,
                  f'{len(drawn)} symbol kinds keyed on the sheet and G-003')
 
+    # ES1 (round K fix) — on an electrical layout no two device symbols
+    # print over each other: the boxes of the strokes after two
+    # `999 SYMBOL electrical.*` comments share less than a quarter of the
+    # smaller box in each direction (two motors on one spot read 'MM').
+    lines += ['', '## ES1 - electrical device symbols clear of each other']
+    for dxf in sorted(glob.glob(os.path.join(bdir, '*-elec-plan-*.dxf'))):
+        boxes = dxf_symbol_boxes(dxf, 'electrical.')
+        lab = short(stem_of(dxf), project)
+        if not boxes:
+            emit('ES1', 'N-A', lab, 'no device symbol drawn')
+            continue
+        hits = []
+        for a in range(len(boxes)):
+            for b in range(a + 1, len(boxes)):
+                ka, xa0, ya0, xa1, ya1 = boxes[a]
+                kb, xb0, yb0, xb1, yb1 = boxes[b]
+                ox = min(xa1, xb1) - max(xa0, xb0)
+                oy = min(ya1, yb1) - max(ya0, yb0)
+                wmin = min(xa1 - xa0, xb1 - xb0)
+                hmin = min(ya1 - ya0, yb1 - yb0)
+                if ox > 0.25 * wmin and oy > 0.25 * hmin:
+                    hits.append(f'{ka} / {kb} at ({xa0:.0f}, {ya0:.0f})')
+        emit('ES1', 'FAIL' if hits else 'PASS', lab,
+             '; '.join(hits[:4]) if hits else
+             f'{len(boxes)} device symbols, none over another')
+
     # GN1 (consultant-draft round J) — the G-004 GENERAL NOTES sheet exists,
     # is on the Daftar Gambar, and prints no text below the floor.
     lines += ['', '## GN1 - G-004 general notes sheet']
@@ -3633,6 +3726,12 @@ def run_building(root, b):
         # DM1.
         d_dims = dxf_layer_entities(dxf, 'G-ANNO-DIMS', 'TEXT')
         figs, d_def = dim_facts(pdf)
+        # Round K fix - the legend note prints exactly when a figure does,
+        # and the DXF states what the pass skipped (`999 SETTING-OUT`).
+        noted = bool(re.search(r'DIMENSISETTING-OUTDALAMmm|'
+                               r'SETTING-OUTDIMENSIONSINmm',
+                               nows(pdftext(pdf))))
+        so_skipped = dxf_setting_out_skipped(dxf)
         if d_dims or figs:
             k_dims += len(d_dims)
             ev = []
@@ -3651,12 +3750,23 @@ def run_building(root, b):
                           ', DXF only '
                           f'{sorted((d_multi - Counter(figs)).elements())[:6]}')
             ev += d_def[:4]
+            if not noted:
+                ev.append('figures printed without the setting-out note')
             if ev:
                 emit('DM1', 'FAIL', lab, '; '.join(ev))
             else:
                 rot = sum(1 for _, a in figs if a == 90)
                 emit('DM1', 'PASS', lab, f'{len(figs)} figures '
-                     f'({rot} at 90 deg), PDF = DXF, none overprinted')
+                     f'({rot} at 90 deg), PDF = DXF, none overprinted'
+                     + (f'; {so_skipped} element(s) found no legal slot'
+                        if so_skipped else ''))
+        elif noted:
+            # Round K fix - the note promises figures: none printed.
+            emit('DM1', 'FAIL', lab, 'the setting-out note prints on a '
+                 'sheet that carries no setting-out figure')
+        elif so_skipped:
+            emit('DM1', 'N-A', lab, f'no figure placed: {so_skipped} '
+                 'element(s) found no legal slot (not dimensioned)')
     blab = os.path.basename(bdir)
     if grid_man is None:
         emit('GR1', 'N-A', blab, 'no GRID.json (exported without a grid)')

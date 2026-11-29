@@ -102,12 +102,16 @@ bool _allDigits(String s) =>
     s.isNotEmpty && s.codeUnits.every(_isDigit);
 bool _allUpper(String s) => s.isNotEmpty && s.codeUnits.every(_isUpper);
 
-/// A total order on labels: two all-digit labels compare by NUMBER (`2` before
-/// `10`); otherwise the shorter label first, then code-unit order (`Z` before
-/// `AA`). Two labels the first rule calls equal (`1`, `01`) fall through to
-/// the second, so only identical strings compare equal.
+/// A total order on labels: every all-digit label before every other; two
+/// all-digit labels by NUMBER (`2` before `10`), then the shorter first, then
+/// code-unit order (`1` before `01`); two other labels the shorter first,
+/// then code-unit order (`Z` before `AA`). Only identical strings compare
+/// equal, and the order is transitive (round K fix: number order between
+/// digits and length order across kinds made `010` < `11` < `ZZ` < `010`).
 int compareGridLabels(String a, String b) {
-  if (_allDigits(a) && _allDigits(b)) {
+  final da = _allDigits(a), db = _allDigits(b);
+  if (da != db) return da ? -1 : 1;
+  if (da) {
     final n = int.parse(a).compareTo(int.parse(b));
     if (n != 0) return n;
   }

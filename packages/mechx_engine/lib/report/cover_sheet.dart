@@ -345,7 +345,7 @@ List<MasterLegendSection> buildMasterLegendSections({
       MasterLegendEntry(
           kind: LegendGlyphKind.none,
           code: kSettingOutLegendCode,
-          meaning: t.note(DwgText.settingOutNote)),
+          meaning: marker(DwgText.settingOutLegend)),
     ]);
   }
 

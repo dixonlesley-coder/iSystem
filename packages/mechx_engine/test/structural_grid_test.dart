@@ -35,7 +35,13 @@ void main() {
         ['1', '2', '9', '10', '99', '100'], // numeric, not lexicographic
         ['A', 'B', 'Z', 'AA', 'AB', 'ZZ', 'AAA'], // shorter first
         ['1', '01', '001'], // equal numbers: shorter first
-        ['9', 'A', 'A1', 'B1'], // mixed: length, then code units ('9' < 'A')
+        ['9', 'A', 'A1', 'B1'], // digits first, then length, then code units
+        // Round K fix — a TOTAL order: every all-digit label before every
+        // other. Under the old rule (digits by number, everything else by
+        // length) these three formed a cycle: 010 < 11 (10 < 11), 11 < ZZ
+        // (same length, code units), ZZ < 010 (shorter first).
+        ['010', '11', 'ZZ'],
+        ['10', '100', 'A', 'Z9', 'AAA'], // a long number still before a letter
       ]) {
         for (var i = 0; i < asc.length; i++) {
           for (var j = 0; j < asc.length; j++) {
@@ -189,6 +195,22 @@ void main() {
       ], 's');
       expect([for (final l in g.rows) l.label], ['2']);
       expect(g.droppedCoincident, 1);
+    });
+
+    test('three lines at one position: every input order keeps the same one',
+        () {
+      // Round K fix — with the labels 010, 11 and ZZ the old comparison was
+      // cyclic, so which line survived depended on the list order.
+      const labels = ['010', '11', 'ZZ'];
+      for (final order in const [
+        [0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0],
+      ]) {
+        final g = normalizedGrid([
+          for (final i in order) _l('id$i', GridFamily.row, 10, labels[i]),
+        ], 's');
+        expect([for (final l in g.rows) l.label], ['010'], reason: '$order');
+        expect(g.droppedCoincident, 2);
+      }
     });
 
     test('duplicate label: the lower position keeps it', () {

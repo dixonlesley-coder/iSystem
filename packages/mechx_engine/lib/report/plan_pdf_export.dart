@@ -28,7 +28,8 @@ import 'drawing_chrome.dart';
 import 'line_weights.dart';
 import 'plan_annotation_layout.dart';
 import 'plan_detail.dart';
-import 'plan_detail_sheet.dart' show planDetailCaptionMm, planDetailSheetPlot;
+import 'plan_detail_sheet.dart'
+    show planDetailCaptionMm, planDetailSheetPlot, planUnderlaySegmentsPx;
 import 'plan_symbols.dart';
 import 'sld_sheet.dart';
 import 'symbol_library.dart';
@@ -67,8 +68,12 @@ String _fs(double v) =>
 /// the bubble centre sits `r + 2` off the line end, so its far edge is
 /// `2r + 2` out (20 pt at the 9 pt radius of one- and two-character labels;
 /// round K: more when a label is wider, [planGridBubbleRadiusMm]).
-double _gridBubblePad(ReferenceGrid? grid) =>
-    planGridBubbleStripMm(grid) / kPlanPaperMmPerPt;
+///
+/// Round K fix — this is what the FIT reserves ([planGridFitReserveMm]): on
+/// an issued sheet the bubbles stand in the fit margin, so only the strip's
+/// excess over that margin is taken from the viewport.
+double _gridBubblePad(ReferenceGrid? grid, {required bool issued}) =>
+    planGridFitReserveMm(grid, issued: issued) / kPlanPaperMmPerPt;
 
 /// The plan sheet's fit (shared by [planToPdf] and
 /// [planPlottedScaleDenominator]): the page, the fitted sheet-pixel extent
@@ -103,6 +108,7 @@ double _gridBubblePad(ReferenceGrid? grid) =>
   ({double x, double y}) legendOrigin,
   ({double x, double y}) scaleBarAt,
   LabelBox? keyStrip,
+  LabelBox? viewport,
 }) _planSheetFit({
   required Network net,
   required String sheetId,
@@ -154,7 +160,7 @@ double _gridBubblePad(ReferenceGrid? grid) =>
       maxY = math.max(maxY, ay.position);
     }
   }
-  final gridPad = hasGrid ? _gridBubblePad(grid) : 0.0;
+  final gridPad = hasGrid ? _gridBubblePad(grid, issued: strip) : 0.0;
   final hasChrome = chrome != null && !chrome.isEmpty;
   // The title block's TITLE/DATE rows fall back to this function's own
   // sheet-name/date params, so the issued sheet never loses them.
@@ -337,6 +343,16 @@ double _gridBubblePad(ReferenceGrid? grid) =>
     legendOrigin: legendOrigin,
     scaleBarAt: scaleBarAt,
     keyStrip: keyStrip,
+    // Round K fix — the framed sheet's viewport (the frame, left of the
+    // right-hand strip on an issued sheet): a key-table block stays in it.
+    viewport: hasChrome
+        ? (
+            minX: margin,
+            minY: margin,
+            maxX: strip ? stripX0 - kSheetStripGap : pageW - margin,
+            maxY: pageH - margin,
+          )
+        : null,
   );
 }
 
@@ -419,6 +435,7 @@ PlanSheetPlot? planSheetPlot({
       pointsPerMeter: f.pointsPerMeter,
       extent: (minX: f.minX, minY: f.minY, maxX: f.maxX, maxY: f.maxY),
       keyStripPt: f.keyStrip,
+      viewportPt: f.viewport,
       occupiedPt: [
         ...f.occupied,
         // The same mapping `_planPdfBuild` gives its extraOccupiedPx.
@@ -1310,6 +1327,10 @@ const double kPlanDetailMarginMm = 4;
     keyTableAvoidPx: keyTableAvoidPx,
     keyTableBackgroundPx:
         underlay == null ? null : planUnderlayDrawnBoundsPx(underlay),
+    keyTableBackgroundInkPx: underlay is VectorPlanUnderlay
+        ? planUnderlaySegmentsPx(underlay)
+        : const [],
+    keyTableViewport: fit0.viewport,
     // Consultant-draft round F — a layout-only probe (the detail search)
     // reads overlap counts, anchors and the scale, none of which an inline
     // code touches (placed last, never counted): skip the pass there. The
@@ -1605,7 +1626,9 @@ const double kPlanDetailMarginMm = 4;
             titleTextOverride: blockTitle,
             dateTextOverride: blockDate)
         .ops);
-    cs.write(pdfLegend(chrome,
+    // Round K fix — the setting-out note prints only with a dimension.
+    cs.write(pdfLegend(
+        planSettingOutLegendChrome(chrome, placedDimensions: ann.ties.length),
         originX: fit0.legendOrigin.x,
         originY: fit0.legendOrigin.y,
         inlineCodes: inlineServiceCodes));

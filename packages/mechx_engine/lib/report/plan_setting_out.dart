@@ -20,7 +20,12 @@ import 'dart:math' as math;
 import '../geometry/structural_grid.dart';
 import '../network/network.dart';
 import 'drawing_chrome.dart'
-    show DrawingChrome, LabelBox, helveticaTextWidth, kMinPlotTextMm;
+    show
+        DrawingChrome,
+        LabelBox,
+        helveticaTextWidth,
+        kIssuedPlanFitMarginPt,
+        kMinPlotTextMm;
 import 'drawing_strings.dart';
 import 'lettering.dart';
 import 'line_weights.dart' show PlanLineClass, planNodeIsPlant;
@@ -72,6 +77,17 @@ const double kPlanDimFigureGapFactor = 0.3;
 /// measured along the dimension line.
 const double kPlanDimTickClearMm = 1.0;
 
+/// Round K fix — a dimension line keeps this far (paper mm) from every
+/// PARALLEL grid line, run and earlier dimension line; closer, the two read
+/// as one doubled line.
+const double kPlanDimParallelClearMm = 2.0;
+
+/// Round K fix — the clear distance (text heights) a dimension figure keeps
+/// from a foreign run and, across its line, from other text; along its line
+/// it keeps one whole text height (an `UP` mark and a figure never read as
+/// one string).
+const double kPlanDimFigureRunClearFactor = 0.4;
+
 /// The exporters' grid for a canonical [g]: columns and rows in position
 /// order, each axis carrying its stored label.
 ReferenceGrid referenceGridOf(NormalizedGrid g) => ReferenceGrid(
@@ -115,6 +131,22 @@ DrawingChrome? planSettingOutChrome(DrawingChrome? chrome,
   return note == null ? chrome : chrome.withLegendNotes([note]);
 }
 
+/// Round K fix — the chrome whose LEGEND a sheet prints once its
+/// annotations are laid out: [chrome] itself, or — when the sheet was issued
+/// with `settingOut` but the layout placed no dimension ([placedDimensions]
+/// is 0) — [chrome] without the setting-out note, so a note never promises
+/// figures the sheet does not carry. The fit and the layout still use the
+/// note-carrying chrome (the reserve is decided before the layout, the same
+/// for the PDF and the DXF); only the printed legend loses the line.
+DrawingChrome planSettingOutLegendChrome(DrawingChrome chrome,
+    {required int placedDimensions}) {
+  if (placedDimensions > 0) return chrome;
+  final note = DrawingStrings(chrome.language).note(DwgText.settingOutNote);
+  if (!chrome.legendNotes.contains(note)) return chrome;
+  return chrome.withLegendNotesReplaced(
+      [for (final n in chrome.legendNotes) if (n != note) n]);
+}
+
 /// The plotted radius (paper mm) of every grid bubble of a sheet whose grid
 /// is [grid]: [kPlanGridBubbleMm] (9 pt), or half the widest label at
 /// [kLetterGridBubblePt] plus 2 pt when that is larger — ONE radius for the
@@ -156,6 +188,31 @@ double planGridBubbleGapMm(ReferenceGrid? grid) {
 /// the gap ([planGridBubbleGapMm]) plus the bubble's diameter.
 double planGridBubbleStripMm(ReferenceGrid? grid) =>
     2 * planGridBubbleRadiusMm(grid) + planGridBubbleGapMm(grid);
+
+/// Round K fix — the clear distance (paper mm) a grid bubble keeps from the
+/// viewport edge on an issued sheet when it stands in the fit margin.
+const double kPlanGridBubbleFrameClearMm = 1.5;
+
+/// The strip (paper mm) the FIT of a sheet gives up, left of and above the
+/// drawn extent, for the bubbles of [grid].
+///
+/// A legacy sheet reserves the whole bubble strip ([planGridBubbleStripMm]).
+/// An ISSUED sheet ([issued]) already keeps [kIssuedPlanFitMarginPt]
+/// (7.5 mm) clear all round its extent when the scale is chosen, and the
+/// bubbles stand IN that margin, [kPlanGridBubbleFrameClearMm] off the
+/// viewport edge: only what the strip needs beyond the margin is reserved —
+/// `max(0, strip + clear - margin)`; the standard two-family grid:
+/// 7.92 + 1.5 - 7.5 = 1.92 mm (was the whole 7.92 mm, which cost eleven
+/// reference plans a scale rung for under 8 mm of bubbles).
+double planGridFitReserveMm(ReferenceGrid? grid, {required bool issued}) {
+  final strip = planGridBubbleStripMm(grid);
+  if (!issued) return strip;
+  return math.max(
+      0.0,
+      strip +
+          kPlanGridBubbleFrameClearMm -
+          kIssuedPlanFitMarginPt * kPlanPaperMmPerPt);
+}
 
 /// One setting-out axis as drawn: its chain [line] across the extent, its
 /// bubble centre + radius beyond it, and the label's text height
@@ -702,8 +759,35 @@ class _DimCandidate {
   /// The stations to try, in order: the element point (layout px + source
   /// px), the element's clear radius on paper and the id it names.
   final List<_DimStation> stations;
+
+  /// Round K fix — a main run that states the SAME tie as a point group's
+  /// candidate (same axis, same perpendicular coordinate) is that
+  /// candidate's fallback: it is placed only when [fallbackOf] found no
+  /// legal slot, so the tie is not lost with it.
+  final _DimCandidate? fallbackOf;
   const _DimCandidate(
-      this.kind, this.column, this.ownRunId, this.scope, this.stations);
+      this.kind, this.column, this.ownRunId, this.scope, this.stations,
+      {this.fallbackOf});
+}
+
+/// The index of the axis of [axes] SECOND nearest [pos] (the nearest by
+/// [_nearestAxisIndex] left out; the same tie rule); -1 when there is none.
+int _secondNearestAxisIndex(List<GridAxis> axes, double pos) {
+  final first = _nearestAxisIndex(axes, pos);
+  var best = -1;
+  var bestErr = double.infinity;
+  for (var i = 0; i < axes.length; i++) {
+    if (i == first) continue;
+    final err = (axes[i].position - pos).abs();
+    if (err < bestErr ||
+        (err == bestErr &&
+            best >= 0 &&
+            axes[i].position < axes[best].position)) {
+      bestErr = err;
+      best = i;
+    }
+  }
+  return best;
 }
 
 /// The index of the axis of [axes] nearest [pos] ([nearestAxisLow]'s rule:
@@ -910,20 +994,31 @@ int _nearestAxisIndex(List<GridAxis> axes, double pos) {
         gridBlocks: false);
   }
 
+  final parallelClear = kPlanDimParallelClearMm * u;
+  // The candidates that found no legal slot (a fallback run reads this).
+  final unplaced = <_DimCandidate>{};
   for (final cand in candidates) {
     if (dims.length >= maxDims) break;
+    final fallbackOf = cand.fallbackOf;
+    if (fallbackOf != null && !unplaced.contains(fallbackOf)) continue;
     PlanTieDimension? placed;
     var any = false;
-    search:
-    for (final st in cand.stations) {
-      // Each station ties to ITS nearest axis (a shaft's members may sit
-      // either side of a bay's mid-line).
-      final sc = cand.scope;
-      final axes = cand.column ? sc.grid.columns : sc.grid.rows;
-      final ai = _nearestAxisIndex(axes, cand.column ? st.x : st.y);
+    final sc = cand.scope;
+    final axes = cand.column ? sc.grid.columns : sc.grid.rows;
+    final srcAxes = cand.column ? sc.sourceGrid.columns : sc.sourceGrid.rows;
+    final point = cand.kind != PlanDimKind.mainRun;
+    // Reading direction and its left normal: a column tie is a HORIZONTAL
+    // dimension (reads left to right, figure above); a row tie a VERTICAL
+    // one (reads bottom to top, figure to the left).
+    final rx = cand.column ? 1.0 : 0.0, ry = cand.column ? 0.0 : 1.0;
+    final nx = -ry, ny = rx;
+
+    // One station against one axis: the placed dimension, or null. `short`
+    // is set when the dimension line cannot hold the figure.
+    ({PlanTieDimension? dim, bool short, bool onAxis}) tryTie(
+        _DimStation st, int ai) {
       final axis = axes[ai];
-      final srcAxis =
-          (cand.column ? sc.sourceGrid.columns : sc.sourceGrid.rows)[ai];
+      final srcAxis = srcAxes[ai];
       final fromX = cand.column ? axis.position : st.x;
       final fromY = cand.column ? st.y : axis.position;
       // The figure is the SOURCE offset × the source calibration (golden
@@ -932,28 +1027,28 @@ int _nearestAxisIndex(List<GridAxis> axes, double pos) {
           (cand.column ? st.sx - srcAxis.position : st.sy - srcAxis.position)
               .abs(),
           sc.metersPerPixel);
-      if (text == null) break; // on the axis: nothing to dimension
+      if (text == null) return (dim: null, short: false, onAxis: true);
       any = true;
       final la = map(fromX, fromY), lb = map(st.x, st.y);
       final dxp = lb.x - la.x, dyp = lb.y - la.y;
       final len = math.sqrt(dxp * dxp + dyp * dyp);
       final w = helveticaTextWidth(text, fs);
-      if (len < w + 2 * tickClear) continue;
+      if (len < w + 2 * tickClear) {
+        return (dim: null, short: true, onAxis: false);
+      }
       final ux = dxp / len, uy = dyp / len;
       // The historic side first: the direction rotated by −90° (y-up).
       final px = uy, py = -ux;
-      // Reading direction and its left normal: a column tie is a HORIZONTAL
-      // dimension (reads left to right, figure above); a row tie a VERTICAL
-      // one (reads bottom to top, figure to the left).
-      final rx = cand.column ? 1.0 : 0.0, ry = cand.column ? 0.0 : 1.0;
-      final nx = -ry, ny = rx;
-      final point = cand.kind != PlanDimKind.mainRun;
-      for (final side in point ? const [1.0, -1.0] : const [0.0]) {
-        final o = side * off;
+      // Round K fix — a point item's dimension line tries the standard
+      // offset on either side, then twice the offset on either side.
+      for (final (side, mult) in point
+          ? const [(1.0, 1.0), (-1.0, 1.0), (1.0, 2.0), (-1.0, 2.0)]
+          : const [(0.0, 1.0)]) {
+        final o = side * mult * off;
         final dax = la.x + px * o, day = la.y + py * o;
         final dbx = lb.x + px * o, dby = lb.y + py * o;
         final dim = (x1: dax, y1: day, x2: dbx, y2: dby);
-        final over = side * (off + 2 * pt);
+        final over = side * (mult * off + 2 * pt);
         final near = side * (st.clearMm * u + pt);
         final axisExt = point
             ? (
@@ -972,6 +1067,9 @@ int _nearestAxisIndex(List<GridAxis> axes, double pos) {
               )
             : null;
         final mx = (dax + dbx) / 2, my = (day + dby) / 2;
+        // Round K fix — the figure keeps a run-tag's distances: one text
+        // height along its line from any other text (an UP / DN mark, a
+        // tag), [kPlanDimFigureRunClearFactor] heights from a foreign run.
         if (layout.orientedRectBlocked(
             cx: mx,
             cy: my,
@@ -981,8 +1079,9 @@ int _nearestAxisIndex(List<GridAxis> axes, double pos) {
             v0: gap - 0.05 * fs,
             v1: gap + 0.8 * fs,
             ownRunId: cand.ownRunId,
-            clearance: 0.1 * fs,
-            textMargin: 0.15 * fs)) {
+            clearance: kPlanDimFigureRunClearFactor * fs,
+            textMargin: fs,
+            textMarginAcross: kPlanDimFigureRunClearFactor * fs)) {
           continue;
         }
         if (!lineClear(dim, cand.ownRunId) ||
@@ -990,9 +1089,15 @@ int _nearestAxisIndex(List<GridAxis> axes, double pos) {
             (elemExt != null && !lineClear(elemExt, cand.ownRunId))) {
           continue;
         }
+        // Round K fix — never beside a parallel grid line, run or earlier
+        // dimension line (the two would read as one doubled line).
+        if (layout.parallelStrokeNear(dim, parallelClear,
+            ownRunId: cand.ownRunId)) {
+          continue;
+        }
         final tkx = (ux + px) * kPlanTieTickMm * u / math.sqrt2;
         final tky = (uy + py) * kPlanTieTickMm * u / math.sqrt2;
-        placed = PlanTieDimension(
+        final placed = PlanTieDimension(
           axisExtension: axisExt,
           riserExtension: elemExt,
           dimension: dim,
@@ -1024,13 +1129,36 @@ int _nearestAxisIndex(List<GridAxis> axes, double pos) {
           maxX: math.max(c0x, c1x) + hx,
           maxY: math.max(c0y, c1y) + hy,
         ));
-        break search;
+        return (dim: placed, short: false, onAxis: false);
+      }
+      return (dim: null, short: false, onAxis: false);
+    }
+
+    for (final st in cand.stations) {
+      // Each station ties to ITS nearest axis (a shaft's members may sit
+      // either side of a bay's mid-line).
+      final pos = cand.column ? st.x : st.y;
+      final r = tryTie(st, _nearestAxisIndex(axes, pos));
+      if (r.onAxis) break; // on the axis: nothing to dimension
+      placed = r.dim;
+      if (placed != null) break;
+      // Round K fix — too close to its nearest axis for the figure: the
+      // element is tied to the NEXT nearest axis instead of left out.
+      if (r.short) {
+        final second = _secondNearestAxisIndex(axes, pos);
+        if (second >= 0) {
+          placed = tryTie(st, second).dim;
+          if (placed != null) break;
+        }
       }
     }
     if (placed != null) {
       dims.add(placed);
+      // A fallback run that lands restores the tie its group lost.
+      if (fallbackOf != null) skipped--;
     } else if (any) {
-      skipped++;
+      unplaced.add(cand);
+      if (fallbackOf == null) skipped++;
     }
   }
   return (dims: dims, skipped: skipped);
@@ -1131,7 +1259,7 @@ void _collectDimCandidates({
 
   // (column?, axis position, perpendicular SOURCE-px coordinate) of every
   // selected candidate, for the main-run rule.
-  final selected = <(bool, double, double)>[];
+  final selected = <(bool, double, double, _DimCandidate)>[];
   for (final g in groupList) {
     final kind =
         PlanDimKind.values[g.map((m) => m.kind.index).reduce(math.min)];
@@ -1153,11 +1281,12 @@ void _collectDimCandidates({
         });
       final m = order.first.$2;
       final axis = nearestAxisLow(axes, column ? m.x : m.y)!;
-      candidates.add(_DimCandidate(kind, column, null, scope, [
+      final cand = _DimCandidate(kind, column, null, scope, [
         for (final (_, o) in order)
           (x: o.x, y: o.y, sx: o.sx, sy: o.sy, clearMm: o.clearMm, id: o.id),
-      ]));
-      selected.add((column, axis.position, column ? m.sx : m.sy));
+      ]);
+      candidates.add(cand);
+      selected.add((column, axis.position, column ? m.sx : m.sy, cand));
     }
   }
 
@@ -1207,11 +1336,16 @@ void _collectDimCandidates({
     // map is monotone).
     final axis = nearestAxisLow(
         axes, vertical ? (r.a.x + r.c.x) / 2 : (r.a.y + r.c.y) / 2)!;
-    if (selected.any((s) =>
-        s.$1 == vertical &&
-        s.$2 == axis.position &&
-        (s.$3 - coord).abs() <= mmPx)) {
-      continue;
+    // A run that repeats a point group's tie is kept as that candidate's
+    // FALLBACK only (round K fix): placed when the group's found no slot.
+    _DimCandidate? duplicates;
+    for (final s in selected) {
+      if (s.$1 == vertical &&
+          s.$2 == axis.position &&
+          (s.$3 - coord).abs() <= mmPx) {
+        duplicates = s.$4;
+        break;
+      }
     }
     // The end with the lower along-run coordinate first, so the stations do
     // not depend on which way the run was drawn.
@@ -1228,7 +1362,6 @@ void _collectDimCandidates({
           clearMm: 0.0,
           id: r.e.id,
         ),
-    ]));
-    selected.add((vertical, axis.position, coord));
+    ], fallbackOf: duplicates));
   }
 }
