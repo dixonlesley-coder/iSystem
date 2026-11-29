@@ -1,0 +1,109 @@
+// Consultant-draft round N-0 — the composed strings the drawing pre-check
+// (`tool/ref_drawings_precheck.py`) matches, for one drawing language, and
+// the facts of a project that tell the pre-check a check MUST find a
+// candidate (the zero-candidate rule). Written beside each exported set as
+// `drawing_tokens.json` by `reference_drawing_set_export_test.dart`, so the
+// pre-check never matches a hard-coded literal the sheets no longer print.
+//
+// Every entry is composed by the SAME function or table the sheet builders
+// print through (the stamps through `planOverlapWarning` /
+// `sldLegibilityWarning`, the headers through `DrawingStrings`); a string a
+// builder still prints as a literal is written here as that literal, and
+// moves to the table in the round-N stage that keys it.
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:mechx/store/electrical_store.dart';
+import 'package:mechx/store/network_store.dart';
+import 'package:mechx_engine/electrical/genset_backup.dart'
+    show gensetBackupDemandW;
+import 'package:mechx_engine/network/network.dart' show NodeComponent;
+import 'package:mechx_engine/report/drawing_strings.dart';
+import 'package:mechx_engine/report/plan_annotation_layout.dart'
+    show planOverlapWarning;
+import 'package:mechx_engine/report/sld_sheet.dart' show sldLegibilityWarning;
+
+/// The part of a bilingual stamp a reader of [language] sees first (the
+/// stamp text up to its ` / ` or ` - ` second clause), with the number
+/// [probe] replaced by `{name}`.
+String _stampTemplate(String stamp, String probe, String name) {
+  var t = stamp;
+  final cut = [' / ', ' - ']
+      .map((s) => t.indexOf(s))
+      .where((i) => i > 0)
+      .fold<int>(t.length, (a, b) => a < b ? a : b);
+  t = t.substring(0, cut);
+  return t.replaceFirst(probe, '{$name}');
+}
+
+/// The token map of [language] (see the file comment).
+Map<String, Object?> drawingTokensFor(DrawingLanguage language,
+    {Map<String, bool> features = const {}}) {
+  final t = DrawingStrings(language);
+  String tb(DwgText k) => t.titleBlockLabel(k);
+  // `{to}` / `{from}` filled empty: the mark's fixed words.
+  String lead(DwgText k, String arg) =>
+      t.callout(k, {arg: ''}).trim();
+  final overlap = planOverlapWarning(9876)!;
+  final belowMin = sldLegibilityWarning(6.4)!;
+  return {
+    'language': language.storageName,
+    'titleBlock': {
+      'PROJECT': tb(DwgText.tbProject),
+      'TITLE': tb(DwgText.tbTitle),
+      'DWG NO': tb(DwgText.tbDwgNo),
+      'REV': tb(DwgText.tbRev),
+      'SCALE': tb(DwgText.tbScale),
+      'DATE': tb(DwgText.tbDate),
+      'DRAWN': tb(DwgText.tbDrawn),
+      'CHECKED': tb(DwgText.tbChecked),
+      'APPROVED': tb(DwgText.tbApproved),
+      'SHEET': tb(DwgText.tbSheet),
+      'ADDRESS': tb(DwgText.tbAddress),
+      'OWNER': tb(DwgText.tbOwner),
+      'CLIENT': tb(DwgText.tbClient),
+      'CONSULTANT': tb(DwgText.tbConsultant),
+      'STATUS': tb(DwgText.tbStatus),
+    },
+    'revTable': [
+      tb(DwgText.tbRev),
+      tb(DwgText.tbRevDate),
+      tb(DwgText.tbRevDescription),
+    ],
+    // `DrawingChrome.sheetCounter` (a literal until round N-4).
+    'sheetCounter': '{i} of {n}',
+    // The E-201 incomer line (a literal until round N-2).
+    'incomer': 'Incomer',
+    // The genset's backed share (a literal until round N-2).
+    'backs': 'backs {a} of {b} kW ({p}%)',
+    'branches': t.callout(DwgText.branchesHeader),
+    'roof': t.callout(DwgText.levelRoof),
+    'pipeKeyTitle': t.header(DwgText.pipeKeyTitle),
+    'pipeKeyRule': t.note(DwgText.pipeKeyRule),
+    'pipeKeyColKey': t.header(DwgText.pipeKeyColKey),
+    'pipeKeyColTag': t.header(DwgText.pipeKeyColTag),
+    'pipeKeyColLength': t.header(DwgText.pipeKeyColLength),
+    'pipeKeyColLevel': t.header(DwgText.pipeKeyColLevel),
+    'continuedTo': lead(DwgText.continuedTo, 'to'),
+    'continuedFrom': lead(DwgText.continuedFrom, 'from'),
+    'stampOverlap': _stampTemplate(overlap, '9876', 'n'),
+    'stampBelowMin': _stampTemplate(belowMin, '6.4', 'pt'),
+    'features': features,
+  };
+}
+
+/// What the project HAS, read from the solved providers: a board (E-201 and
+/// the panel schedule print an incomer), a genset with a backed load (the
+/// overview / riser print its backed share), a roof tank (the water riser
+/// prints the roof level).
+Map<String, bool> drawingFeaturesOf(ProviderContainer c) {
+  final result = c.read(electricalResultProvider);
+  final project = c.read(electricalProjectProvider);
+  final hasGenset = project.sources?.generator != null &&
+      result.supply.demandW > 0 &&
+      gensetBackupDemandW(project, result).watts > 0;
+  final net = c.read(sizingNetworkProvider);
+  return {
+    'boards': result.order.isNotEmpty,
+    'genset': hasGenset,
+    'roofTank': net.nodes.any((n) => n.component == NodeComponent.roofTank),
+  };
+}

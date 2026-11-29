@@ -46,6 +46,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mechx/store/app_state.dart';
 import 'package:mechx/store/design_issues_store.dart'
     show exportHasZeroLengthEdgesProvider;
+import 'package:mechx/store/document_control_store.dart'
+    show documentControlProvider;
 import 'package:mechx/store/electrical_store.dart';
 import 'package:mechx/ui/electrical/electrical_export.dart'
     show exportElectricalPanelSchedulesPdf;
@@ -62,6 +64,7 @@ import '../packages/mechx_engine/test/reference/arch_lettering.dart'
     show archLabelStrokes, archTextWidth;
 import '../packages/mechx_engine/test/reference/reference_building.dart'
     show ReferenceSheet;
+import 'drawing_tokens.dart';
 import 'reference_drawing_loader.dart';
 
 final bool _enabled = Platform.environment['REF_EXPORT'] == '1';
@@ -280,6 +283,13 @@ void main() {
       }
       final files = dir.listSync().whereType<File>().toList();
       expect(files, isNotEmpty);
+      // Consultant-draft round N-0 — the composed strings the pre-check
+      // matches, in the set's drawing language, and what the project has
+      // (the zero-candidate rule).
+      File('${dir.path}/drawing_tokens.json').writeAsStringSync(
+          const JsonEncoder.withIndent(' ').convert(drawingTokensFor(
+              c.read(documentControlProvider).drawingLanguage,
+              features: drawingFeaturesOf(c))));
       // Consultant-draft round K-7 — the manifest the pre-check class GR1
       // reads: the axes each sheet's grid holds (one label, one building
       // line, on every sheet).

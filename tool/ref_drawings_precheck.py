@@ -129,6 +129,78 @@ BG2_NAME_WHOLE = 0.97
 # stroke of an issued plan keeps from the sheet frame and the strip.
 FM1_MIN_MM = 4.0
 
+# Consultant-draft round N-0 — the composed strings the scripted checks
+# match, per set. `test/reference_drawing_set_export_test.dart` writes them
+# from the engine's drawing string table (`drawing_tokens.json`, for the
+# set's language) so a check never matches a hard-coded literal the sheets
+# no longer print; without the file the defaults below (today's literals of
+# a bilingual set) apply. `features` states what the building HAS, so a
+# check that finds no candidate where the feature exists FAILS instead of
+# passing vacuously (the zero-candidate rule).
+TOK_DEFAULTS = {
+    'language': 'bilingual',
+    'titleBlock': {k: k for k in TB_LABELS + TB_OPTIONAL},
+    'revTable': ['REV', 'DATE', 'DESCRIPTION'],
+    'sheetCounter': '{i} of {n}',
+    'incomer': 'Incomer',
+    'backs': 'backs {a} of {b} kW ({p}%)',
+    'branches': 'CABANG',
+    'roof': 'ATAP',
+    'pipeKeyTitle': 'KETERANGAN PIPA / PIPE KEY',
+    'pipeKeyRule': 'tag sama = kunci sama',
+    'pipeKeyColKey': 'NO / KEY',
+    'pipeKeyColTag': 'TAG',
+    'pipeKeyColLength': 'PANJANG / LENGTH',
+    'pipeKeyColLevel': 'ELEVASI / LEVEL',
+    'continuedTo': 'LANJUT KE',
+    'continuedFrom': 'LANJUTAN DARI',
+    'stampOverlap': 'PERHATIAN: {n} label bertumpuk',
+    'stampBelowMin': 'PERHATIAN: label tercetak {pt} pt',
+    'features': {},
+}
+TOK = dict(TOK_DEFAULTS)
+
+
+def load_tokens(bdir):
+    """Round N-0 - the set's `drawing_tokens.json` over the defaults."""
+    global TOK
+    TOK = dict(TOK_DEFAULTS)
+    f = os.path.join(bdir, 'drawing_tokens.json')
+    if os.path.exists(f):
+        with open(f, encoding='utf-8') as fh:
+            TOK.update(json.load(fh))
+    return TOK
+
+
+def tok_regex(template, groups):
+    """A token template ('PERHATIAN: {n} label ...') as a regex: literal
+    text escaped (any run of spaces matches any whitespace), each
+    `{name}` replaced by `groups[name]` (a capturing pattern)."""
+    out, pos = [], 0
+    for m in re.finditer(r'\{(\w+)\}', template):
+        out.append(r'\s+'.join(re.escape(w) for w in
+                                re.split(r'\s+', template[pos:m.start()])))
+        out.append(groups.get(m.group(1), r'(\S+)'))
+        pos = m.end()
+    out.append(r'\s+'.join(re.escape(w) for w in
+                            re.split(r'\s+', template[pos:])))
+    return ''.join(out)
+
+
+def tb_label(key):
+    """The printed title-block label of canonical row [key]."""
+    return TOK['titleBlock'].get(key, key)
+
+
+def tb_labels():
+    """Every printed title-block label (canonical order)."""
+    return [tb_label(k) for k in TB_LABELS + TB_OPTIONAL]
+
+
+def feature(name):
+    return bool(TOK.get('features', {}).get(name))
+
+
 # Units / tags that stay as written in an upper-case title.
 TX1_UNIT_TOKENS = {'mm', 'm', 'cm', 'L', 'l', 'L/s', 'kPa', 'Pa', 'kW', 'W',
                    'kVA', 'V', 'A', 'kA', 'h', 's', 'min', 'pt', 'of'}
@@ -158,34 +230,47 @@ def norm_title(s):
 
 
 # ── title block ──────────────────────────────────────────────────────────────
+def sheet_counter_re(anchored=False):
+    """Round N-0 - the SHEET row's value ('1 of 12') as a regex with the
+    two numbers captured, from the set's token."""
+    r = tok_regex(TOK['sheetCounter'], {'i': r'(\d+)', 'n': r'(\d+)'})
+    return f'^{r}$' if anchored else r
+
+
 def title_block(text):
     lines = [l.strip() for l in text.splitlines()]
+    proj = re.escape(tb_label('PROJECT'))
     # A drawing label on the PROJECT row's baseline ('4.0 m PROJECT ...')
     # is merged into that line by `pdftotext -raw`: start the row at PROJECT.
-    lines = [re.sub(r'^.*?\s(?=PROJECT(\s|$))', '', l)
-             if re.search(r'\sPROJECT(\s|$)', l) and not l.startswith('PROJECT')
+    lines = [re.sub(rf'^.*?\s(?={proj}(\s|$))', '', l)
+             if re.search(rf'\s{proj}(\s|$)', l) and
+             not l.startswith(tb_label('PROJECT'))
              else l for l in lines]
-    starts = [i for i, l in enumerate(lines) if re.match(r'^PROJECT(\s|$)', l)]
+    starts = [i for i, l in enumerate(lines) if re.match(rf'^{proj}(\s|$)', l)]
     if not starts:
         return None
     i0 = starts[-1]
-    tb = OrderedDict((k, None) for k in TB_LABELS + TB_OPTIONAL)
+    keys = TB_LABELS + TB_OPTIONAL
+    tb = OrderedDict((k, None) for k in keys)
+    # Longest printed label first ('NO. GAMBAR' before a shorter prefix).
+    by_label = sorted(((tb_label(k), k) for k in keys),
+                      key=lambda e: -len(e[0]))
+    counter = sheet_counter_re()
     cur = None
     for l in lines[i0:i0 + 48]:
-        hit = None
-        for k in TB_LABELS + TB_OPTIONAL:
-            if l == k or l.startswith(k + ' '):
-                hit = k
+        hit, lab = None, None
+        for lb, k in by_label:
+            if l == lb or l.startswith(lb + ' '):
+                hit, lab = k, lb
                 break
         # Round G — a wrapped TITLE value's second line may itself read
         # 'SHEET' ('SAMPUL / COVER' + 'SHEET'): the SHEET row always
         # carries 'i of n'.
-        if hit == 'SHEET' and cur == 'TITLE' and \
-                not re.search(r'\d+\s+of\s+\d+', l):
+        if hit == 'SHEET' and cur == 'TITLE' and not re.search(counter, l):
             hit = None
         if hit:
             cur = hit
-            v = l[len(hit):].strip()
+            v = l[len(lab):].strip()
             tb[hit] = v if v else (tb[hit] or '')
             if hit == 'SHEET':
                 break
@@ -194,8 +279,9 @@ def title_block(text):
     # The revision table (round A) prints directly BEFORE the PROJECT row:
     # its header 'REV DATE DESCRIPTION' then one line per printed row.
     rev = None
+    head = r'\s+'.join(re.escape(w) for w in TOK['revTable'])
     for j in range(i0 - 1, max(-1, i0 - 20), -1):
-        if re.match(r'^REV\s+DATE\s+DESCRIPTION$', lines[j]):
+        if re.match(rf'^{head}$', lines[j]):
             rev = [l for l in lines[j + 1:i0] if l]
             break
     tb['_REVTABLE'] = rev
@@ -422,7 +508,7 @@ def plan_signature(text, floor_name):
     floor name, per-floor tags `-L5`, levels `+21.00`, numbers, counters), so
     typical floors that differ only in their floor collapse to one type."""
     t = text
-    i = t.rfind('PROJECT')
+    i = t.rfind(tb_label('PROJECT'))
     if i > 0:
         t = t[:i]
     if floor_name:
@@ -475,7 +561,8 @@ def figures(bdir, project, drawing_pdfs):
             f'"<DN>-{code}-" labels {r}'
             + (f'; BOM vs plan differ on {diff_bp}' if diff_bp else '')
             + (f'; not on riser SLD: {missing_r}' if missing_r else ''))
-    rx = r'Incomer (MCCB|MCB|ACB) [A-D]?(\d+)A/(\d)P (\S+?)kA'
+    rx = re.escape(TOK['incomer']) + \
+        r' (MCCB|MCB|ACB) [A-D]?(\d+)A/(\d)P (\S+?)kA'
     sched = pdftext(p('panel-schedules.pdf'), 1) \
         if os.path.exists(p('panel-schedules.pdf')) else ''
     sld = pdftext(p('electrical-sld.pdf'), 1) \
@@ -492,8 +579,18 @@ def figures(bdir, project, drawing_pdfs):
     if m:
         vals['electrical report'] = f'{m.group(1)} A {m.group(2)} ' \
                                     f'{m.group(3)}P {m.group(4)} kA'
-    if not vals:
+    if not vals and not feature('boards'):
         out.append('- 24 main incomer: N-A (no electrical panels)')
+    elif feature('boards') and ('electrical SLD' not in vals or
+                                'panel schedule' not in vals and sched):
+        # Round N-0 - the zero-candidate rule: a project with boards prints
+        # its incomer on E-201 (and the panel schedule when issued); a
+        # pattern that finds none is a parser gone blind, not a pass.
+        out.append('- 24 main incomer (first board): FAIL - the project has '
+                   f'boards but no "{TOK["incomer"]} <device>" line was '
+                   'found on ' + ', '.join(
+                       n for n in ('electrical SLD', 'panel schedule')
+                       if n not in vals and (n != 'panel schedule' or sched)))
     else:
         ok = len(set(vals.values())) == 1 and len(vals) >= 2
         miss = [n for n in ('panel schedule', 'electrical SLD',
@@ -1629,16 +1726,21 @@ def key_table_rows(pdf):
     with pdfplumber.open(pdf) as doc:
         for i, pg in enumerate(doc.pages, 1):
             ws = pg.extract_words(keep_blank_chars=True, x_tolerance=1.5)
-            heads = [w for w in ws if w['text'].strip() == 'KEY']
+            # Round N-0 - the column heads as the set prints them (the
+            # token table; the pre-round-G 'KEY' / 'SIZE-SERVICE' heads
+            # still read).
+            kh = {TOK['pipeKeyColKey'], 'KEY'}
+            th = (TOK['pipeKeyColTag'], 'SIZE-SERVICE')
+            lh = {TOK['pipeKeyColLength'], 'LENGTH'}
+            vh = {TOK['pipeKeyColLevel'], 'LEVEL'}
+            heads = [w for w in ws if w['text'].strip() in kh]
             for h in heads:
                 row = [w for w in ws if abs(w['top'] - h['top']) < 0.5
                        and w['x0'] > h['x0']]
-                tag = next((w for w in row if w['text'].startswith(
-                    'SIZE-SERVICE')), None)
-                ln = next((w for w in row if w['text'].strip() == 'LENGTH'),
-                          None)
-                lv = next((w for w in row if w['text'].strip() == 'LEVEL'),
-                          None)
+                tag = next((w for w in row if w['text'].strip() == th[0] or
+                            w['text'].startswith(th[1])), None)
+                ln = next((w for w in row if w['text'].strip() in lh), None)
+                lv = next((w for w in row if w['text'].strip() in vh), None)
                 if not (tag and ln and lv):
                     continue
                 nxt = [w['x0'] for w in heads if abs(w['top'] - h['top'])
@@ -1688,20 +1790,39 @@ def round6_checks(bdir, project, pages, emit, lines):
     floors = plan_tag_floors(bdir, project)
     for f in risers:
         bad, n = [], 0
-        for (pgno, key, tag, _, level) in key_table_rows(f):
+        rows = key_table_rows(f)
+        # Round N-0 - the zero-candidate rule: a riser printing a pipe-key
+        # table whose rows the parser cannot read is a blind check.
+        if not rows and nows(TOK['pipeKeyTitle']) in nows(pdftext(f)):
+            emit('T1', 'FAIL', short(stem_of(f), project),
+                 f'the sheet prints "{TOK["pipeKeyTitle"]}" but no key row '
+                 'was read (column heads not found)')
+            continue
+        for (pgno, key, tag, _, level) in rows:
             m = EQUIP_TAG.match(tag)
             if not m or m.group(1) not in floors or ',' in level:
                 continue
             n += 1
             # A roof tank parks on the roof band (ATAP) of the top floor.
-            if level == 'ATAP' and m.group(1).startswith('TK-'):
+            if level == TOK['roof'] and m.group(1).startswith('TK-'):
                 continue
             if level and level not in floors[m.group(1)]:
                 bad.append(f'p{pgno} key {key} {m.group(1)} LEVEL {level}, '
                            f'plan {"/".join(sorted(floors[m.group(1)]))}')
         emit('T1', 'FAIL' if bad else 'PASS', short(stem_of(f), project),
              '; '.join(bad[:6]) if bad else f'{n} keyed equipment rows on '
-             'their plan floor')
+             f'their plan floor ({len(rows)} key rows read)')
+
+    # Round N-0 - the roof band the T1 exception reads: a building with a
+    # roof tank prints the roof level word on its water riser.
+    if feature('roofTank'):
+        roofed = [f for f in risers if re.search(
+            r'(^|\n)' + re.escape(TOK['roof']) + r'(\s|$)', pdftext(f))]
+        emit('T1', 'PASS' if roofed else 'FAIL', 'roof band',
+             f'"{TOK["roof"]}" printed on '
+             + ', '.join(short(stem_of(f), project) for f in roofed)
+             if roofed else f'the building has a roof tank but no riser '
+             f'prints the roof level "{TOK["roof"]}"')
 
     # T2 - the pump-set detail names each mover as the schedule does: per
     # duty (Q, H) the TRANSFER captions equal the schedule's transfer rows.
@@ -1734,6 +1855,7 @@ def round6_checks(bdir, project, pages, emit, lines):
               'continuation marks']
     for f in risers:
         miss, stack = [], []
+        ncount = [0]
         keyrows = defaultdict(list)
         for (pgno, _, tag, _, _) in key_table_rows(f):
             keyrows[pgno].append(tag)
@@ -1745,7 +1867,7 @@ def round6_checks(bdir, project, pages, emit, lines):
                 # column's words come out interleaved ('U', 'ri', 'ory x2').
                 ws = pg.extract_words(keep_blank_chars=True, x_tolerance=1.5,
                                       y_tolerance=1.5)
-                hd = [w for w in ws if w['text'].strip() == 'BRANCHES']
+                hd = [w for w in ws if w['text'].strip() == TOK['branches']]
                 kinds = []
                 for h in hd:
                     lh = h['bottom'] - h['top']
@@ -1760,6 +1882,15 @@ def round6_checks(bdir, project, pages, emit, lines):
                         kinds.append((w, re.sub(r' x\d+$', '',
                                                 w['text'].strip())))
                 inlist = {id(w) for w, _ in kinds}
+                # Round N-0 - the zero-candidate rule: a collapsed terminal
+                # count ('WC x2') prints under a BRANCHES header; a page that
+                # prints counts but no header the parser can see is a blind
+                # check, not a pass.
+                if not hd and any(re.search(r'\S x\d+$', w['text'].strip())
+                                  for w in ws):
+                    miss.append(f'p{i} no "{TOK["branches"]}" header found '
+                                'beside the collapsed counts')
+                ncount[0] += len(kinds)
                 labels = [w['text'].strip() for w in ws if id(w) not in inlist]
                 labels += keyrows.get(i, [])
                 for _, k in kinds:
@@ -1774,10 +1905,10 @@ def round6_checks(bdir, project, pages, emit, lines):
                 # (Round G: the TAG column header reads 'TAG'.)
                 tagx = [w['x0'] for w in ws
                         if w['text'].startswith('SIZE-SERVICE') or
-                        w['text'].strip() == 'TAG']
+                        w['text'].strip() == TOK['pipeKeyColTag']]
                 marks = [w for w in ws
-                         if w['text'].strip().startswith(('LANJUT KE',
-                                                          'LANJUTAN DARI'))
+                         if w['text'].strip().startswith(
+                             (TOK['continuedTo'], TOK['continuedFrom']))
                          and not any(abs(w['x0'] - x) < 2 for x in tagx)]
                 for a in range(len(marks)):
                     for b in range(a + 1, len(marks)):
@@ -1789,7 +1920,8 @@ def round6_checks(bdir, project, pages, emit, lines):
                             stack.append(f'p{i} "{m1["text"].strip()}"')
         emit('T3', 'FAIL' if miss else 'PASS', short(stem_of(f), project),
              'listed, not drawn: ' + ', '.join(sorted(set(miss))[:8])
-             if miss else 'every BRANCHES kind is drawn')
+             if miss else f'every {TOK["branches"]} kind is drawn '
+             f'({ncount[0]} listed)')
         emit('T8', 'FAIL' if stack else 'PASS', short(stem_of(f), project),
              'stacked marks: ' + ', '.join(sorted(set(stack))[:8])
              if stack else 'no stacked continuation marks')
@@ -1850,14 +1982,27 @@ def round6_checks(bdir, project, pages, emit, lines):
         bad6 += [f'{k} x{n}' for k, n in svc.items() if n > 1]
     emit('C6', 'FAIL' if bad6 else 'PASS', 'M-601',
          '; '.join(bad6) if bad6 else 'one numbering; fire rows distinct')
-    bad8 = []
+    bad8, shares = [], 0
+    share_re = tok_regex(TOK['backs'], {'a': r'[\d.]+', 'b': r'[\d.]+',
+                                        'p': r'\d+'})
+    word = TOK['backs'].split('{')[0].strip()
     for pat in ('*-electrical-overview-sld.pdf', '*-electrical-riser.pdf'):
         f = one(pat)
-        if f and re.search(r'backs \d+% of load', pdftext(f)):
+        if not f:
+            continue
+        t = pdftext(f).replace('\n', ' ')
+        if re.search(re.escape(word) + r' \d+% of load', t):
             bad8.append(f'{short(stem_of(f), project)}: rating printed as '
                         'the backed share')
+        shares += len(re.findall(share_re, t))
+    # Round N-0 - the zero-candidate rule: a project with a genset prints
+    # its backed share; finding none means the pattern went blind.
+    if feature('genset') and shares == 0:
+        bad8.append(f'the project has a genset but no "{TOK["backs"]}" '
+                    'share was found on the overview / riser')
     emit('C8', 'FAIL' if bad8 else 'PASS', 'genset backed share',
-         '; '.join(bad8) if bad8 else 'no rating-as-share label')
+         '; '.join(bad8) if bad8 else
+         f'no rating-as-share label ({shares} backed-share labels)')
     fams = r'\b(NYY|NYM|FRC|NYYHY|NYA|N2XSY|NA2XY|N2XY|NYFGbY)\b'
     sld = one('*-electrical-sld.pdf')
     if sld and cov:
@@ -2031,6 +2176,7 @@ def run_building(root, b):
     dl = parse_drawing_list(cover[0])
 
     # Per-page facts.
+    load_tokens(bdir)
     pages = []  # dict per page
     for pdf in pdfs:
         st = stem_of(pdf)
@@ -2162,7 +2308,7 @@ def run_building(root, b):
             continue
         need = list(TB_LABELS)
         empty = [k for k in need if not (tb.get(k) or '').strip()]
-        sm = re.match(r'^(\d+) of (\d+)$', tb.get('SHEET') or '')
+        sm = re.match(sheet_counter_re(anchored=True), tb.get('SHEET') or '')
         if sm and not (1 <= int(sm.group(1)) <= int(sm.group(2))):
             empty.append('SHEET(i>n)')
         if sm is None and 'SHEET' not in empty:
@@ -2186,11 +2332,12 @@ def run_building(root, b):
         mn = min(s for _, s in pg['words'])
         # Fix round F3 - a sheet stamping the legibility warning is a
         # mark-up on an issued sheet: FAIL it whatever the measured size.
-        st = re.search(r'PERHATIAN:\s*label tercetak\s*([\d.]+)\s*pt',
+        st = re.search(tok_regex(TOK['stampBelowMin'],
+                                 {'pt': r'([\d.]+)', 'min': r'[\d.]+'}),
                        pg['text'].replace('\n', ' '))
         if st:
             emit(5, 'FAIL', lab, f'sheet stamps the legibility warning '
-                 f'"label tercetak {st.group(1)} pt" (min {mn:.2f} pt)')
+                 f'"{st.group(0)}" (min {mn:.2f} pt)')
             continue
         small = sorted({(round(s, 2), -len(t), t) for t, s in pg['words']
                         if s < MIN_PT - 1e-6})
@@ -2210,7 +2357,7 @@ def run_building(root, b):
                 kt_hits[(stem_of(pdf), n)] = h
     for pg in pages:
         lab = f'{short(pg["stem"], project)} p{pg["page"]}'
-        m = re.search(r'PERHATIAN:\s*(\d+)\s*label bertumpuk',
+        m = re.search(tok_regex(TOK['stampOverlap'], {'n': r'(\d+)'}),
                       pg['text'].replace('\n', ' '))
         kh = kt_hits.get((pg['stem'], pg['page']))
         if kh:
@@ -2328,8 +2475,7 @@ def run_building(root, b):
                 on = True
                 continue
             if on:
-                if not st or st.startswith(tuple(TB_LABELS)) or \
-                        st.startswith('CLIENT'):
+                if not st or st.startswith(tuple(tb_labels())):
                     on = False
                     continue
                 idx.append(i)
@@ -2436,7 +2582,7 @@ def run_building(root, b):
             continue
         last = sp[-1]
         body = [l.strip() for l in last['text'].splitlines()
-                if l.strip() and not l.strip().startswith(tuple(TB_LABELS))
+                if l.strip() and not l.strip().startswith(tuple(tb_labels()))
                 and not re.search(r'Page \d+ of \d+$', l.strip())
                 and not l.strip().startswith(('Tag ', 'CLIENT'))]
         lab = f'{short(st, project)} p{last["page"]}'
@@ -3407,8 +3553,10 @@ def run_building(root, b):
         # Consultant-draft round M — a long title wrapped over several lines
         # of the title-block cell (between the TITLE and DWG NO labels) reads
         # as one line.
-        t = re.sub(r'(?m)^TITLE\n((?:.+\n){2,}?)(?=DWG NO\b)',
-                   lambda m: 'TITLE\n' + ' '.join(m.group(1).split()) + '\n',
+        tl_, dn_ = tb_label('TITLE'), tb_label('DWG NO')
+        t = re.sub(rf'(?m)^{re.escape(tl_)}\n((?:.+\n){{2,}}?)'
+                   rf'(?={re.escape(dn_)}\b)',
+                   lambda m: tl_ + '\n' + ' '.join(m.group(1).split()) + '\n',
                    t)
         t = re.sub(r'\s*\n\s*(?=[/&] )', ' ', t)
         t = re.sub(r'(?<=[/&])\s*\n\s*', ' ', t)
@@ -3421,7 +3569,9 @@ def run_building(root, b):
             for ln in t.splitlines():
                 # The title-block field labels are the row keys (English on
                 # a bilingual set, by design) — not headers.
-                if re.match(r'^(SCALE|PROJECT|TITLE|DATE)\b', ln):
+                if re.match(r'^(' + '|'.join(re.escape(tb_label(k)) for k in
+                                             ('SCALE', 'PROJECT', 'TITLE',
+                                              'DATE')) + r')\b', ln):
                     continue
                 pi, pe = word(i, ln), word(e, ln)
                 if lang == 'bilingual' and pe >= 0 and not (
