@@ -1693,3 +1693,12 @@ title-block cell as one line (the waste / vent title wraps to five lines).
 
 Sheets looked at (rasterised): house M-202, shophouse M-205 (two cassette
 units on Lantai 1, nothing else on the sheet).
+
+Stages M-3 / M-4: the system sheets are drawn in the schematic style - level
+name and FFL on both sides of every floor line with a level datum (RS3), a
+take-off dot at a branch junction (none where a riser just passes a floor),
+and each riser run's id in a bubble at its top and bottom (RS4). The
+pre-check also caught a stage M-2 defect: the bilingual M-202 title printed
+at 6.12 pt in a full Daftar Gambar (now wrapped onto a second row height).
+Sheets looked at (rasterised): house M-201 / M-202, apartment M-205, office
+G-002, tower M-201 (first and last page).

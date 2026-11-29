@@ -88,11 +88,17 @@ class SldLabel extends SldPrim {
   /// grows into the drawing instead of past the sheet. Default false ⇒
   /// byte-identical.
   final bool growLeft;
+
+  /// Consultant-draft round M — a CENTRED label (a riser id in its bubble):
+  /// grown by the plot fit about its centre, so it stays centred in the
+  /// circle drawn round it. Default false ⇒ byte-identical.
+  final bool growCentred;
   const SldLabel(this.x, this.y, this.text,
       {this.size = 9,
       this.bold = false,
       this.role = SldRole.normal,
-      this.growLeft = false});
+      this.growLeft = false,
+      this.growCentred = false});
 }
 
 class SldCircle extends SldPrim {

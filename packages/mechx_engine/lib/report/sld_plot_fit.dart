@@ -86,10 +86,15 @@ _Box _labelBox(SldLabel l, double size) => _Box(
 /// label — the x that keeps its right edge where it is at its drawn size.
 double _labelLeftAt(SldLabel l, double size) => l.growLeft
     ? l.x + helveticaTextWidth(l.text, l.size) - helveticaTextWidth(l.text, size)
-    : l.x;
+    : l.growCentred
+        ? l.x +
+            (helveticaTextWidth(l.text, l.size) -
+                    helveticaTextWidth(l.text, size)) /
+                2
+        : l.x;
 
 /// [_labelBox] of [l] grown to [size] about its anchor edge.
-_Box _grownBox(SldLabel l, double size) => l.growLeft
+_Box _grownBox(SldLabel l, double size) => l.growLeft || l.growCentred
     ? _labelBox(
         SldLabel(_labelLeftAt(l, size), l.y, l.text, size: l.size), size)
     : _labelBox(l, size);
@@ -251,7 +256,11 @@ SldSheet floorSldLabels(SldSheet sheet, double floorSize) {
     final size = sizeOf[i]!;
     if (size > l.size + 1e-9) {
       out[i] = SldLabel(_labelLeftAt(l, size), l.y, l.text,
-          size: size, bold: l.bold, role: l.role, growLeft: l.growLeft);
+          size: size,
+          bold: l.bold,
+          role: l.role,
+          growLeft: l.growLeft,
+          growCentred: l.growCentred);
     }
   }
   return _withTextBounds(sheet, out);

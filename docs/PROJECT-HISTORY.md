@@ -1300,3 +1300,18 @@ Moved out of `CLAUDE.md` (2026-11-09) so agents do not load it on every turn. Re
 - App lifecycle: the root `ProviderContainer` and autosave `Timer` in `main`
   live for the whole process and are not explicitly disposed (fine for a
   single-window desktop app; revisit if multi-window).
+- **Round M follow-up (dated debt, 2026-11-28).** The issued riser set is one
+  schematic per system (M-201..M-205, schematic style), but the combined
+  overview (the Riser view's 'All' export) and the calc / MEP report figures
+  still draw the CLASSIC riser. Follow-up: move the overview and the report
+  figures to `MechRiserStyle.schematic`, then delete the classic branches,
+  the builder's `focus` parameter, `SldDxfLayers.forRiser` and the legacy
+  level literals ('ATAP', 'BAGIAN', 'BRANCHES', 'PLANT'). Residuals: M-203
+  has no rainwater outfall terminus (the model has none, none is invented);
+  only M-201 carries a notes block (no fire-zone / pump basis notes on
+  M-204, no fan-duty notes on M-205); a system sheet paginates over every
+  building level even where its system draws on one floor (the apartment's
+  M-205 is two pages for two split units on Lantai 7); the spec's "riser
+  pin" (riser end in a spread group's middle slot) was NOT adopted — the
+  Round L rule (the riser end keeps the column x, the group spreads away from
+  it in pipe order) already keeps every such riser straight.

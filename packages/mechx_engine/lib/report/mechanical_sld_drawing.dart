@@ -418,33 +418,41 @@ SldSheet buildMechanicalRiserSld({
   // Drawing review S3 — then a wider fan-out / service-lane / column PITCH
   // (x1.25 .. x3, each with the band steps): the first step that clears
   // wins ([riserPitchEscalation]).
-  SldSheet at(double h, double p, {bool plantRow = false}) =>
-      _buildMechanicalRiserSld(
-        network: network,
-        sizing: sizing,
-        building: building,
-        focus: focus,
-        downfeed: downfeed,
-        supplyNote: supplyNote,
-        equipmentDetailByNodeId: equipmentDetailByNodeId,
-        edgeLengths: edgeLengths,
-        notes: notes,
-        detailCallouts: detailCallouts,
-        hotWaterRecirc: hotWaterRecirc,
-        nodeTags: nodeTags,
-        transferPumpNodeIds: transferPumpNodeIds,
-        fireBreakTankIds: fireBreakTankIds,
-        floorRange: floorRange,
-        extras: extras,
-        columnPart: columnPart,
-        bandH: h,
-        pitchScale: p,
-        plantRow: plantRow,
-        plantSplit: plant == MechRiserPlant.split,
-        language: language,
-        services: services,
-        style: style,
-      );
+  SldSheet at(double h, double p, {bool plantRow = false}) {
+    SldSheet build(Set<String> classicIds) => _buildMechanicalRiserSld(
+          network: network,
+          sizing: sizing,
+          building: building,
+          focus: focus,
+          downfeed: downfeed,
+          supplyNote: supplyNote,
+          equipmentDetailByNodeId: equipmentDetailByNodeId,
+          edgeLengths: edgeLengths,
+          notes: notes,
+          detailCallouts: detailCallouts,
+          hotWaterRecirc: hotWaterRecirc,
+          nodeTags: nodeTags,
+          transferPumpNodeIds: transferPumpNodeIds,
+          fireBreakTankIds: fireBreakTankIds,
+          floorRange: floorRange,
+          extras: extras,
+          columnPart: columnPart,
+          bandH: h,
+          pitchScale: p,
+          plantRow: plantRow,
+          plantSplit: plant == MechRiserPlant.split,
+          language: language,
+          services: services,
+          style: style,
+          classicIdEdges: classicIds,
+        );
+    final first = build(const {});
+    // Consultant-draft round M (S3) — a run whose bubble found no slot is
+    // re-drawn with its id among the tags (the classic way), not last.
+    final failed = _riserIdFallbacks[first];
+    return failed == null ? first : build(failed);
+  }
+
   final lone = floorRange != null && floorRange.lo == floorRange.hi;
   // Drawing backlog L-2 (2026-11-13) — a SHORT multi-floor page (at most
   // [kMechRiserEscalationMaxFloors] storeys, the whole riser of a low-rise
@@ -492,6 +500,12 @@ SldSheet buildMechanicalRiserSld({
 /// the issued per-system schematic: floor lines across the sheet with the
 /// level name and FFL on BOTH sides and a level datum (stage M-3).
 enum MechRiserStyle { classic, schematic }
+
+/// Consultant-draft round M (S3) — the riser edges of a schematic page whose
+/// run found no bubble slot (their id printed last, as a fallback); the
+/// public builder re-draws such a page with those ids placed the classic
+/// way, among the tags.
+final Expando<Set<String>> _riserIdFallbacks = Expando<Set<String>>();
 
 /// Drawing backlog I-2 — how a lone floor page draws its plant group:
 /// [auto] in its own row when that keys fewer plant items at no size cost
@@ -945,9 +959,11 @@ SldSheet _buildMechanicalRiserSld({
   DrawingLanguage language = kDefaultDrawingLanguage,
   Set<ServiceType>? services,
   MechRiserStyle style = MechRiserStyle.classic,
+  Set<String> classicIdEdges = const {},
 }) {
   final strings = DrawingStrings(language);
   final schematic = style == MechRiserStyle.schematic;
+  final lateFallbackEdges = <String>{};
   // Consultant-draft round M — a system sheet ([services]; the network is
   // already the system's sub-network) lanes its services on the system's own
   // table; an ad-hoc service set keeps the combined lanes.
@@ -1883,6 +1899,25 @@ SldSheet _buildMechanicalRiserSld({
   // full-height PASS-THROUGH with its pipe tag and a LANJUT label at both
   // page edges — never absent from an intermediate page.
   final tags = riserTags(network, focus);
+  // Consultant-draft round M (S3) — on a schematic sheet a riser id is not a
+  // per-edge tag: each contiguous RUN of one id carries it in BUBBLES at the
+  // top and bottom of the part this page draws, placed LAST (after every
+  // tag, so a bubble displaces nothing into a key) by [_placeRiserBubbles];
+  // a run that finds no bubble slot prints its id once the classic way. The
+  // riser stubs record their prim index ([stubPrims]) so an in-line bubble
+  // can cut its stub.
+  bool printsIdOn(NetEdge e) => !schematic || classicIdEdges.contains(e.id);
+  final stubPrims = <String, (int, double, double, double)>{};
+  void emitRiserStub(NetEdge e, double x, double y1, double y2) {
+    stubPrims[e.id] = (prims.length, x, y1, y2);
+    prims.add(SldLine(x, y1, x, y2,
+        weight: _pipeWeight(e),
+        role: _edgeRole(network, e),
+        layer: riserServiceCode(e.service),
+        dashed: e.service == ServiceType.vent));
+    placer.reserveLine(x, y1, x, y2);
+  }
+
   if (floorRange != null) {
     final byId = {for (final n in allVisible) n.id: n};
     final topEdgeY = bandTop(hiFloor) + 2;
@@ -1966,19 +2001,24 @@ SldSheet _buildMechanicalRiserSld({
         final lower = na.floorIndex <= nb.floorIndex ? na : nb;
         final upper = identical(lower, na) ? nb : na;
         final x = pageX(lower.id);
-        prims.add(SldLine(x, bottomEdgeY, x, topEdgeY,
-            weight: _pipeWeight(e),
-            role: _edgeRole(network, e),
-            layer: layer,
-            dashed: e.service == ServiceType.vent));
-        placer.reserveLine(x, bottomEdgeY, x, topEdgeY);
+        if (schematic) {
+          emitRiserStub(e, x, bottomEdgeY, topEdgeY);
+        } else {
+          prims.add(SldLine(x, bottomEdgeY, x, topEdgeY,
+              weight: _pipeWeight(e),
+              role: _edgeRole(network, e),
+              layer: layer,
+              dashed: e.service == ServiceType.vent));
+          placer.reserveLine(x, bottomEdgeY, x, topEdgeY);
+        }
         for (final f in [upper.floorIndex, lower.floorIndex]) {
           (lanjutAt[continuedTo(floorName(f))] ??= <double>[]).add(x);
         }
         deferred.add(() {
           lanjut(x, topEdgeY, true, upper.floorIndex, e);
           lanjut(x, bottomEdgeY, false, lower.floorIndex, e);
-          riserTagAt(e, x, topEdgeY, bottomEdgeY, withId: false);
+          riserTagAt(e, x, topEdgeY, bottomEdgeY,
+              withId: schematic && classicIdEdges.contains(e.id));
         });
         continue;
       }
@@ -1993,18 +2033,24 @@ SldSheet _buildMechanicalRiserSld({
         }
         final up = farNode.floorIndex > hiFloor;
         final edgeY = up ? topEdgeY : bottomEdgeY;
-        prims.add(SldLine(here.dx, here.dy, here.dx, edgeY,
-            weight: _pipeWeight(e),
-            role: _edgeRole(network, e),
-            layer: layer,
-            dashed: e.service == ServiceType.vent));
-        placer.reserveLine(here.dx, here.dy, here.dx, edgeY);
+        if (schematic) {
+          emitRiserStub(e, here.dx, here.dy, edgeY);
+        } else {
+          prims.add(SldLine(here.dx, here.dy, here.dx, edgeY,
+              weight: _pipeWeight(e),
+              role: _edgeRole(network, e),
+              layer: layer,
+              dashed: e.service == ServiceType.vent));
+          placer.reserveLine(here.dx, here.dy, here.dx, edgeY);
+        }
         (lanjutAt[continuedTo(floorName(farNode.floorIndex))] ??= <double>[])
             .add(here.dx);
         deferred.add(() {
           lanjut(here.dx, edgeY, up, farNode.floorIndex, e);
           // The lower end's page carries the tag + riser id.
-          if (up) riserTagAt(e, here.dx, here.dy, edgeY, withId: true);
+          if (up) {
+            riserTagAt(e, here.dx, here.dy, edgeY, withId: printsIdOn(e));
+          }
         });
       }
     }
@@ -2230,7 +2276,7 @@ SldSheet _buildMechanicalRiserSld({
           anchorX: b.dx,
           anchorY: midY,
           candidates: _riserLadder(tag));
-      final rt = tags[e.id];
+      final rt = printsIdOn(e) ? tags[e.id] : null;
       if (rt != null) {
         placer.place(b.dx + 6, midY + 12, rt,
             size: 8,
@@ -2255,6 +2301,7 @@ SldSheet _buildMechanicalRiserSld({
     }
   }
 
+  var takeOffDrawn = false;
   // ── Nodes: the schematic symbol + the component / fixture label ─────────────
   // B1: a node with a component draws its REAL equipment glyph (the shared
   // plan-symbol library — one geometry with the plan exports), a fixture its
@@ -2272,6 +2319,28 @@ SldSheet _buildMechanicalRiserSld({
       // A fixture drop terminal — the down-triangle marker.
       prims.addAll(_withRole(
           planFixturePrims(cx: p.dx, cy: p.dy, size: _nodeBox), role));
+      labelInset = _nodeBox / 2;
+    } else if (schematic) {
+      // Consultant-draft round M (S2) — a bare junction is no box on a
+      // schematic: nothing where a riser merely passes through (exactly two
+      // drawn riser edges of one service), else the library take-off dot.
+      final drawn = [
+        for (final e in network.edges)
+          if ((e.fromId == n.id || e.toId == n.id) && drawsEdge(e)) e
+      ];
+      final passThrough = drawn.length == 2 &&
+          drawn.every((e) => e.kind == EdgeKind.riser) &&
+          drawn[0].service == drawn[1].service;
+      if (!passThrough) {
+        for (final q in symbolSldPrims(schematicSymbol(SchematicSymbol.takeOff),
+            cx: p.dx, cy: p.dy, size: kRiserTakeOffSize)) {
+          if (q is SldLine) {
+            prims.add(SldLine(q.x1, q.y1, q.x2, q.y2,
+                weight: SldWeight.thin, role: role));
+          }
+        }
+        takeOffDrawn = true;
+      }
       labelInset = _nodeBox / 2;
     } else {
       prims.add(SldRect(
@@ -2374,6 +2443,37 @@ SldSheet _buildMechanicalRiserSld({
 
   // Drawing-review D5 — the KETERANGAN PIPA / PIPE KEY table of every keyed
   // tag, below the extras strip, on THIS sheet.
+  // Consultant-draft round M (S3) — the riser id bubbles, LAST: after every
+  // tag, so a bubble displaces nothing into a key. A run with no bubble slot
+  // is reported ([_riserIdFallbacks]); the wrapper re-draws the page with its
+  // id placed the classic way ([classicIdEdges]); a run still without a
+  // bubble then prints its id here, once, never dropped.
+  if (schematic) {
+    final failed = _placeRiserBubbles(
+      network: network,
+      tags: tags,
+      posById: posById,
+      nodeById: {for (final n in allVisible) n.id: n},
+      bandsTop: _topPad,
+      bandsBottom: _topPad + roofH + bandCount * bandH,
+      runY: runY,
+      drawsEdge: drawsEdge,
+      placer: placer,
+      prims: prims,
+      stubPrims: stubPrims,
+      skipEdges: classicIdEdges,
+    );
+    for (final run in failed) {
+      final (x, y, id) = run.idSlot;
+      placer.place(x + 6, y, id,
+          size: 8,
+          bold: true,
+          anchorX: x,
+          anchorY: y,
+          candidates: _riserLadder(id));
+      lateFallbackEdges.addAll(run.edgeIds);
+    }
+  }
   final keyRows = placer.keyRows();
   if (keyRows.isNotEmpty) {
     final top = extrasBottom == extrasTop ? extrasTop : extrasBottom + 16;
@@ -2387,7 +2487,7 @@ SldSheet _buildMechanicalRiserSld({
 
   // ── Bounds ──────────────────────────────────────────────────────────────────
   final maxY = extrasBottom == extrasTop ? extrasTop : extrasBottom + 12;
-  return SldSheet(
+  final sheet = SldSheet(
     prims: prims,
     minX: 0,
     minY: 0,
@@ -2401,6 +2501,11 @@ SldSheet _buildMechanicalRiserSld({
         SldLegendEntry(
             kLegendSymbolCode, strings.nameOfKey(DwgText.legendLevelDatum),
             symbolKey: schematicSymbolKey(SchematicSymbol.levelDatum)),
+      // Consultant-draft round M (S2) — the take-off dot, when one is drawn.
+      if (takeOffDrawn)
+        SldLegendEntry(
+            kLegendSymbolCode, strings.nameOfKey(DwgText.legendTakeOff),
+            symbolKey: schematicSymbolKey(SchematicSymbol.takeOff)),
     ],
     supplyNote: supplyNote,
     overlapCount: placer.unresolvedCount,
@@ -2415,6 +2520,9 @@ SldSheet _buildMechanicalRiserSld({
         ),
     ]),
   );
+  if (lateFallbackEdges.isNotEmpty)
+    _riserIdFallbacks[sheet] = lateFallbackEdges;
+  return sheet;
 }
 
 /// Consultant-draft round M (S1) — the paper size of the level-datum mark
@@ -2424,6 +2532,10 @@ const double kRiserLevelDatumSize = 8;
 /// Consultant-draft round M — the blank code of a legend SYMBOL row: room
 /// for the swatch the renderer draws in its place.
 const String kLegendSymbolCode = '     ';
+
+/// Consultant-draft round M (S2) — the take-off dot's box (drawing units):
+/// a 0.6-wide solid dot in it is 6 units across (the reserved ±3).
+const double kRiserTakeOffSize = 10;
 
 /// Consultant-draft round M (S1) — a schematic level tag's offsets above its
 /// floor line (drawing units): the left name's baseline, the FFL's baseline
@@ -2587,6 +2699,219 @@ void _emitSchematicLevels({
     placer.reserveBox(
         8, bandTop(f) + 7, kRiserLevelGutterRight, bandTop(f) + 36);
   }
+}
+
+/// Consultant-draft round M (S3) — a riser id bubble's text size and the
+/// size its radius is measured at: the id grows (about its centre) to the
+/// 7 pt floor in the plot fit, so the circle is sized for a grown id (12:
+/// the floor at a ~0.6 plot scale; at the tower's ~0.5 the id just meets
+/// the circle) rather than for the drawn 10.
+const double kRiserBubbleTextSize = 10;
+const double kRiserBubbleGrowSize = 12;
+
+/// The least vertical distance, in bubble radii, between a run's top and
+/// bottom bubbles on one page (closer, the run keeps only the top one).
+const double kRiserBubbleMinGapRadii = 6;
+
+/// The step a riser bubble slides along its leg looking for a clear slot.
+const double kRiserBubbleSlideStep = 6;
+
+/// The radius of the bubble round riser id [id].
+double riserBubbleRadius(String id) =>
+    math.max(9.0, mechRiserLabelWidth(id, kRiserBubbleGrowSize) / 2 + 3);
+
+/// Consultant-draft round M (S3) — one drawn vertical piece of a riser on a
+/// page: its leg x, its top / bottom y, and per end the symbol half-extent
+/// of the node there (null = a continuation end at the page edge).
+class _RiserPiece {
+  final String edgeId;
+  final double x, top, bottom;
+  final double? topHalf, bottomHalf;
+  const _RiserPiece(this.edgeId, this.x, this.top, this.bottom, this.topHalf,
+      this.bottomHalf);
+}
+
+/// Consultant-draft round M (S3) — place the riser id bubbles of a schematic
+/// page, LAST (every tag is placed): each RUN of one riser id (riser edges
+/// sharing the id, joined end to end through a shared node) gets a bubble at
+/// the top and at the bottom of the part the page draws, the first legal of:
+/// on the axis beyond a node end; in line in a continuation stub (the stub is
+/// cut round it, [stubPrims]); beside the end, right, left; then beside the
+/// leg sliding inward. Legal = inside the bands and clear of every label,
+/// ink, leader and hard box. Returns the runs that got no bubble (their
+/// edges and a classic id slot at the lowest drawn piece) — the caller
+/// prints their id, never drops it. [skipEdges] (ids already placed the
+/// classic way) get none. Deterministic (runs by least edge id).
+List<({List<String> edgeIds, (double, double, String) idSlot})>
+    _placeRiserBubbles({
+  required Network network,
+  required Map<String, String> tags,
+  required Map<String, Offset> posById,
+  required Map<String, NetNode> nodeById,
+  required double bandsTop,
+  required double bandsBottom,
+  required double Function(NetEdge, Offset) runY,
+  required bool Function(NetEdge) drawsEdge,
+  required _LabelPlacer placer,
+  required List<SldPrim> prims,
+  required Map<String, (int, double, double, double)> stubPrims,
+  Set<String> skipEdges = const {},
+}) {
+  double half(String id) {
+    final n = nodeById[id];
+    return (n != null && n.component != null ? _symbolSize : _nodeBox) / 2;
+  }
+
+  final idEdges = [
+    for (final e in network.edges)
+      if (e.kind == EdgeKind.riser &&
+          tags[e.id] != null &&
+          !skipEdges.contains(e.id))
+        e
+  ]..sort((a, b) => a.id.compareTo(b.id));
+  final parent = <String, String>{for (final e in idEdges) e.id: e.id};
+  String find(String x) {
+    while (parent[x] != x) {
+      x = parent[x]!;
+    }
+    return x;
+  }
+
+  final byNodeTag = <String, String>{};
+  for (final e in idEdges) {
+    for (final n in [e.fromId, e.toId]) {
+      final k = '$n|${tags[e.id]}';
+      final o = byNodeTag[k];
+      if (o == null) {
+        byNodeTag[k] = e.id;
+        continue;
+      }
+      final ra = find(o), rb = find(e.id);
+      if (ra == rb) continue;
+      if (ra.compareTo(rb) < 0) {
+        parent[rb] = ra;
+      } else {
+        parent[ra] = rb;
+      }
+    }
+  }
+
+  // The pieces each run draws on this page.
+  final pieces = <String, List<_RiserPiece>>{};
+  for (final e in idEdges) {
+    if (!drawsEdge(e)) continue;
+    final a = posById[e.fromId], b = posById[e.toId];
+    _RiserPiece? piece;
+    if (a != null && b != null) {
+      final y0 = runY(e, a);
+      final jog = (b.dx - a.dx).abs() >= 0.5;
+      final h0 = jog ? 0.0 : half(e.fromId);
+      final h1 = half(e.toId);
+      piece = y0 <= b.dy
+          ? _RiserPiece(e.id, b.dx, y0, b.dy, h0, h1)
+          : _RiserPiece(e.id, b.dx, b.dy, y0, h1, h0);
+    } else {
+      final st = stubPrims[e.id];
+      if (st == null) continue;
+      final (_, x, y1, y2) = st;
+      final here = a == null ? (b == null ? null : e.toId) : e.fromId;
+      final top = math.min(y1, y2), bottom = math.max(y1, y2);
+      // The node end of a stub is the one at the node's y.
+      final hereY = here == null ? null : posById[here]!.dy;
+      piece = _RiserPiece(
+          e.id,
+          x,
+          top,
+          bottom,
+          here != null && (hereY! - top).abs() < 0.5 ? half(here) : null,
+          here != null && (hereY! - bottom).abs() < 0.5 ? half(here) : null);
+    }
+    (pieces[find(e.id)] ??= []).add(piece);
+  }
+
+  final fallback =
+      <({List<String> edgeIds, (double, double, String) idSlot})>[];
+  final runKeys = pieces.keys.toList()..sort();
+  for (final k in runKeys) {
+    final ps = pieces[k]!;
+    final id = tags[ps.first.edgeId]!;
+    final r = riserBubbleRadius(id);
+    final top = ps.reduce((p, q) => q.top < p.top ? q : p);
+    final bottom = ps.reduce((p, q) => q.bottom > p.bottom ? q : p);
+    var placed = 0;
+    (double, double)? topAt;
+    for (final (pc, isTop) in [(top, true), (bottom, false)]) {
+      final yEnd = isTop ? pc.top : pc.bottom;
+      final h = isTop ? pc.topHalf : pc.bottomHalf;
+      final dir = isTop ? -1.0 : 1.0;
+      final stub = stubPrims[pc.edgeId];
+      final cands = <(double, double, bool)>[
+        if (h != null) (pc.x, yEnd + dir * (h + 2 + r), false),
+        if (h == null && stub != null && pc.bottom - pc.top >= 2 * r + 14)
+          (pc.x, yEnd - dir * (r + 12), true),
+        (pc.x + (h ?? 0) + 4 + r, yEnd, false),
+        (pc.x - (h ?? 0) - 4 - r, yEnd, false),
+        // Then beside the leg, sliding inward from the end along the piece
+        // ([kRiserBubbleSlideStep]), right before left.
+        for (var d = kRiserBubbleSlideStep;
+            d <= pc.bottom - pc.top;
+            d += kRiserBubbleSlideStep) ...[
+          (pc.x + 4 + r, yEnd - dir * d, false),
+          (pc.x - 4 - r, yEnd - dir * d, false),
+        ],
+      ];
+      for (final (cx, cy, inLine) in cands) {
+        final x0 = cx - r, y0 = cy - r, x1 = cx + r, y1 = cy + r;
+        if (y0 < bandsTop || y1 > bandsBottom) continue;
+        // A short run reads with ONE bubble: the bottom one is dropped
+        // when it would sit within [kRiserBubbleMinGapRadii] radii of the
+        // top one (two equal bubbles side by side read as two risers).
+        if (topAt != null &&
+            (cy - topAt.$2).abs() < kRiserBubbleMinGapRadii * r) {
+          continue;
+        }
+        // In line, the own stub is cut round the bubble: not an obstacle.
+        if (!placer.boxClear(x0, y0, x1, y1,
+            ignoreInk: inLine ? (pc.x, pc.top, pc.bottom) : null)) {
+          continue;
+        }
+        if (inLine) {
+          final (idx, sx, sy1, sy2) = stub!;
+          final l = prims[idx] as SldLine;
+          final lo = math.min(sy1, sy2), hi = math.max(sy1, sy2);
+          SldLine part(double from, double to) => SldLine(sx, from, sx, to,
+              weight: l.weight,
+              role: l.role,
+              layer: l.layer,
+              dashed: l.dashed,
+              dashDot: l.dashDot);
+          prims[idx] = part(lo, y0);
+          prims.add(part(y1, hi));
+        }
+        prims.add(
+            SldCircle(cx, cy, r, weight: SldWeight.thin, annotation: true));
+        placer.reserveGlyph(x0, y0, x1, y1);
+        final w = _labelWidth(id, kRiserBubbleTextSize);
+        placer.reserve(SldLabel(
+            cx - w / 2, cy + 0.36 * kRiserBubbleTextSize, id,
+            size: kRiserBubbleTextSize, bold: true, growCentred: true));
+        placed++;
+        if (isTop) topAt = (cx, cy);
+        break;
+      }
+    }
+    if (placed == 0) {
+      fallback.add((
+        edgeIds: [for (final p in ps) p.edgeId],
+        idSlot: (
+          bottom.x,
+          bottom.top + (bottom.bottom - bottom.top) / 4 + 12,
+          id
+        ),
+      ));
+    }
+  }
+  return fallback;
 }
 
 /// Consultant-draft round M — the pairs of node-symbol boxes (centre, half
@@ -3848,6 +4173,38 @@ class _LabelPlacer {
       }
     }
     return total;
+  }
+
+  /// Consultant-draft round M (S3) — is the box clear of every placed label,
+  /// reserved ink (glyphs and pipe strips), leader and hard box? (A riser
+  /// bubble's legality test.)
+  /// [ignoreInk] (x, top, bottom) exempts the pipe strip of that vertical
+  /// line (an in-line bubble cuts its own stub).
+  bool boxClear(double minX, double minY, double maxX, double maxY,
+      {(double, double, double)? ignoreInk}) {
+    final r = _LabelRect(minX, minY, maxX, maxY);
+    for (final p in _labels.near(minX, minY, maxX, maxY)) {
+      if (p.overlap(r) > 0) return false;
+    }
+    for (final p in _ink.near(minX, minY, maxX, maxY)) {
+      if (ignoreInk != null) {
+        final (x, t, b) = ignoreInk;
+        if (p.minX >= x - _kInkHalfThickness - 1e-6 &&
+            p.maxX <= x + _kInkHalfThickness + 1e-6 &&
+            p.minY >= t - _kInkHalfThickness - 1e-6 &&
+            p.maxY <= b + _kInkHalfThickness + 1e-6) {
+          continue;
+        }
+      }
+      if (p.overlap(r) > 0) return false;
+    }
+    for (final (x1, y1, x2, y2) in _leaders.near(minX, minY, maxX, maxY)) {
+      if (_segmentHitsRect(x1, y1, x2, y2, r)) return false;
+    }
+    for (final p in _hard.near(minX, minY, maxX, maxY)) {
+      if (p.overlap(r) > 0) return false;
+    }
+    return true;
   }
 
   /// Round L fix — is a FIXED label's box at ([x], [y]) clear of every

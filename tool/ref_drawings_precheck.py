@@ -564,7 +564,7 @@ def _bubble_grey(col):
             all(abs(c - 0.25) < 0.02 for c in col))
 
 
-def page_circles(pgp, grid=False):
+def page_circles(pgp, grid=False, maxd=40):
     """Distinct circles on a page (a closed curve with a square bbox).
     Round K - a structural-grid BUBBLE (stroked in the 0.25 grey; its radius
     grows with its label, so the colour is the discriminator) is not a key
@@ -573,7 +573,7 @@ def page_circles(pgp, grid=False):
     out, seen = [], set()
     for c in pgp.curves:
         w, h = c['x1'] - c['x0'], c['bottom'] - c['top']
-        if not (2.5 < w < 40 and abs(w - h) < 0.8):
+        if not (2.5 < w < maxd and abs(w - h) < 0.8):
             continue
         if _bubble_grey(c.get('stroking_color')) != grid:
             continue
@@ -3708,6 +3708,59 @@ def run_building(root, b):
         else:
             emit('RS3', 'PASS', lab, f'{nlines} level line(s) tagged on both '
                  'sides')
+
+    # RS4 (consultant-draft round M, S2/S3) — riser ids in bubbles. Every
+    # riser id a plan prints (`CW-R1 · DN32`) is printed on its system's
+    # schematic (in a bubble, as a fallback text or in the key table); FAIL
+    # only when one is missing. Reported: the ids printed inside a circle,
+    # the ids printed as plain text (a run with no bubble slot) and the
+    # thick non-vertical strokes (jogged risers, drawn and counted).
+    lines += ['', '## RS4 - riser ids in bubbles']
+    plan_ids = set()
+    for pg in pages:
+        if re.search(r'-plan-\d+-', pg['stem']):
+            plan_ids |= set(re.findall(r'(?<![A-Z])([A-Z]{1,2}-R\d+)\s*·',
+                                       pg['text']))
+    for slot, (st, _) in sorted(riser_files.items()):
+        pdf = os.path.join(bdir, st + '.pdf')
+        if not os.path.exists(pdf):
+            continue
+        lab = short(st, project)
+        allowed = RISER_SYSTEMS[slot][1]
+        printed, bubbled, plain, jogs = set(), 0, 0, 0
+        with pdfplumber.open(pdf) as doc:
+            for pg in doc.pages:
+                H = float(pg.height)
+                # A riser bubble is larger than a key circle (sized for its
+                # id at the 7 pt floor).
+                circles = page_circles(pg, maxd=90)
+                segs = _page_lines(pg)
+                wmax = max((sg[4] for sg in segs), default=0.0)
+                jogs += sum(1 for sg in segs
+                            if sg[4] >= 0.9 * wmax > 0 and
+                            abs(sg[2] - sg[0]) >= 0.5 and
+                            abs(sg[3] - sg[1]) < 0.5)
+                for t, _, chs in _page_tokens(pg):
+                    if not re.fullmatch(r'[A-Z]{1,2}-R\d+', t):
+                        continue
+                    printed.add(t)
+                    qs = [glyph_quad(ch, H) for ch in chs]
+                    inside = any(all((x - cx) ** 2 + (y - cy) ** 2 < r * r
+                                     for q in qs for x, y in q)
+                                 for cx, cy, r in circles)
+                    if inside:
+                        bubbled += 1
+                    else:
+                        plain += 1
+        want = {i for i in plan_ids if i.split('-')[0] in allowed}
+        missing = sorted(want - printed)
+        detail = (f'{bubbled} id(s) in bubbles, {plain} as text, '
+                  f'{jogs} thick non-vertical stroke(s)')
+        if missing:
+            emit('RS4', 'FAIL', lab, 'plan riser id(s) not on the schematic: '
+                 + ', '.join(missing) + '; ' + detail)
+        else:
+            emit('RS4', 'PASS' if printed or want else 'N-A', lab, detail)
 
     # SY1 (consultant-draft round I) — every symbol kind a plan / detail /
     # electrical layout draws (its DXF's `999 SYMBOL <key> <code>` comments,

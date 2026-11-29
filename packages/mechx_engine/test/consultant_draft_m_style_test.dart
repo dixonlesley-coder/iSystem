@@ -357,6 +357,70 @@ void main() {
         hasLength(2));
   });
 
+  group('S2 / S3 risers', () {
+    // Two separate cold-water risers at one plan x (floors 0-2 and 5-7): one
+    // riser id, two RUNS.
+    final tall = BuildingLevels([
+      for (var i = 0; i < 8; i++) Floor('Lantai ${i + 1}', const Length(4)),
+    ]);
+    final twoRuns = Network(nodes: [
+      for (final f in [0, 1, 2, 5, 6, 7]) _n('r$f', 300, f),
+      for (final f in [0, 2, 5, 7])
+        _n('w$f', 600, f, role: NodeRole.fixture,
+            fixture: PlumbingFixture.lavatory),
+    ], edges: [
+      _e('a1', 'r0', 'r1', ServiceType.coldWater, kind: EdgeKind.riser),
+      _e('a2', 'r1', 'r2', ServiceType.coldWater, kind: EdgeKind.riser),
+      _e('b1', 'r5', 'r6', ServiceType.coldWater, kind: EdgeKind.riser),
+      _e('b2', 'r6', 'r7', ServiceType.coldWater, kind: EdgeKind.riser),
+      for (final f in [0, 2, 5, 7])
+        _e('x$f', 'r$f', 'w$f', ServiceType.coldWater),
+    ]);
+
+    test('two runs sharing one id get separate bubbles', () {
+      final ids = riserTags(twoRuns, null);
+      expect(ids['a1'], ids['b1'], reason: 'one id, two runs');
+      final s = buildMechanicalRiserSld(
+          network: twoRuns,
+          building: tall,
+          services: cw,
+          style: MechRiserStyle.schematic);
+      final bubbles = [
+        for (final l in _labels(s))
+          if (l.growCentred && l.text == ids['a1']) l
+      ];
+      // Each run: one or two bubbles, on its own floors.
+      double bandMid(int f) => 24 + 40 + (7 - f + 0.5) * 150;
+      final lowRun = bubbles.where((l) => l.y > bandMid(3)).length;
+      final highRun = bubbles.where((l) => l.y < bandMid(4)).length;
+      expect(lowRun, inInclusiveRange(1, 2));
+      expect(highRun, inInclusiveRange(1, 2));
+      expect(s.prims.whereType<SldCircle>().length,
+          greaterThanOrEqualTo(bubbles.length));
+      // No classic per-edge id label remains.
+      expect(_labels(s).where((l) => l.text == ids['a1'] && !l.growCentred),
+          isEmpty);
+    });
+
+    test('a pass-through junction draws nothing; a tee draws the dot', () {
+      final s = buildMechanicalRiserSld(
+          network: twoRuns,
+          building: tall,
+          services: cw,
+          style: MechRiserStyle.schematic);
+      // r1 / r6 join two risers of one service: no box, no dot there; r0 /
+      // r2 / r5 / r7 are tees (a riser + a branch): a take-off dot each.
+      expect(s.prims.whereType<SldRect>(), isEmpty);
+      expect(
+          s.legend.where((e) =>
+              e.symbolKey == schematicSymbolKey(SchematicSymbol.takeOff)),
+          hasLength(1));
+      final c = buildMechanicalRiserSld(
+          network: twoRuns, building: tall, services: cw);
+      expect(c.prims.whereType<SldRect>(), hasLength(6));
+    });
+  });
+
   group('classic is unchanged', () {
     test('the default style draws the classic gutter labels', () {
       final fx = Fx('house', house.buildHouse());
@@ -409,6 +473,49 @@ void main() {
         expect(sum(s, (x) => x.riserJogCount),
             lessThanOrEqualTo(sum(c, (x) => x.riserJogCount)),
             reason: 'jogs');
+        // S3: every riser id the classic page prints is printed on the
+        // schematic page (a bubble, a label or a key-table row); each id has
+        // at most two bubbles per run; no bubble box meets another label.
+        for (var i = 0; i < s.length && i < c.length; i++) {
+          final idRe = RegExp(r'^[A-Z]+-R\d+$');
+          final want = {
+            for (final l in _labels(c[i]))
+              if (idRe.hasMatch(l.text)) l.text
+          };
+          final got = {
+            for (final l in _labels(s[i]))
+              if (idRe.hasMatch(l.text)) l.text
+          };
+          if (c.length == s.length) {
+            expect(got.containsAll(want), isTrue,
+                reason: 'page $i: ${want.difference(got)}');
+          }
+          final circles = s[i].prims.whereType<SldCircle>().toList();
+          for (final b in _labels(s[i]).where((l) => l.growCentred)) {
+            final circle = circles.firstWhere((q) =>
+                (q.cx - (b.x + mechRiserLabelWidth(b.text, b.size) / 2))
+                        .abs() <
+                    0.01 &&
+                (q.cy + 0.36 * b.size - b.y).abs() < 0.01);
+            for (final l in _labels(s[i])) {
+              if (identical(l, b)) continue;
+              final w = mechRiserLabelWidth(l.text, l.size);
+              final hit = l.x < circle.cx + circle.r &&
+                  l.x + w > circle.cx - circle.r &&
+                  l.y > circle.cy - circle.r &&
+                  l.y - l.size < circle.cy + circle.r;
+              expect(hit, isFalse, reason: '${b.text} bubble vs "${l.text}"');
+            }
+          }
+        }
+        // S2: a jogged riser (counted in riserJogCount) is the only thick
+        // non-vertical stroke on a page (a riser draws thick, a run medium).
+        for (final p in s) {
+          final thickFlat = p.prims.whereType<SldLine>().where((l) =>
+              l.weight == SldWeight.thick && (l.x2 - l.x1).abs() >= 0.5);
+          expect(thickFlat.length, lessThanOrEqualTo(p.riserJogCount),
+              reason: 'thick non-vertical strokes vs jogs');
+        }
         // Every page's floors: the name on both sides.
         for (final p in s) {
           for (final l in _labels(p)) {

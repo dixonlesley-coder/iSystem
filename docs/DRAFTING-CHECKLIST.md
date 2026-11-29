@@ -83,6 +83,9 @@ judgement about engineering content (the fixtures cover that).
     riser sheet is in the package.
     RS3: on every riser schematic page each floor line carries its level
     name and FFL on both sides (left gutter, right sheet edge).
+    RS4: every riser id a plan prints is on its system's schematic (in a
+    bubble, as fallback text or in the key table); the counts of bubbled
+    ids, text fallbacks and thick non-vertical strokes are reported.
 
 ## F. Electrical single-line, schedules, layout
 19. Every board shows name, incomer rating/poles/kA, busbar, and demand;
