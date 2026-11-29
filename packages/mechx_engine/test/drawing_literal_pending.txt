@@ -1,0 +1,373 @@
+# Consultant-draft round N-1 — issued-surface literals still to
+# move into the drawing string table (`file | literal`). Each
+# language stage deletes the lines it fixes; the last deletes
+# this file.
+cover_sheet | AC cassette unit
+cover_sheet | AC ducted unit
+cover_sheet | AC split (wall)
+cover_sheet | ADDRESS
+cover_sheet | ALAMAT
+cover_sheet | Air-handling unit
+cover_sheet | All dimensions are in millimetres (mm) unless noted otherwise.
+cover_sheet | Automatic air vent
+cover_sheet | Balancing valve
+cover_sheet | Booster pump set
+cover_sheet | CLIENT
+cover_sheet | CONSULTANT
+cover_sheet | Check valve
+cover_sheet | Clean-water outlet
+cover_sheet | Cleanout
+cover_sheet | Coordinate all MEP routes with architectural + structural drawings.
+cover_sheet | DATE
+cover_sheet | DIGAMBAR
+cover_sheet | DRAWING NO.
+cover_sheet | DRAWINGS
+cover_sheet | Design is to SNI / PUIL standards; see the calculation report.
+cover_sheet | Do not scale off this drawing; verify all dimensions on site.
+cover_sheet | Electric water heater
+cover_sheet | Exhaust air grille
+cover_sheet | Exhaust fan
+cover_sheet | Expansion tank
+cover_sheet | FDMP
+cover_sheet | Fan-coil unit
+cover_sheet | Fire damper
+cover_sheet | Fire dept. connection
+cover_sheet | Fire extinguisher (APAR)
+cover_sheet | Floor drain
+cover_sheet | Gate valve
+cover_sheet | Ground tank
+cover_sheet | Hose reel
+cover_sheet | Hydrant box
+cover_sheet | ISSUE STATUS
+cover_sheet | JUMLAH GAMBAR
+cover_sheet | Jangan mengukur dari gambar ini; verifikasi semua dimensi di lapangan.
+cover_sheet | KONSULTAN
+cover_sheet | Koordinasikan semua jalur MEP dengan gambar arsitektur + struktur.
+cover_sheet | Laporkan setiap ketidaksesuaian kepada perencana sebelum pelaksanaan.
+cover_sheet | Lihat Daftar Gambar untuk set gambar lengkap yang diterbitkan.
+cover_sheet | Linear slot diffuser
+cover_sheet | MEP (Mekanikal - Elektrikal - Plambing)
+cover_sheet | Motorized damper
+cover_sheet | NO. GAMBAR
+cover_sheet | OWNER
+cover_sheet | PEMBERI TUGAS
+cover_sheet | PEMILIK
+cover_sheet | PREPARED BY
+cover_sheet | Perencanaan mengikuti standar SNI / PUIL; lihat laporan perhitungan.
+cover_sheet | Pillar (yard) hydrant
+cover_sheet | Pipe / duct / cable sizes are nominal; confirm vs the equipment schedule.
+cover_sheet | Pressure-reducing valve
+cover_sheet | Pump
+cover_sheet | REVISI
+cover_sheet | REVISION
+cover_sheet | Refer to the Daftar Gambar (drawing list) for the complete issued set.
+cover_sheet | Report any discrepancy to the engineer before construction begins.
+cover_sheet | Return air grille
+cover_sheet | Riser / vertical pipe
+cover_sheet | Roof drain
+cover_sheet | Roof tank
+cover_sheet | STATUS
+cover_sheet | Semua dimensi dalam milimeter (mm) kecuali dinyatakan lain.
+cover_sheet | Sprinkler head
+cover_sheet | Strainer
+cover_sheet | Supply air diffuser
+cover_sheet | Supply fan
+cover_sheet | TANGGAL
+cover_sheet | Ukuran pipa / duct / kabel nominal; konfirmasi dengan jadwal peralatan.
+cover_sheet | VAV terminal box
+cover_sheet | Volume control damper
+cover_sheet | Water meter
+drawing_chrome | Cold water
+drawing_chrome | Dash dot _ . _ .
+drawing_chrome | Dashed __ __ __
+drawing_chrome | Drainage
+drawing_chrome | Exhaust
+drawing_chrome | Hot water
+drawing_chrome | Hydrant
+drawing_chrome | Rainwater
+drawing_chrome | Return air
+drawing_chrome | SCALE{}
+drawing_chrome | Sheet {}
+drawing_chrome | Solid line
+drawing_chrome | Sprinkler
+drawing_chrome | Supply air
+drawing_chrome | Vent
+electrical_dxf_export | ELECTRICAL SINGLE-LINE DIAGRAM
+electrical_dxf_export | SINGLE-LINE DIAGRAM
+electrical_dxf_export | Untitled project
+electrical_pagination | ELECTRICAL SINGLE-LINE DIAGRAM
+electrical_pagination | TANPA PANEL, DI ATAS:\t{}
+electrical_pagination | TANPA PANEL, DI BAWAH:\t{}
+electrical_pagination | Untitled project
+electrical_pdf_export | ELECTRICAL SINGLE-LINE DIAGRAM
+electrical_pdf_export | SINGLE-LINE DIAGRAM
+electrical_pdf_export | Sheet {} of {}
+electrical_pdf_export | Untitled project
+electrical_plan_export | Cable
+electrical_plan_export | Feeder {} (lembar lain)
+electrical_plan_export | Kabel
+electrical_plan_export | Panel {} (belum ditempatkan)
+electrical_plan_export | Untitled project
+electrical_plan_export | dari
+electrical_plan_export | {} beban belum ditempatkan (panel di lembar ini)
+electrical_plan_export | {} beban belum ditempatkan (panel tanpa lembar)
+electrical_sld_drawing |   ·  imbalance {}%
+electrical_sld_drawing |  · LANJUTAN W{}-W{}
+electrical_sld_drawing |  · W1-W{} (LANJUT)
+electrical_sld_drawing |  · clipped
+electrical_sld_drawing |  · no-OL trip (fire)
+electrical_sld_drawing | (LANJUTAN / CONTINUED)
+electrical_sld_drawing | +{} more
+electrical_sld_drawing | Air circuit breaker
+electrical_sld_drawing | Automatic transfer switch
+electrical_sld_drawing | Automatic transfer switch (mains / genset)
+electrical_sld_drawing | BATTERY
+electrical_sld_drawing | BATTERY {} kWh
+electrical_sld_drawing | Board
+electrical_sld_drawing | Board on the genset-backed (essential) supply
+electrical_sld_drawing | Breaker In above the cable Iz - conductor unprotected
+electrical_sld_drawing | Breaking capacity Icu
+electrical_sld_drawing | Bus coupler, normally open (sections never paralleled)
+electrical_sld_drawing | CADANGAN (spare)
+electrical_sld_drawing | Capacitor bank (LV bus)
+electrical_sld_drawing | Capacitor-bank current (excluded from the TOTAL balance)
+electrical_sld_drawing | Curve {}
+electrical_sld_drawing | DAYA
+electrical_sld_drawing | DEMAND {} kVA > DECLARED {} kVA
+electrical_sld_drawing | DEVICE
+electrical_sld_drawing | Demand current with / without the board diversity factor
+electrical_sld_drawing | Direct-on-line starter
+electrical_sld_drawing | Distribution board / bus
+electrical_sld_drawing | Earth
+electrical_sld_drawing | Earth-fault loop too high - no disconnection in time (ADS)
+electrical_sld_drawing | Essential
+electrical_sld_drawing | Essential / emergency supply
+electrical_sld_drawing | FEEDER (KABEL · PENGAMAN · PANJANG)
+electrical_sld_drawing | Finished floor level (m)
+electrical_sld_drawing | GENSET SUPPLY{}
+electrical_sld_drawing | GENSET {} kVA
+electrical_sld_drawing | GENSET{}
+electrical_sld_drawing | GRUP
+electrical_sld_drawing | General / mixed trip
+electrical_sld_drawing | Icu below the bus fault: back-up (cascade) protection by the upstream device required
+electrical_sld_drawing | Incomer {}{}{}  {}  {}V  Cu bus {}{}  demand {}
+electrical_sld_drawing | KETERANGAN
+electrical_sld_drawing | LV SECTION {}
+electrical_sld_drawing | LV main
+electrical_sld_drawing | LV main section
+electrical_sld_drawing | MV main
+electrical_sld_drawing | Manual changeover switch (mains / genset)
+electrical_sld_drawing | Metering current transformer (x/5A)
+electrical_sld_drawing | Miniature circuit breaker
+electrical_sld_drawing | Motor / high-inrush trip
+electrical_sld_drawing | Moulded-case circuit breaker
+electrical_sld_drawing | Normal
+electrical_sld_drawing | Normal supply
+electrical_sld_drawing | PANEL
+electrical_sld_drawing | PANEL UTAMA TEGANGAN MENENGAH
+electrical_sld_drawing | PANEL UTAMA TEGANGAN RENDAH
+electrical_sld_drawing | PENGHANTAR
+electrical_sld_drawing | PLN MV STATION {} kV{}
+electrical_sld_drawing | PLN utility
+electrical_sld_drawing | PVC conduit, outer diameter mm
+electrical_sld_drawing | Panel metering instruments
+electrical_sld_drawing | Power one-line - {}
+electrical_sld_drawing | Pump control panel
+electrical_sld_drawing | Residual current device (rated mA, RCD type)
+electrical_sld_drawing | Resistive / lighting trip
+electrical_sld_drawing | Reversing starter
+electrical_sld_drawing | Run on cable tray / ladder
+electrical_sld_drawing | SOLAR PV SUPPLY{}
+electrical_sld_drawing | SOLAR PV {} kWp
+electrical_sld_drawing | Service transformer (MV / LV)
+electrical_sld_drawing | Soft starter
+electrical_sld_drawing | Source
+electrical_sld_drawing | Specify a 100 % Ics device (service capacity below the bus fault)
+electrical_sld_drawing | Standby generator (genset)
+electrical_sld_drawing | Standby way (DF 0) - excluded from the demand
+electrical_sld_drawing | Star-delta starter
+electrical_sld_drawing | Supply source / equipment
+electrical_sld_drawing | System earthing point
+electrical_sld_drawing | TABEL {} - FEEDER PER PANEL
+electrical_sld_drawing | TERPASANG / KEBUTUHAN
+electrical_sld_drawing | TOTAL: connected = sum of the DAYA rows; demand = DAYA x DF x board div, standby ways excluded
+electrical_sld_drawing | TOTAL{}  TERPASANG / CONNECTED {}  ·  KEBUTUHAN / DEMAND{} {} / {}{}
+electrical_sld_drawing | TRAFO
+electrical_sld_drawing | TRAFO {} kVA
+electrical_sld_drawing | TRANSFORMER
+electrical_sld_drawing | Tenant kWh meter, whole-current (sub-metered board)
+electrical_sld_drawing | Tier {}
+electrical_sld_drawing | Time-delayed RCD (selective)
+electrical_sld_drawing | Utility / MV supply chain
+electrical_sld_drawing | Utility supply chain
+electrical_sld_drawing | Variable-frequency drive
+electrical_sld_drawing | Voltage drop over limit
+electrical_sld_drawing | WORST PHASE ABOVE DECLARED {} kVA
+electrical_sld_drawing | Way demand factor (rows without DF count at 1)
+electrical_sld_drawing | \bundiv\b
+electrical_sld_drawing | ^TOTAL.* TERPASANG / CONNECTED 
+electrical_sld_drawing | ^kWh direct$
+electrical_sld_drawing | backs {} of {} kW ({}%)
+electrical_sld_drawing | battery
+electrical_sld_drawing | feeds {}
+electrical_sld_drawing | from
+electrical_sld_drawing | genset
+electrical_sld_drawing | kWh direct
+electrical_sld_drawing | leads {}{}{}
+electrical_sld_drawing | range
+electrical_sld_drawing | service-capacity-below-demand
+electrical_sld_drawing | supply
+electrical_sld_drawing | transformer
+electrical_sld_drawing | {}  {}V  demand {} kW / {} kVA
+electrical_sld_drawing | {} (TIPIKAL x{})
+electrical_sld_drawing | {} WATT
+electrical_sld_drawing | {} kvar
+electrical_sld_drawing | {} · {} h autonomy
+electrical_sld_drawing | {} · {} kvar
+electrical_sld_drawing | {}\nRAISE THE SUBSCRIBED DAYA
+equipment_schedule | Air-handling (AHU / FCU / AC)
+equipment_schedule | Battery, PV & inverters
+equipment_schedule | Capacitor bank
+equipment_schedule | Electrical panels
+equipment_schedule | Fans
+equipment_schedule | Pumps
+equipment_schedule | Standby generator
+equipment_schedule | Tanks
+equipment_schedule | Transformer
+equipment_schedule | Water heaters
+equipment_schedule | {} APFC, {} steps{}
+equipment_schedule | {} kvar
+general_notes | AIR BERSIH & AIR PANAS
+general_notes | AIR KOTOR, AIR BEKAS & AIR HUJAN
+general_notes | All sizes shown are calculated to the standards listed in the calculation report.
+general_notes | CATATAN PROYEK
+general_notes | CL = pipe centreline above the finished floor level (FFL) of its floor.
+general_notes | CL = sumbu pipa di atas FFL (lantai jadi) lantai yang bersangkutan.
+general_notes | Cable routes on the layouts are schematic; coordinate on site.
+general_notes | Cable sizes and protection per the single-line diagrams and panel schedules.
+general_notes | Cleanout dan ven sesuai denah dan diagram riser.
+general_notes | Cleanouts and vents as shown on the plans and riser diagram.
+general_notes | Coordinate diffusers and grilles with the ceiling and lighting layouts.
+general_notes | Coordinate the fire protection systems with the local fire authority before installation.
+general_notes | DRAINAGE & RAINWATER
+general_notes | Damper api pada penembusan dinding / lantai tahan api sesuai denah.
+general_notes | Difuser dan grille dikoordinasikan dengan denah plafon dan pencahayaan.
+general_notes | Dimensi dan elevasi dalam meter kecuali dinyatakan lain; ukuran pipa adalah diameter nominal DN dalam mm.
+general_notes | Dimensions and levels are in metres unless noted otherwise; pipe sizes are nominal DN in mm.
+general_notes | Do not reduce drain pipe sizes in the direction of flow.
+general_notes | Do not scale from the drawings.
+general_notes | Duct sizes are in mm.
+general_notes | ELECTRICAL
+general_notes | FIRE PROTECTION
+general_notes | Fire dampers at fire-rated wall / floor penetrations as shown.
+general_notes | GENERAL
+general_notes | Gambar ini dibaca bersama gambar arsitektur dan gambar struktur.
+general_notes | HVAC
+general_notes | Jalur kabel pada denah instalasi bersifat skematis; koordinasikan di lapangan.
+general_notes | Jangan mengukur dari gambar.
+general_notes | Katup, meter air dan peralatan ditempatkan agar dapat diakses untuk pemeliharaan.
+general_notes | Kelas tekanan dan material pipa sesuai BOM.
+general_notes | Kemiringan pipa sesuai keterangan denah dan laporan perhitungan.
+general_notes | Kontraktor memverifikasi dimensi di lapangan dan mengkoordinasikan jalur dengan utilitas lain sebelum fabrikasi.
+general_notes | LISTRIK
+general_notes | Life-safety circuits use the fire-resistant cable family per the cable legend.
+general_notes | Locate valves, meters and equipment for access and maintenance.
+general_notes | Material sesuai daftar material (BOM) dan spesifikasi.
+general_notes | Materials per the bill of materials (BOM) and the specification.
+general_notes | Model kepala sprinkler dan faktor K sesuai keterangan denah.
+general_notes | Nilai yang ditandai belum terverifikasi dalam laporan perhitungan wajib dikonfirmasi sebelum konstruksi.
+general_notes | PLUMBING (WATER SUPPLY)
+general_notes | PROJECT NOTES
+general_notes | PROTEKSI KEBAKARAN
+general_notes | Penembusan pada konstruksi tahan api ditutup dengan sistem fire stop.
+general_notes | Penetrations through fire-rated construction shall be fire-stopped.
+general_notes | Pipe falls as stated on the plans and in the calculation report.
+general_notes | Pipe material and pressure class per the BOM.
+general_notes | Read these drawings with the architectural and structural drawings.
+general_notes | Semua ukuran yang tercantum dihitung menurut standar yang disebut dalam laporan perhitungan.
+general_notes | Simbol dan singkatan sesuai lembar {legend}.
+general_notes | Sirkuit keselamatan jiwa memakai keluarga kabel tahan api sesuai legenda kabel.
+general_notes | Sistem proteksi kebakaran dikoordinasikan dengan instansi pemadam kebakaran setempat sebelum pelaksanaan.
+general_notes | Sprinkler head model and K-factor per the plan notes.
+general_notes | Symbols and abbreviations per sheet {legend}.
+general_notes | TATA UDARA
+general_notes | The contractor shall verify site dimensions and coordinate routing with other services before fabrication.
+general_notes | UMUM
+general_notes | Ukuran duct dalam mm.
+general_notes | Ukuran kabel dan proteksi sesuai diagram satu garis dan jadwal panel.
+general_notes | Ukuran pipa buangan tidak boleh mengecil searah aliran.
+general_notes | Values marked unverified in the calculation report shall be confirmed before construction.
+general_notes | {legend}
+mechanical_sld_drawing | +{} types
+mechanical_sld_drawing | ATAP
+mechanical_sld_drawing | Auto air vent
+mechanical_sld_drawing | BAGIAN {}/2
+mechanical_sld_drawing | BOOSTER PUMP
+mechanical_sld_drawing | BRANCHES
+mechanical_sld_drawing | Bathtub
+mechanical_sld_drawing | Booster-pumped supply
+mechanical_sld_drawing | Check valve
+mechanical_sld_drawing | Cleanout
+mechanical_sld_drawing | DETAIL FLOOR DRAIN
+mechanical_sld_drawing | DETAIL PRV SET
+mechanical_sld_drawing | DETAIL VTR
+mechanical_sld_drawing | DETAIL WATER METER
+mechanical_sld_drawing | Fixture
+mechanical_sld_drawing | Flexible joint
+mechanical_sld_drawing | Floor drain
+mechanical_sld_drawing | GROUND TANK
+mechanical_sld_drawing | GROUND TANK {}
+mechanical_sld_drawing | Gate valve
+mechanical_sld_drawing | Gravity feed from the roof tank
+mechanical_sld_drawing | HWR PUMP
+mechanical_sld_drawing | Hose bibb
+mechanical_sld_drawing | Hot water return (sirkulasi), dashed
+mechanical_sld_drawing | KE SALURAN PEMBUANGAN
+mechanical_sld_drawing | Lavatory
+mechanical_sld_drawing | Level {}
+mechanical_sld_drawing | PLANT
+mechanical_sld_drawing | PUMP
+mechanical_sld_drawing | PUMP-SET DETAIL
+mechanical_sld_drawing | Pipa HDPE
+mechanical_sld_drawing | Pipa PPR (polypropylene random)
+mechanical_sld_drawing | Pipa PVC
+mechanical_sld_drawing | Pipa baja galvanis (galvanised iron)
+mechanical_sld_drawing | Pipa baja hitam (black steel)
+mechanical_sld_drawing | Pipa besi tuang (cast iron)
+mechanical_sld_drawing | Pressure reducing valve
+mechanical_sld_drawing | ROOF TANK
+mechanical_sld_drawing | ROOF TANK {}
+mechanical_sld_drawing | Riser tag: service code + riser no.
+mechanical_sld_drawing | Shower
+mechanical_sld_drawing | Sink
+mechanical_sld_drawing | Strainer
+mechanical_sld_drawing | TRANSFER PUMP
+mechanical_sld_drawing | Transfer pumping, ground tank to roof tank
+mechanical_sld_drawing | Union
+mechanical_sld_drawing | Urinal
+mechanical_sld_drawing | Vent through roof
+mechanical_sld_drawing | Water meter
+mechanical_sld_drawing | a system sheet (services) is never also a one-service focus
+mechanical_sld_drawing | name
+mechanical_sld_drawing | {} - PLANT
+mechanical_sld_drawing | {} - PLANT{}
+plan_annotation_layout |  drop 
+plan_annotation_layout | PERHATIAN: {} label bertumpuk / labels overlap - cetak skala lebih besar, kertas lebih besar, atau pecah lembar
+plan_detail_sheet | TIPIKAL - Lantai {}
+plan_detail_sheet | TIPIKAL - {}
+plan_symbols |  drop {} m
+plan_symbols | bathtub
+plan_symbols | floor drain
+plan_symbols | hose bibb
+plan_symbols | hose reel
+plan_symbols | hydrant box
+plan_symbols | kitchen sink
+plan_symbols | lavatory
+plan_symbols | shower
+plan_symbols | urinal
+plan_symbols | water closet
+riser_pagination | SINGLE-LINE DIAGRAM
+riser_pagination | Untitled project
+sld_export | SINGLE-LINE DIAGRAM
+sld_export | Untitled project
+sld_sheet | PERHATIAN: label tercetak {} pt (< {} pt) / labels print below {} pt - gunakan kertas lebih besar atau pecah lembar / use a larger sheet or split

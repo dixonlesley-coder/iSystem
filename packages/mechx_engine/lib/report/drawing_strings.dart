@@ -26,6 +26,12 @@ library;
 import '../network/network.dart'
     show NodeComponent, NodeComponentInfo, ServiceType;
 
+// Consultant-draft round N-1 — the table's families live in part files and
+// are spread into [kDrawingText] (one [DwgText] enum, here).
+part 'drawing_strings_electrical.dart';
+part 'drawing_strings_riser.dart';
+part 'drawing_strings_misc.dart';
+
 /// The language an issued drawing set prints in.
 enum DrawingLanguage {
   indonesian('id'),
@@ -175,8 +181,16 @@ enum DwgText {
 }
 
 /// The (Indonesian, English) pair of every [DwgText]. Placeholders `{name}`
-/// are the same on both sides.
+/// are the same on both sides. Round N-1: the core entries here, each
+/// family's in its part file.
 const Map<DwgText, (String, String)> kDrawingText = {
+  ..._kCoreDrawingText,
+  ..._kElectricalDrawingText,
+  ..._kRiserDrawingText,
+  ..._kMiscDrawingText,
+};
+
+const Map<DwgText, (String, String)> _kCoreDrawingText = {
   DwgText.legend: ('LEGENDA', 'LEGEND'),
   DwgText.notes: ('KETERANGAN', 'NOTES'),
   DwgText.pipeKeyTitle: ('KETERANGAN PIPA', 'PIPE KEY'),
@@ -450,6 +464,32 @@ const Map<String, (String, String)> kDrawingElectricalSymbolNames = {
   'E-C': ('Kapasitor', 'Capacitor bank'),
   'E-UPS': ('UPS', 'UPS'),
   'E-LD': ('Titik beban', 'Load point'),
+};
+
+/// Consultant-draft round N-1 — the words an issued sheet prints the SAME
+/// in every drawing language: device and standard abbreviations, starter
+/// short codes, the riser function words (part of the pipe tag), cable and
+/// pipe families, datums and marks, utilities and tag prefixes. A literal
+/// made of these (and numbers / units) needs no table entry; the source
+/// guard (`test/drawing_string_source_guard_test.dart`) reads this set.
+const Set<String> kDrawingUntranslatedTokens = {
+  // Devices / standards.
+  'MCB', 'MCCB', 'ACB', 'RCD', 'RCBO', 'ELCB', 'SPD', 'ATS', 'COS', 'DOL',
+  'VFD', 'REV', 'CT', 'kWh', 'UPS', 'PV', 'AHU', 'FCU', 'VAV', 'AC', 'PRV',
+  'FDC', 'APAR', 'AAV', 'VTR', 'STR', 'HWR', 'CAP', 'STANDBY', 'div',
+  'undiv', 'cap', 'tray', 'DF', 'VD', 'ADS', 'Icu', 'Ics', 'Ics100', 'Icw',
+  'Iz', 'Zs', 'In', 'PE', 'N', 'L1', 'L2', 'L3',
+  // Starter short codes.
+  'star-delta', 'soft-start', 'pump',
+  // Riser function words (the pipe tag's suffix).
+  'GRAVITASI', 'BOOSTER', 'TRANSFER',
+  // Cable / pipe families.
+  'NYY', 'NYM', 'NYA', 'NYAF', 'FRC', 'BC', 'N2XSY', 'PVC', 'PPR', 'HDPE',
+  'GIP', 'Cu', 'Al',
+  // Datums / marks.
+  'FFL', 'CL', 'DN', 'Ø', 'UP', 'NTS', '(auto)',
+  // Utilities / tags.
+  'PLN', 'PDAM', 'LVMDP', 'MVMDP', 'SDP', 'DB',
 };
 
 /// The unit / tag tokens [drawingUpper] never upper-cases (compared after the
