@@ -347,6 +347,8 @@ result exists, so a blank launch is byte-identical (goldens shift only by the sm
 
 **Round O fix (2026-11-28)**: an electrical layout cuts the background under its symbols / tags / figures in PDF and DXF (`electricalPlanKnockoutQuads`) and, where a background would coarsen it by more than one scale rung over its devices, issues a part plan cut at a window (`electricalPlanUnderlayWindowPx`, `electricalPlanToDxf(underlayWindowPx:)`); the pipe-key table prefers a spot beside the background (`placePlanKeyTable(softAvoid:)`). Reference backgrounds: names print whole at 2.5 mm, clear of everything the issued sheets print (the export runs twice, `measureBackgroundHints` -> `ArchSheetHint`), windows fill the sheet at the content's rung with long-break lines; pre-check BG2 e / f / g.
 
+**Consultant-draft round K — structural grid (2026-11-28, in progress)**: K-1 — the pure grid model `geometry/structural_grid.dart` (`GridLine`, `GridFamily`, label rules `isValidGridLabel` / `nextGridLabel`, range rule `gridPositionAllowed`, the ONE normaliser `normalizedGrid`, `transferGrid`) and its adapter to the exporters' `ReferenceGrid` (`report/plan_setting_out.dart` `referenceGridOf`); nothing reads it yet.
+
 ## Conventions
 
 - **Riverpod**: `Notifier`/`NotifierProvider` for mutable state, `Provider` for
