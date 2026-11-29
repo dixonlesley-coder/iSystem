@@ -142,6 +142,16 @@ class SldSheet {
   /// while this is non-zero. 0 (the default) ⇒ byte-identical.
   final int plantKeyCount;
 
+  /// Consultant-draft round M — the riser edges this page draws with a JOG
+  /// (the two drawn ends differ in x by 0.5 or more: an end in the plant
+  /// row, ends drawn at different plan x, a two-service stack node, a spread
+  /// group holding several riser ends). A statistic, never printed.
+  final int riserJogCount;
+
+  /// Consultant-draft round M — the pairs of drawn node-symbol boxes that
+  /// intersect on this page. A statistic, never printed.
+  final int glyphClashCount;
+
   const SldSheet({
     required this.prims,
     required this.minX,
@@ -154,6 +164,8 @@ class SldSheet {
     this.belowMinLabelPt,
     this.keyCount = 0,
     this.plantKeyCount = 0,
+    this.riserJogCount = 0,
+    this.glyphClashCount = 0,
   });
 
   /// This sheet flagged as printing at [pt] (below the plotted floor).
@@ -169,6 +181,8 @@ class SldSheet {
         belowMinLabelPt: pt,
         keyCount: keyCount,
         plantKeyCount: plantKeyCount,
+        riserJogCount: riserJogCount,
+        glyphClashCount: glyphClashCount,
       );
 
   bool get isEmpty => prims.isEmpty;

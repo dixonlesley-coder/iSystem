@@ -60,7 +60,7 @@ import 'line_weights.dart'
         kLwConnectionMm,
         kLwMainMm;
 import 'plan_annotation_layout.dart' show planOverlapWarning;
-import 'riser_tags.dart' show riserServiceCode;
+import 'riser_tags.dart' show RiserSystem, riserServiceCode;
 import 'sld_plot_fit.dart';
 
 /// Box footprint (DXF units) for an auto-laid panel / node.
@@ -223,6 +223,11 @@ class SldDxfLayers {
       focus == ServiceType.fireSprinkler || focus == ServiceType.fireHydrant
           ? fire
           : mechanical;
+
+  /// Consultant-draft round M — the layer set of a SYSTEM riser sheet: the
+  /// fire system on the fire layers, every other system on the mechanical.
+  static SldDxfLayers forRiserSystem(RiserSystem? s) =>
+      s == RiserSystem.fire ? fire : mechanical;
 
   /// The de-duplicated class-layer table rows `(name, aci)` in a stable order
   /// (bus, feeder, device, text, frame, essential) — the first ACI seen for a
@@ -594,6 +599,10 @@ SldSheet _emitSldPage(
   d.text(layers.frame, sheetResolved.minX + 8, frameTop + 44, diagramTitle,
       size: 12);
   for (var i = 0; i < noteLines.length; i++) {
+    // Consultant-draft round M — a sheet with no supply note (every system
+    // riser but the clean-water one) writes no empty TEXT entity; the block
+    // keeps its height.
+    if (noteLines[i].isEmpty) continue;
     d.text(layers.frame, sheetResolved.minX + 8, frameTop + 66 + i * noteLineH,
         noteLines[i],
         size: noteSize);

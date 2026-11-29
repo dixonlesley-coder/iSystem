@@ -361,7 +361,10 @@ SldSheet buildMechanicalRiserSld({
   MechRiserPlant plant = MechRiserPlant.auto,
   Set<String> fireBreakTankIds = const {},
   DrawingLanguage language = kDefaultDrawingLanguage,
+  Set<ServiceType>? services,
 }) {
+  assert(services == null || focus == null,
+      'a system sheet (services) is never also a one-service focus');
   // Round L-6 — the riser is a SCHEMATIC: a bent pipe (a bend chain) is one
   // pipe with one tag and its developed length, never a row of junction
   // squares at its plan bends. The network is contracted once here
@@ -398,6 +401,12 @@ SldSheet buildMechanicalRiserSld({
               en.value.fold(0.0, (sum, id) => sum + edgeLengths[id]!.meters)),
     };
   }
+  // Consultant-draft round M — a SYSTEM sheet is the same builder on the
+  // system's sub-network ([riserSystemNetwork]): filtered ONCE, here, after
+  // the bend contraction (a node that is a bend only once the other systems'
+  // pipes are gone must not merge two pipes the combined sheet tags apart).
+  // An already-filtered network comes back as the same instance.
+  if (services != null) network = riserSystemNetwork(network, services);
   // Drawing review S2 — a LONE floor page whose key circles still overprint
   // gets a taller band (1.5x, then 2x): the page is width-bound, so the
   // extra height costs no label size, and the key rows / hugging slots get
@@ -430,6 +439,7 @@ SldSheet buildMechanicalRiserSld({
         plantRow: plantRow,
         plantSplit: plant == MechRiserPlant.split,
         language: language,
+        services: services,
       );
   final lone = floorRange != null && floorRange.lo == floorRange.hi;
   // Drawing backlog L-2 (2026-11-13) — a SHORT multi-floor page (at most
@@ -751,13 +761,21 @@ double riserLanePitch(double pitchScale, double fixtureBandH,
 /// Fix round 6 (T1) — the outermost service lane the riser of [net] DRAWS
 /// (every edge's [riserServiceLane], and a pipe-less AC unit's lane), the
 /// |lane| [riserLanePitch] keeps inside the band. Pure.
-double riserLaneMaxOf(Network net, {ServiceType? focus}) {
+///
+/// Consultant-draft round M — [laneOf] / [acLane] are a system sheet's own
+/// lane table (null ⇒ the combined sheet's, byte-identical).
+double riserLaneMaxOf(Network net,
+    {ServiceType? focus,
+    double Function(ServiceType)? laneOf,
+    double? acLane}) {
   var m = 0.0;
   if (focus != null) return 0.0;
+  final lane = laneOf ?? riserServiceLane;
   for (final e in net.edges) {
-    m = math.max(m, riserServiceLane(e.service).abs());
+    m = math.max(m, lane(e.service).abs());
   }
-  for (final v in riserServiceLanes(net).values) {
+  for (final v
+      in riserServiceLanes(net, laneOf: laneOf, acLane: acLane).values) {
     m = math.max(m, v.abs());
   }
   return m;
@@ -915,8 +933,16 @@ SldSheet _buildMechanicalRiserSld({
   bool plantRow = false,
   bool plantSplit = false,
   DrawingLanguage language = kDefaultDrawingLanguage,
+  Set<ServiceType>? services,
 }) {
   final strings = DrawingStrings(language);
+  // Consultant-draft round M — a system sheet ([services]; the network is
+  // already the system's sub-network) lanes its services on the system's own
+  // table; an ad-hoc service set keeps the combined lanes.
+  final system = services == null ? null : riserSystemOfServices(services);
+  final double Function(ServiceType)? laneOf =
+      system == null ? null : (s) => riserSystemLane(system, s);
+  final double? acLane = system == null ? null : kRiserSystemAcLane;
   final prims = <SldPrim>[];
   var lanePitch = kRiserLanePitch * pitchScale;
   // Round 16 — the solve's flow direction drives the FUNCTION suffix.
@@ -1055,7 +1081,8 @@ SldSheet _buildMechanicalRiserSld({
   // Round 14 (drafting-visual-3) — each service on its own LANE within the
   // floor band (the shared [riserServiceLanes], mirrored by the canvas Auto
   // painter), so CW / HW and drainage / vent branches no longer overdraw.
-  final lanes = riserServiceLanes(network, focus: focus);
+  final lanes = riserServiceLanes(network,
+      focus: focus, laneOf: laneOf, acLane: acLane);
 
   // Drawing backlog I-2 — the node's tag text (equipment tag + role word +
   // duty suffix), the one string the node loop below places.
@@ -1143,7 +1170,8 @@ SldSheet _buildMechanicalRiserSld({
   // (drawn and keyed on Lantai 2). The outermost lane keeps its symbol clear
   // of the band edge whatever the escalation.
   lanePitch = riserLanePitch(pitchScale, bandH - plantRowH,
-      maxLane: riserLaneMaxOf(network, focus: focus));
+      maxLane: riserLaneMaxOf(network,
+          focus: focus, laneOf: laneOf, acLane: acLane));
   Offset posOf(NetNode n) => Offset(
       placeX(n.id),
       parksOnRoof(n)
@@ -1157,7 +1185,8 @@ SldSheet _buildMechanicalRiserSld({
   // between multi-service nodes (D + V stack junction, CW + D fixture): the
   // horizontal leg sits at `a.dy + delta × pitch` with vertical drops into the
   // endpoints, so a vent run no longer overdraws the drainage run.
-  final edgeLanes = riserEdgeLaneOffsets(network, focus: focus);
+  final edgeLanes = riserEdgeLaneOffsets(network,
+      focus: focus, laneOf: laneOf, acLane: acLane);
   // Round 21 (riser-drafting-2-4) — sibling runs leaving ONE node on ONE
   // lane fan out to distinct y offsets (filled below, after the B5 spread).
   final fanOff = <String, double>{};
@@ -1313,7 +1342,7 @@ SldSheet _buildMechanicalRiserSld({
       final d = farX(x).compareTo(farX(y));
       return d != 0 ? d : x.id.compareTo(y.id);
     });
-    final lane = riserServiceLane(group.first.service);
+    final lane = (laneOf ?? riserServiceLane)(group.first.service);
     final dir = lane < 0 ? -1.0 : 1.0;
     for (var i = 1; i < group.length; i++) {
       fanOff[group[i].id] = dir * i * fanPitch;
@@ -1491,15 +1520,25 @@ SldSheet _buildMechanicalRiserSld({
     ground: hasPlant(NodeComponent.groundTank),
     pump: _plantMovers(network).any(nodeVisible),
   );
-  final waterFocus = focus == null ||
-      focus == ServiceType.coldWater ||
-      focus == ServiceType.hotWater;
+  // Consultant-draft round M — a system sheet earns the callouts of the
+  // services it DRAWS (a PRV on a fire pipe gives no DETAIL PRV SET on the
+  // fire sheet).
+  final waterFocus = services != null
+      ? services.contains(ServiceType.coldWater) ||
+          services.contains(ServiceType.hotWater)
+      : focus == null ||
+          focus == ServiceType.coldWater ||
+          focus == ServiceType.hotWater;
   // G4: the drainage/vent/rainwater view earns the SAME reference-detail
   // treatment the clean-water view gets.
-  final drainageFocus = focus == null ||
-      focus == ServiceType.drainage ||
-      focus == ServiceType.vent ||
-      focus == ServiceType.rainwater;
+  final drainageFocus = services != null
+      ? services.contains(ServiceType.drainage) ||
+          services.contains(ServiceType.vent) ||
+          services.contains(ServiceType.rainwater)
+      : focus == null ||
+          focus == ServiceType.drainage ||
+          focus == ServiceType.vent ||
+          focus == ServiceType.rainwater;
   final plantWillDraw = detailCallouts &&
       drawExtras &&
       waterFocus &&
@@ -1708,9 +1747,13 @@ SldSheet _buildMechanicalRiserSld({
   // are not claimed); the generic disposal label is used. (When a septic/STP
   // NodeComponent is later added, specialise the label from the exit node's
   // component — the drainage exit is where such a component would sit.)
-  if (focus == null ||
-      focus == ServiceType.drainage ||
-      focus == ServiceType.rainwater) {
+  // Consultant-draft round M — on a system sheet only the one drawing
+  // DRAINAGE: the model has no rainwater outfall, so M-203 invents none.
+  if (services != null
+      ? services.contains(ServiceType.drainage)
+      : focus == null ||
+          focus == ServiceType.drainage ||
+          focus == ServiceType.rainwater) {
     final exitId = _drainageExitNodeId(network);
     final p =
         exitId == null || phantoms.contains(exitId) ? null : posById[exitId];
@@ -2056,6 +2099,7 @@ SldSheet _buildMechanicalRiserSld({
   // service code as the CAD layer, and the vent service draws DASHED.
   // Consultant-draft round B2 — a RISER (and its pass-through / continuation
   // / cut stubs) is THICK (`_pipeWeight`): the riser's main pen.
+  var riserJogs = 0;
   for (final e in network.edges) {
     if (focus != null && e.service != focus) continue;
     final a = posById[e.fromId];
@@ -2072,6 +2116,7 @@ SldSheet _buildMechanicalRiserSld({
     // Round 17 — the run leg on the edge's own service lane (a drop at the
     // from-x first when the from node sits on another lane).
     final y = runY(e, a);
+    if (e.kind == EdgeKind.riser && (b.dx - a.dx).abs() >= 0.5) riserJogs++;
     if ((y - a.dy).abs() > 0.5) {
       prims.add(SldLine(a.dx, a.dy, a.dx, y,
           weight: _pipeWeight(e), role: role, layer: layer, dashed: dashed));
@@ -2284,7 +2329,32 @@ SldSheet _buildMechanicalRiserSld({
     overlapCount: placer.unresolvedCount,
     keyCount: placer.keyOf.length,
     plantKeyCount: placer.keyOf.keys.where(plantTexts.contains).length,
+    riserJogCount: riserJogs,
+    glyphClashCount: _glyphClashes([
+      for (final n in nodes)
+        (
+          posById[n.id]!,
+          (n.component != null ? _symbolSize : _nodeBox) / 2,
+        ),
+    ]),
   );
+}
+
+/// Consultant-draft round M — the pairs of node-symbol boxes (centre, half
+/// extent) that intersect: [SldSheet.glyphClashCount]. Order-independent.
+int _glyphClashes(List<(Offset, double)> boxes) {
+  final sorted = [...boxes]..sort((a, b) =>
+      (a.$1.dx - a.$2).compareTo(b.$1.dx - b.$2));
+  var n = 0;
+  for (var i = 0; i < sorted.length; i++) {
+    final (p, h) = sorted[i];
+    for (var j = i + 1; j < sorted.length; j++) {
+      final (q, k) = sorted[j];
+      if (q.dx - k >= p.dx + h - 1e-9) break;
+      if ((q.dy - p.dy).abs() < h + k - 1e-9) n++;
+    }
+  }
+  return n;
 }
 
 // ── Helpers ──────────────────────────────────────────────────────────────────

@@ -268,6 +268,8 @@ SldSheet _withTextBounds(SldSheet sheet, List<SldPrim> prims) {
     overlapCount: sheet.overlapCount,
     keyCount: sheet.keyCount,
     plantKeyCount: sheet.plantKeyCount,
+    riserJogCount: sheet.riserJogCount,
+    glyphClashCount: sheet.glyphClashCount,
     belowMinLabelPt: sheet.belowMinLabelPt,
   );
 }

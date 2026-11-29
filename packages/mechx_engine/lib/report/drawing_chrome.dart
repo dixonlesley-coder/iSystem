@@ -22,7 +22,7 @@ import '../network/network.dart';
 import 'drawing_strings.dart';
 import 'lettering.dart';
 import 'line_weights.dart';
-import 'riser_tags.dart' show riserServiceCode;
+import 'riser_tags.dart' show RiserSystem, riserServiceCode;
 import 'sld_sheet.dart';
 import 'symbol_library.dart';
 
@@ -485,6 +485,23 @@ enum DrawingSeries {
 /// share a title (register and title block read this one function).
 String detailSheetTitleName(String name, int index, int count) =>
     count < 2 ? name : '$name (${index + 1}/$count)';
+
+/// Consultant-draft round M — the ONE title of a SYSTEM riser schematic
+/// (M-201 .. M-205): the Daftar Gambar row, the sheet's title block and the
+/// pagination measure read it. The clean-water sheet names hot water only
+/// when the system draws it ([hasHotWater]).
+String riserSystemTitle(RiserSystem s,
+        {required bool hasHotWater,
+        DrawingLanguage language = kDefaultDrawingLanguage}) =>
+    DrawingStrings(language).header(switch (s) {
+      RiserSystem.cleanWater => hasHotWater
+          ? DwgText.titleRiserCleanHotWater
+          : DwgText.titleRiserCleanWater,
+      RiserSystem.wasteVent => DwgText.titleRiserWasteVent,
+      RiserSystem.rainwater => DwgText.titleRiserRainwater,
+      RiserSystem.fire => DwgText.titleRiserFire,
+      RiserSystem.hvac => DwgText.titleRiserHvac,
+    });
 
 /// Round 14 (drafting-visual-1 / -6) — the ONE title of each drawing in an
 /// issued set, used by BOTH the Daftar Gambar register row and that sheet's

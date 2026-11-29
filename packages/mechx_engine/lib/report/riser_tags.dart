@@ -786,8 +786,19 @@ const double kRiserLaneBandFraction = kRiserLanePitch / 150;
 /// to several services (a fixture fed by CW and HW) stays on the band centre
 /// (lane 0). Empty — every node on the centre, byte-identical — for a
 /// single-service [focus] or a network drawing only one service.
-Map<String, double> riserServiceLanes(Network net, {ServiceType? focus}) {
+///
+/// Consultant-draft round M — a per-SYSTEM riser sheet passes its own lane
+/// table as [laneOf] (and its pipe-less AC unit lane as [acLane]); both null
+/// ⇒ the combined sheet's lanes, byte-identical. With a [laneOf] the
+/// "fewer than two services" early return covers the SERVICE entries only:
+/// the AC-unit entries are always emitted, so a sheet drawing one air
+/// service (or none) still keeps its pipe-less units off the band centre.
+Map<String, double> riserServiceLanes(Network net,
+    {ServiceType? focus,
+    double Function(ServiceType)? laneOf,
+    double? acLane}) {
   if (focus != null) return const {};
+  final lane = laneOf ?? riserServiceLane;
   final services = <String, Set<ServiceType>>{};
   final all = <ServiceType>{};
   for (final e in net.edges) {
@@ -795,17 +806,18 @@ Map<String, double> riserServiceLanes(Network net, {ServiceType? focus}) {
     (services[e.fromId] ??= <ServiceType>{}).add(e.service);
     (services[e.toId] ??= <ServiceType>{}).add(e.service);
   }
-  if (all.length < 2) return const {};
+  if (all.length < 2 && laneOf == null) return const {};
   return <String, double>{
-    for (final entry in services.entries)
-      if (entry.value.length == 1 && riserServiceLane(entry.value.single) != 0)
-        entry.key: riserServiceLane(entry.value.single),
+    if (all.length >= 2)
+      for (final entry in services.entries)
+        if (entry.value.length == 1 && lane(entry.value.single) != 0)
+          entry.key: lane(entry.value.single),
     // Fix round 6 (T6) — a self-contained AC unit (cassette / split wall)
     // has no pipe or duct: it rides the air lane, never the band centre the
     // cold-water run occupies (AC-01 / AC-02 were drawn ON the booster run).
     for (final n in net.nodes)
       if (isSelfContainedAcUnit(n.component) && !services.containsKey(n.id))
-        n.id: kRiserSelfContainedAcLane,
+        n.id: acLane ?? kRiserSelfContainedAcLane,
   };
 }
 
@@ -826,18 +838,148 @@ final double kRiserSelfContainedAcLane = riserServiceLane(ServiceType.duct);
 /// on-canvas Auto painter (golden rule 5). Empty — every run on its node's
 /// lane, byte-identical — for a single-service [focus] or a one-service
 /// network, and for every edge between single-service nodes.
-Map<String, double> riserEdgeLaneOffsets(Network net, {ServiceType? focus}) {
+Map<String, double> riserEdgeLaneOffsets(Network net,
+    {ServiceType? focus,
+    double Function(ServiceType)? laneOf,
+    double? acLane}) {
   if (focus != null) return const {};
+  final lane = laneOf ?? riserServiceLane;
   final all = {for (final e in net.edges) e.service};
   if (all.length < 2) return const {};
-  final nodeLanes = riserServiceLanes(net, focus: focus);
+  final nodeLanes =
+      riserServiceLanes(net, focus: focus, laneOf: laneOf, acLane: acLane);
   final out = <String, double>{};
   for (final e in net.edges) {
-    final delta = riserServiceLane(e.service) - (nodeLanes[e.fromId] ?? 0);
+    final delta = lane(e.service) - (nodeLanes[e.fromId] ?? 0);
     if (delta.abs() > 1e-9) out[e.id] = delta;
   }
   return out;
 }
+
+// ── Consultant-draft round M — the per-SYSTEM riser schematics ──────────────
+
+/// Consultant-draft round M — the five riser SYSTEMS an issued set draws,
+/// one schematic each, on a FIXED drawing-number slot (M-201 .. M-205): a
+/// system that is not drawn leaves a number gap, so a number never changes
+/// between revisions. [fileCode] names the issued file
+/// (`<stem>-m201-CW-riser-sld.pdf`).
+enum RiserSystem {
+  cleanWater(1, 'CW', {ServiceType.coldWater, ServiceType.hotWater}),
+  wasteVent(2, 'DWV', {ServiceType.drainage, ServiceType.vent}),
+  rainwater(3, 'RW', {ServiceType.rainwater}),
+  fire(4, 'FP', {ServiceType.fireSprinkler, ServiceType.fireHydrant}),
+  hvac(5, 'HVAC',
+      {ServiceType.duct, ServiceType.returnAir, ServiceType.exhaust});
+
+  const RiserSystem(this.slot, this.fileCode, this.services);
+
+  /// The drawing-number slot: the sheet is `M-20<slot>`.
+  final int slot;
+
+  /// The system code in the issued file name.
+  final String fileCode;
+
+  /// The services the system's sheet draws. The five sets partition
+  /// [ServiceType.values].
+  final Set<ServiceType> services;
+}
+
+/// The ONE system of a service (total: every service is on exactly one).
+RiserSystem riserSystemOf(ServiceType s) =>
+    RiserSystem.values.firstWhere((r) => r.services.contains(s));
+
+/// The system whose service set is EXACTLY [services], else null (an
+/// engine caller's ad-hoc set keeps the combined sheet's lanes).
+RiserSystem? riserSystemOfServices(Set<ServiceType> services) {
+  for (final r in RiserSystem.values) {
+    if (r.services.length == services.length &&
+        r.services.containsAll(services)) {
+      return r;
+    }
+  }
+  return null;
+}
+
+/// The systems [net] draws, in slot order: a system is present when the
+/// network has at least one edge of its services; [RiserSystem.hvac] also
+/// when it has a pipe-less self-contained AC unit no edge touches (a
+/// building of cassettes with no ducts still issues its units on M-205).
+List<RiserSystem> riserSystemsPresent(Network net) {
+  final drawn = {for (final e in net.edges) e.service};
+  final touched = {
+    for (final e in net.edges) ...[e.fromId, e.toId],
+  };
+  final looseAc = net.nodes.any(
+      (n) => isSelfContainedAcUnit(n.component) && !touched.contains(n.id));
+  return [
+    for (final r in RiserSystem.values)
+      if (r.services.any(drawn.contains) ||
+          (r == RiserSystem.hvac && looseAc))
+        r,
+  ];
+}
+
+/// The SUB-NETWORK a system sheet is built from — the one filter of round M
+/// (never a second drawing path): the edges of [services] in their order,
+/// their end nodes in [net]'s node order, and — only when [services] holds
+/// [ServiceType.duct] — every self-contained AC unit no edge of the FULL
+/// network touches. Returns [net] ITSELF when nothing would be removed (so
+/// an already-filtered network is filtered for free); otherwise a new
+/// [Network] on new lists — the input lists are never touched.
+///
+/// An edge-less node that is not a self-contained AC unit is on no system
+/// sheet (it is a Review orphan already).
+Network riserSystemNetwork(Network net, Set<ServiceType> services) {
+  final edges = [
+    for (final e in net.edges)
+      if (services.contains(e.service)) e,
+  ];
+  final keep = <String>{
+    for (final e in edges) ...[e.fromId, e.toId],
+  };
+  if (services.contains(ServiceType.duct)) {
+    final touched = {
+      for (final e in net.edges) ...[e.fromId, e.toId],
+    };
+    for (final n in net.nodes) {
+      if (isSelfContainedAcUnit(n.component) && !touched.contains(n.id)) {
+        keep.add(n.id);
+      }
+    }
+  }
+  final nodes = [
+    for (final n in net.nodes)
+      if (keep.contains(n.id)) n,
+  ];
+  if (edges.length == net.edges.length && nodes.length == net.nodes.length) {
+    return net;
+  }
+  return Network(nodes: nodes, edges: edges);
+}
+
+/// The lane of [s] on its SYSTEM's sheet, as a multiple of the lane pitch:
+/// a system sheet has the band to itself, so its services sit on a compact
+/// table of their own instead of the combined sheet's ten lanes
+/// ([riserServiceLane]). A node joined to several services stays on 0.
+/// A service outside [system] keeps its combined lane.
+double riserSystemLane(RiserSystem system, ServiceType s) =>
+    switch ((system, s)) {
+      (RiserSystem.cleanWater, ServiceType.coldWater) => 0,
+      (RiserSystem.cleanWater, ServiceType.hotWater) => -1,
+      (RiserSystem.wasteVent, ServiceType.drainage) => 0,
+      (RiserSystem.wasteVent, ServiceType.vent) => -1,
+      (RiserSystem.rainwater, ServiceType.rainwater) => 0,
+      (RiserSystem.fire, ServiceType.fireSprinkler) => -0.7,
+      (RiserSystem.fire, ServiceType.fireHydrant) => 0.7,
+      (RiserSystem.hvac, ServiceType.duct) => -1,
+      (RiserSystem.hvac, ServiceType.returnAir) => 1,
+      (RiserSystem.hvac, ServiceType.exhaust) => 2,
+      _ => riserServiceLane(s),
+    };
+
+/// The lane of a pipe-less AC unit on the HVAC system sheet: its own lane,
+/// outside the supply-air one.
+const double kRiserSystemAcLane = -2;
 
 /// Round 30 (regression-feed-line-any-pump-counts) — the WATER-SUPPLY feed
 /// equipment the drawing carries: only nodes that are an endpoint of a
