@@ -32,10 +32,10 @@ issued title block. The core was re-chosen by search (section 3 below), and
 the paginator now gives such a page's plant row its own `<floor> - PLANT`
 page when both parts print at 7 pt (`paginatedRiserSheets`). With the final
 core the office riser is 4 pages (Lantai 2 + 1 share one) at 7 pt; 35 pages rasterised, pre-check 0 FAIL.
-Drawing-set figures after the fix round (pages rasterised per building):
-house 15, shophouse 31 (riser 4 pages: Lantai 3 + 2, Lantai 1, Lantai 1 -
-PLANT, details; one detail sheet per floor with three congruent windows),
-office 35, apartment 80, tower 161; pre-check 0 FAIL on all five. A fixture mints its bends with `bentRun`
+Drawing-set figures after round L (2026-11-28; pages rasterised per
+building): house 15, shophouse 31, office 35, apartment 76, tower 156;
+pre-check 0 FAIL on all five, the new class SQ1 (no off-square run stroke
+on an issued plan or detail) included. A fixture mints its bends with `bentRun`
 (`test/reference/square_network.dart`): bend node `<from>_<to>_k1`, the
 run's edge id on the leg touching the fixture / plant item, `<id>_a` on the
 other leg.

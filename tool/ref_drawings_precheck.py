@@ -31,6 +31,7 @@ pdfplumber.  Usage:  python3 tool/ref_drawings_precheck.py [ROOT]
 """
 import glob
 import hashlib
+import math
 import os
 import re
 import subprocess
@@ -2605,6 +2606,48 @@ def run_building(root, b):
         else:
             emit('L1', 'FAIL', code, 'keyed in a plan legend but no run in '
                  'the plan set prints it inline')
+
+    # SQ1 (round L-9) — no off-square run on an issued reference plan: every
+    # run stroke (a run pen, >= 0.7 pt, in a service colour) of at least
+    # 6 paper mm lies on an axis or a 45-degree diagonal (within 0.5
+    # degrees). Shorter strokes are symbol parts and flow chevrons. The
+    # reference buildings are square drawings (docs/REFERENCE-BUILDINGS.md
+    # "Square layouts"); a project plan is judged by the Review issue
+    # `runs-off-square` instead.
+    lines += ['', '## SQ1 - no off-square run on an issued plan']
+    sq_min = 6 * 72 / 25.4
+    for pdf in plan_pdfs:
+        sq_stem = short(stem_of(pdf), project)
+        with pdfplumber.open(pdf) as doc:
+            for sq_pi, sq_pg in enumerate(doc.pages, 1):
+                sq_runs, sq_bad = 0, []
+                for (x1, y1, x2, y2, w, col) in _page_lines(sq_pg):
+                    if w < 0.7 or not isinstance(col, (list, tuple)) or \
+                            len(col) != 3:
+                        continue
+                    if not any(all(abs(a - b) < 0.01 for a, b in zip(col, rgb))
+                               for rgb in svc_rgb.values()):
+                        continue
+                    ln = ((x2 - x1) ** 2 + (y2 - y1) ** 2) ** 0.5
+                    if ln < sq_min:
+                        continue
+                    sq_runs += 1
+                    ang = math.degrees(math.atan2(y2 - y1, x2 - x1)) % 45
+                    off = min(ang, 45 - ang)
+                    if off > 0.5:
+                        sq_bad.append((off, x1, y1, x2, y2))
+                sq_at = f'{sq_stem} p{sq_pi}'
+                if not sq_runs:
+                    emit('SQ1', 'N-A', sq_at, 'no run stroke of 6 mm or more')
+                elif sq_bad:
+                    o, x1, y1, x2, y2 = max(sq_bad)
+                    emit('SQ1', 'FAIL', sq_at,
+                         f'{len(sq_bad)} of {sq_runs} run stroke(s) off square '
+                         f'(worst {o:.1f} deg off at ({x1:.0f}, {y1:.0f}) - '
+                         f'({x2:.0f}, {y2:.0f}))')
+                else:
+                    emit('SQ1', 'PASS', sq_at,
+                         f'{sq_runs} run stroke(s), all on an axis or 45 deg')
 
     # TX1 (consultant-draft round G) — the set speaks ONE drawing language:
     # the language is read off the set (a bilingual header 'ID / EN' ⇒

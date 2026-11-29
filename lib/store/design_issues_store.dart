@@ -14,6 +14,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mechx_engine/electrical/connectivity.dart';
 import 'package:mechx_engine/electrical/panel_results.dart';
+import 'package:mechx_engine/geometry/run_straighten.dart'
+    show offSquareRunIds, straightenMinLegPx;
 import 'package:mechx_engine/network/connectivity.dart';
 import 'package:mechx_engine/network/network.dart';
 import 'package:mechx_engine/network/run_chain.dart' show chainHeadByEdge;
@@ -964,6 +966,56 @@ final designIssuesProvider = Provider<List<DesignIssue>>((ref) {
       message:
           str.format(StringKey.issueCalibrationStaleMessage, {'name': s.name}),
       locate: IssueLocation(s.id),
+    ));
+  }
+
+  // ── 3b'. Runs drawn off square (info, locatable) — round L-9 ───────────────
+  // A run that lies on neither an axis nor a 45-degree diagonal reads as a
+  // sketch on the issued plan. Judge-only: the pure `offSquareRunIds` over
+  // the drawn runs, ONE row per sheet (count + the first run to jump to).
+  // A run the Straighten command leaves as drawn because its shorter offset
+  // is under the sheet's minimum leg (`straightenMinLegPx`) is not counted,
+  // so the row can always be cleared (Straighten, or redraw the run).
+  // Risers, 0 px splices and runs across sheets are never off-square.
+  final offSquareBySheet = <String, List<String>>{};
+  for (final id in offSquareRunIds(net,
+      minLegPxOf: (sheetId) =>
+          straightenMinLegPx(project.calibrationFor(sheetId)))) {
+    final sheetId = net.nodeById(net.edgeById(id)!.fromId)!.sheetId;
+    (offSquareBySheet[sheetId] ??= <String>[]).add(id);
+  }
+  // The jump target: the run whose ends come first geometrically (west,
+  // then north) — never list order or ids, so a shuffled or renamed
+  // drawing points at the same pipe.
+  List<double> offSquareKey(String id) {
+    final e = net.edgeById(id)!;
+    final a = net.nodeById(e.fromId)!, b = net.nodeById(e.toId)!;
+    final first = a.x < b.x || (a.x == b.x && a.y <= b.y);
+    final p = first ? a : b, q = first ? b : a;
+    return [p.x, p.y, q.x, q.y];
+  }
+
+  for (final s in sheets.sheets) {
+    final ids = offSquareBySheet[s.id];
+    if (ids == null || ids.isEmpty) continue;
+    ids.sort((x, y) {
+      final kx = offSquareKey(x), ky = offSquareKey(y);
+      for (var i = 0; i < kx.length; i++) {
+        final c = kx[i].compareTo(ky[i]);
+        if (c != 0) return c;
+      }
+      return 0;
+    });
+    infos.add(DesignIssue(
+      severity: IssueSeverity.info,
+      kind: 'runs-off-square:${s.id}',
+      title: str(StringKey.issueRunsOffSquareTitle),
+      message: str.format(StringKey.issueRunsOffSquareMessage, {
+        'runs': pluralCount(ids.length, str(StringKey.issueNounRunOne),
+            str(StringKey.issueNounRunMany)),
+        'name': s.name,
+      }),
+      locate: IssueLocation(s.id, edgeId: ids.first),
     ));
   }
 

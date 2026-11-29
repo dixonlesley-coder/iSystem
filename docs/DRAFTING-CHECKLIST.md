@@ -38,6 +38,12 @@ judgement about engineering content (the fixtures cover that).
 15. Gridlines / setting-out ties present when the project defines them.
 16. Underlay (architectural background) prints lighter than the services.
 
+- Runs are drawn square (round L): every run lies on an axis or a
+  45-degree diagonal; a pipe that must turn has a drawn bend. In the app the
+  Review issue "Runs drawn off square" lists a sheet that is not, and
+  Straighten squares it up. The reference set is checked by the pre-check
+  class SQ1 (run strokes of 6 paper mm or more).
+
 ## E. Riser / schematic diagrams
 17. Floors in true order with level names and FFL elevations; every riser
     tagged once and continuous across page breaks (continuation marks match).

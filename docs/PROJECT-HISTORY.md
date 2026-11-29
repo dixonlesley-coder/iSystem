@@ -33,7 +33,9 @@ Moved out of `CLAUDE.md` (2026-11-09) so agents do not load it on every turn. Re
   the plan.
   A 45-degree knee is counted and priced as an ordinary 90-degree elbow (no 45 fitting type).
   Fix round (2026-11-28, two reviews of the house / shophouse set) — still open:
-  (9) the off-square Review issue (L-9). All five reference buildings are square (L-8). On
+  (9) L-9 landed (Review info `runs-off-square`, pre-check SQ1): the issue also lists a
+  run Straighten skips for lack of a clear one-bend route (redraw it; only runs under the
+  minimum leg are left out). All five reference buildings are square (L-8). On
   the square tower the lone riser page of the relay plant floor (Lantai 15) leaves one
   'Pump' key without a clear slot (recorded residual in `drawing_review_test.dart`; the
   issued set paginates that floor's plant and is clear).

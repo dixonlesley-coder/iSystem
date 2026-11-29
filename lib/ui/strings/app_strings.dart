@@ -799,6 +799,11 @@ enum StringKey {
   // Round 71 r2 — a roof tank drawn below the top storey reads its floor.
   issueRoofTankBelowTopTitle,
   issueRoofTankBelowTopMessage, // {floor} {floors} {elevation}
+  // Round L-9 — runs drawn off the 0 / 45 / 90 degree directions.
+  issueRunsOffSquareTitle,
+  issueRunsOffSquareMessage, // {runs} {name}
+  issueNounRunOne,
+  issueNounRunMany,
   issueUpfeedAssumedTitle,
   issueUpfeedAssumedMessage,
   issueFirePumpAssumedTitle,
@@ -2444,6 +2449,13 @@ const Map<StringKey, String> _en = {
       'no flow from the roof tank, above the SNI max fixture pressure of '
       '{limit} kPa (pressure relief is mandatory from {relief} kPa). Draw a '
       'PRV on the riser above this zone.',
+  StringKey.issueRunsOffSquareTitle: 'Runs drawn off square',
+  StringKey.issueRunsOffSquareMessage:
+      '{runs} on "{name}" lie on neither an axis nor a 45-degree line. '
+      'Straighten squares them up: each gets one bend and the length of '
+      'its squared route.',
+  StringKey.issueNounRunOne: 'run',
+  StringKey.issueNounRunMany: 'runs',
   StringKey.issueRoofTankBelowTopTitle:
       'Roof tank drawn below the top floor',
   StringKey.issueRoofTankBelowTopMessage:
@@ -4251,6 +4263,13 @@ const Map<StringKey, String> _id = {
       '{static} kPa saat tanpa aliran dari tangki atap, di atas tekanan '
       'fikstur maksimum SNI {limit} kPa (pelepas tekanan wajib mulai {relief} '
       'kPa). Pasang PRV pada riser di atas zona ini.',
+  StringKey.issueRunsOffSquareTitle: 'Jalur digambar tidak siku',
+  StringKey.issueRunsOffSquareMessage:
+      '{runs} di "{name}" tidak searah sumbu maupun garis 45 derajat. '
+      'Luruskan merapikannya: tiap jalur mendapat satu belokan dan panjang '
+      'rute sikunya.',
+  StringKey.issueNounRunOne: 'jalur',
+  StringKey.issueNounRunMany: 'jalur',
   StringKey.issueRoofTankBelowTopTitle:
       'Tangki atap digambar di bawah lantai teratas',
   StringKey.issueRoofTankBelowTopMessage:
