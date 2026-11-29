@@ -135,10 +135,27 @@ double planGridBubbleRadiusMm(ReferenceGrid? grid) {
   return math.max(kPlanGridBubbleMm, (widest / 2 + 2) * kPlanPaperMmPerPt);
 }
 
+/// The gap (paper mm) between the drawn extent and the bubbles of [grid]:
+/// [kPlanGridBubbleGapMm] (2 pt) for a grid of one family. With BOTH
+/// families the column bubbles hang above the extent and the row bubbles to
+/// its left, each `r + gap` from it, so the bubbles of a column and a row
+/// that meet at the extent's corner (a building's A / 1 corner) stand
+/// `(r + gap) x sqrt 2` apart: the gap is widened until that is the two
+/// radii plus 1 pt, so the corner bubbles never touch —
+/// `gap = (2 r + 1 pt) / sqrt 2 - r` (r = 9 pt: 4.44 pt).
+double planGridBubbleGapMm(ReferenceGrid? grid) {
+  if (grid == null || grid.columns.isEmpty || grid.rows.isEmpty) {
+    return kPlanGridBubbleGapMm;
+  }
+  final r = planGridBubbleRadiusMm(grid);
+  return math.max(
+      kPlanGridBubbleGapMm, (2 * r + kPlanPaperMmPerPt) / math.sqrt2 - r);
+}
+
 /// The strip (paper mm) the bubbles of [grid] take beyond the drawn extent:
-/// the gap plus the bubble's diameter.
+/// the gap ([planGridBubbleGapMm]) plus the bubble's diameter.
 double planGridBubbleStripMm(ReferenceGrid? grid) =>
-    2 * planGridBubbleRadiusMm(grid) + kPlanGridBubbleGapMm;
+    2 * planGridBubbleRadiusMm(grid) + planGridBubbleGapMm(grid);
 
 /// One setting-out axis as drawn: its chain [line] across the extent, its
 /// bubble centre + radius beyond it, and the label's text height
@@ -272,7 +289,7 @@ List<PlanGridMark> layoutGridMarks({
   final ext = extentPx;
   final out = <PlanGridMark>[];
   final r = planGridBubbleRadiusMm(grid) * u;
-  final off = r + kPlanGridBubbleGapMm * u;
+  final off = r + planGridBubbleGapMm(grid) * u;
   final ts = kLetterGridBubblePt * kPlanPaperMmPerPt * u;
   for (final axis in grid.columns) {
     final p1 = map(axis.position, ext.minY), p2 = map(axis.position, ext.maxY);
@@ -466,6 +483,9 @@ List<PlanRoomLabel> placePlanRoomLabels({
   required ({double x, double y}) Function(double xPx, double yPx) map,
   required double unitsPerMm,
   required PlanLabelLayout layout,
+  // Round K-6 — the block must also lie inside [clip] (output units): the
+  // drawing frame of a sheet whose layout has no out-of-frame strips.
+  LabelBox? clip,
 }) {
   final u = unitsPerMm;
   final ts = kPlanLabelTextMm * u;
@@ -532,6 +552,13 @@ List<PlanRoomLabel> placePlanRoomLabels({
         continue;
       }
       if (excluded.any((e) => overlap(e, b))) continue;
+      if (clip != null &&
+          (b.minX < clip.minX ||
+              b.maxX > clip.maxX ||
+              b.minY < clip.minY ||
+              b.maxY > clip.maxY)) {
+        continue;
+      }
       if (layout.hitsBox(b) ||
           layout.hitsRun(b, clearance: 0.15 * ts) ||
           layout.hitsGrid(b)) {
@@ -553,6 +580,60 @@ List<PlanRoomLabel> placePlanRoomLabels({
     }
   }
   return out;
+}
+
+/// Round K-6 — the centre of a placed room label's block (output units):
+/// the inverse of [planRoomLabelAt].
+({double x, double y}) planRoomLabelCentre(PlanRoomLabel l) {
+  final ts = l.nameSize, fs = l.areaSize;
+  final areaH = l.area == null ? 0.0 : 1.05 * fs + 0.15 * ts;
+  final minY = l.nameY - areaH - 0.25 * ts;
+  return (
+    x: l.nameX + helveticaTextWidth(l.name, ts) / 2,
+    y: minY + (areaH + 1.05 * ts) / 2,
+  );
+}
+
+/// Round K-6 — the room label whose block is centred on ([cx], [cy]): the
+/// [name] line (as printed) at height [ts] over the optional [area] line at
+/// [fs] — the block [placePlanRoomLabels] builds. A sheet drawn twice in
+/// different units (the electrical layout's PDF and DXF) places its room
+/// labels ONCE and re-builds them here, so both print the same rooms.
+PlanRoomLabel planRoomLabelAt({
+  required String name,
+  required String? area,
+  required double cx,
+  required double cy,
+  required double ts,
+  required double fs,
+}) {
+  final areaH = area == null ? 0.0 : 1.05 * fs + 0.15 * ts;
+  final minY = cy - (areaH + 1.05 * ts) / 2;
+  return PlanRoomLabel(
+    name: name,
+    nameX: cx - helveticaTextWidth(name, ts) / 2,
+    nameY: minY + areaH + 0.25 * ts,
+    nameSize: ts,
+    area: area,
+    areaX: area == null ? 0 : cx - helveticaTextWidth(area, fs) / 2,
+    areaY: area == null ? 0 : minY + 0.25 * fs,
+    areaSize: area == null ? 0 : fs,
+  );
+}
+
+/// Round K-6 — the bounds of a placed room label's block (output units).
+LabelBox planRoomLabelBox(PlanRoomLabel l) {
+  final c = planRoomLabelCentre(l);
+  final w = math.max(helveticaTextWidth(l.name, l.nameSize),
+      l.area == null ? 0.0 : helveticaTextWidth(l.area!, l.areaSize));
+  final areaH = l.area == null ? 0.0 : 1.05 * l.areaSize + 0.15 * l.nameSize;
+  final h = areaH + 1.05 * l.nameSize;
+  return (
+    minX: c.x - w / 2,
+    minY: c.y - h / 2,
+    maxX: c.x + w / 2,
+    maxY: c.y + h / 2
+  );
 }
 
 /// The axis of [axes] nearest [pos]; an element exactly midway between two

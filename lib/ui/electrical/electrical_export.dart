@@ -25,12 +25,17 @@ import 'package:mechx_engine/report/electrical_calc_report.dart';
 import 'package:mechx_engine/report/electrical_dxf_export.dart';
 import 'package:mechx_engine/report/electrical_plan_export.dart';
 import 'package:mechx_engine/report/electrical_sld_drawing.dart';
+import 'package:mechx_engine/report/plan_setting_out.dart' show PlanRoomTag;
+import 'package:mechx_engine/report/plan_symbols.dart' show ReferenceGrid;
 import 'package:mechx_engine/standards/puil.dart';
 
 import '../../data/plan_underlay.dart';
+import '../../report/plan_room_tags.dart';
+import '../../store/annotation_store.dart';
 import '../../store/app_state.dart';
 import '../../store/document_control_store.dart';
 import '../../store/electrical_store.dart';
+import '../../store/grid_store.dart';
 import '../inspector/project_panel.dart'
     show pickExportSave, reportStringsFor, runExportGuarded;
 import '../../store/project_store.dart';
@@ -373,9 +378,15 @@ Future<void> exportElectricalPlanPdf(WidgetRef ref) => runExportGuarded(
           building: mech.building,
           listUnhomedUnplaced: electricalLayoutListsUnhomed(ref, sheet.id),
         );
+        final so = electricalLayoutSettingOut(ref,
+            sheetId: sheet.id,
+            floorIndex: floorIndex,
+            metersPerPixel: mech.calibrationFor(sheet.id)?.metersPerPixel);
         // Round 23 (elec-drafting-2-7) — the register title + the live
         // project name, exactly as the submittal package stamps this sheet.
         final bytes = electricalPlanToPdf(
+          grid: so.grid,
+          rooms: so.rooms,
           data: data,
           projectName: electricalSheetProjectName(ref) ?? 'electrical',
           sheetName: sheet.name,
@@ -397,6 +408,27 @@ Future<void> exportElectricalPlanPdf(WidgetRef ref) => runExportGuarded(
         await File(full).writeAsBytes(bytes);
         return true;
       },
+    );
+
+/// Consultant-draft round K-6 — the setting-out an electrical layout of
+/// ([sheetId], [floorIndex]) carries: the sheet's grid (the ONE grid source,
+/// `sheetGridProvider`) and its rooms to name ([planRoomTagsOf] — the plan's
+/// own names and NET areas). Both layout exports and the submittal package
+/// read this, so an electrical layout names the rooms its plan names.
+({ReferenceGrid grid, List<PlanRoomTag> rooms}) electricalLayoutSettingOut(
+        WidgetRef ref,
+        {required String sheetId,
+        required int floorIndex,
+        required double? metersPerPixel}) =>
+    (
+      grid: ref.read(sheetGridProvider(sheetId)),
+      rooms: planRoomTagsOf(
+        ref.read(roomAreasProvider),
+        sheetId: sheetId,
+        floorIndex: floorIndex,
+        metersPerPixel: metersPerPixel,
+        language: ref.read(documentControlProvider).drawingLanguage,
+      ),
     );
 
 /// H1 — export the plan-accurate electrical layout for the current sheet/floor
@@ -434,7 +466,25 @@ Future<void> exportElectricalPlanDxf(WidgetRef ref) => runExportGuarded(
                 sheetName: sheet.name));
         final metersPerPixel = mech.calibrationFor(sheet.id)?.metersPerPixel;
         final underlay = await buildPlanUnderlay(sheet);
+        final so = electricalLayoutSettingOut(ref,
+            sheetId: sheet.id,
+            floorIndex: floorIndex,
+            metersPerPixel: metersPerPixel);
+        final today = DateTime.now().toIso8601String().split('T').first;
         final dxf = electricalPlanToDxf(
+          // Round K-6 — the grid, and the rooms the PDF twin names.
+          grid: so.grid,
+          roomLabels: electricalPlanRoomLabelsPx(
+            data: data,
+            projectName: projectName,
+            sheetName: sheet.name,
+            dateString: today,
+            chrome: chrome,
+            metersPerPixel: metersPerPixel,
+            underlay: underlay,
+            grid: so.grid,
+            rooms: so.rooms,
+          ),
           data: data,
           projectName: projectName,
           sheetName: sheet.name,
@@ -457,6 +507,7 @@ Future<void> exportElectricalPlanDxf(WidgetRef ref) => runExportGuarded(
                   chrome: chrome,
                   metersPerPixel: metersPerPixel,
                   underlay: underlay,
+                  grid: so.grid,
                 ),
           plottedScaleDenominator: metersPerPixel == null
               ? null
@@ -469,6 +520,7 @@ Future<void> exportElectricalPlanDxf(WidgetRef ref) => runExportGuarded(
                   chrome: chrome,
                   metersPerPixel: metersPerPixel,
                   underlay: underlay,
+                  grid: so.grid,
                 ),
         );
         return _save(ref, dxf,

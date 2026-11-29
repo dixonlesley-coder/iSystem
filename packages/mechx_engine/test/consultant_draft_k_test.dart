@@ -147,14 +147,33 @@ void main() {
           columns: [GridAxis('A', 100), GridAxis('WW', 300)],
           rows: [GridAxis('1', 50)]);
       expect(planGridBubbleRadiusMm(small) * _u, closeTo(9, 1e-9));
-      expect(planGridBubbleStripMm(small) * _u, closeTo(20, 1e-9));
+      // A grid of ONE family keeps the 2 pt gap: strip = 2 + 18 = 20 pt.
+      expect(
+          planGridBubbleStripMm(const ReferenceGrid(
+                  columns: [GridAxis('A', 100), GridAxis('WW', 300)])) *
+              _u,
+          closeTo(20, 1e-9));
+      // With BOTH families a column bubble and a row bubble can meet at the
+      // extent's corner, (r + gap) x sqrt 2 apart; the gap is the one that
+      // leaves 1 pt between them:
+      //   gap = (2 x 9 + 1) / sqrt 2 - 9 = 13.4350 - 9 = 4.4350 pt
+      //   strip = 4.4350 + 18 = 22.4350 pt
+      expect(planGridBubbleGapMm(small) * _u, closeTo(4.4350, 1e-4));
+      expect(planGridBubbleStripMm(small) * _u, closeTo(22.4350, 1e-4));
       const wide = ReferenceGrid(
           columns: [GridAxis('A', 100), GridAxis('WWW', 300)],
           rows: [GridAxis('1', 50)]);
       expect(helveticaTextWidth('WWW', _fs), closeTo(20.0693, 1e-3));
       expect(planGridBubbleRadiusMm(wide) * _u, closeTo(12.0346, 1e-3));
-      // The strip is the gap (2 pt) plus the diameter: 2 + 24.069 = 26.069.
-      expect(planGridBubbleStripMm(wide) * _u, closeTo(26.0693, 1e-3));
+      // Both families: gap = (2 x 12.0346 + 1) / sqrt 2 - 12.0346
+      //   = 17.7266 - 12.0346 = 5.6920 pt; the strip is the gap plus the
+      // diameter: 5.6920 + 24.0693 = 29.7613 pt.
+      expect(planGridBubbleGapMm(wide) * _u, closeTo(5.6920, 1e-3));
+      expect(planGridBubbleStripMm(wide) * _u, closeTo(29.7613, 1e-3));
+      // The corner pair stands (r + gap) x sqrt 2 = 2 r + 1 pt apart.
+      final off = (planGridBubbleRadiusMm(wide) + planGridBubbleGapMm(wide)) * _u;
+      expect(off * math.sqrt2,
+          closeTo(2 * planGridBubbleRadiusMm(wide) * _u + 1, 1e-9));
       final ann = _lay(_risers(const [('r', 160, 200)]), grid: wide);
       expect({for (final g in ann.grid) _n2(g.bubbleR)}, {'12.03'});
       // No label is wider than its circle.
@@ -162,6 +181,24 @@ void main() {
         expect(helveticaTextWidth(g.label, g.textSize),
             lessThan(2 * g.bubbleR));
       }
+    });
+
+    test('the bubbles of a column and a row meeting at the extent corner '
+        'stand 1 pt apart', () {
+      // Column A on the extent's left edge (x = 0) and row 1 on its top
+      // edge (y = 0) — a building's A / 1 corner. The column bubble hangs
+      // r + gap above the corner, the row bubble r + gap to its left:
+      //   centre distance = (9 + 4.4350) x sqrt 2 = 19.000 pt = 2 r + 1 pt.
+      const grid = ReferenceGrid(
+          columns: [GridAxis('A', 0), GridAxis('B', 600)],
+          rows: [GridAxis('1', 0), GridAxis('2', 500)]);
+      final ann = _lay(_risers(const [('r', 160, 200)]), grid: grid);
+      final a = ann.grid.firstWhere((g) => g.label == 'A');
+      final one = ann.grid.firstWhere((g) => g.label == '1');
+      final d = math.sqrt(math.pow(a.bubbleX - one.bubbleX, 2) +
+          math.pow(a.bubbleY - one.bubbleY, 2));
+      expect(d, closeTo(19, 1e-9));
+      expect(d, greaterThan(a.bubbleR + one.bubbleR));
     });
 
     test('the label is centred by its measured width, cap height on the '
@@ -1049,9 +1086,12 @@ void main() {
         'label at 7.09 pt centred by its measured width', () {
       final pdf = pdfOf();
       final f = plotOf().frame!;
-      // Column A: the bubble centre sits the radius (9 pt) + 2 pt above the
-      // top of the fitted extent, on the axis.
-      final cx = f.tx(100), cy = f.ty(f.extent.minY) + 9 + 2;
+      // Column A: the bubble centre sits the radius (9 pt) + the gap above
+      // the top of the fitted extent, on the axis. The grid has columns AND
+      // rows, so the gap is (2 x 9 + 1) / sqrt 2 - 9 = 4.4350 pt (the corner
+      // bubbles A and 1 then stand 1 pt apart).
+      final cx = f.tx(100),
+          cy = f.ty(f.extent.minY) + 9 + (19 / math.sqrt2 - 9);
       final wA = helveticaTextWidth('A', _fs);
       // The dash is reset before the circles are stroked.
       final dash = pdf.indexOf('[8 3 2 3] 0 d');

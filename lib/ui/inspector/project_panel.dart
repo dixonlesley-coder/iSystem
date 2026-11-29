@@ -139,6 +139,7 @@ import '../canvas/service_style.dart';
 import '../electrical/electrical_export.dart'
     show
         adsFailedCircuitIds,
+        electricalLayoutSettingOut,
         breakerIcuKaByPanel,
         breakerKaByCircuit,
         containmentByCircuit,
@@ -3216,8 +3217,15 @@ Future<bool> writeSubmittalPackageToDir(
             language: ref.read(documentControlProvider).drawingLanguage,
               sheetName: sheet.name),
         );
+        // Round K-6 — the sheet's grid + the rooms its plan names.
+        final so = electricalLayoutSettingOut(ref,
+            sheetId: sheet.id,
+            floorIndex: floorIndex,
+            metersPerPixel: metersPerPixel);
         await File(out('elec-$suffix.pdf')).writeAsBytes(
           electricalPlanToPdf(
+            grid: so.grid,
+            rooms: so.rooms,
             data: ePlan,
             projectName: base,
             sheetName: sheet.name,
@@ -3229,6 +3237,18 @@ Future<bool> writeSubmittalPackageToDir(
         );
         await File(out('elec-$suffix.dxf')).writeAsString(
           electricalPlanToDxf(
+            grid: so.grid,
+            roomLabels: electricalPlanRoomLabelsPx(
+              data: ePlan,
+              projectName: base,
+              sheetName: sheet.name,
+              dateString: today,
+              chrome: eChrome,
+              metersPerPixel: metersPerPixel,
+              underlay: underlay,
+              grid: so.grid,
+              rooms: so.rooms,
+            ),
             data: ePlan,
             projectName: base,
             sheetName: sheet.name,
@@ -3251,6 +3271,7 @@ Future<bool> writeSubmittalPackageToDir(
               chrome: eChrome,
               metersPerPixel: metersPerPixel,
               underlay: underlay,
+              grid: so.grid,
             ),
             plottedScaleDenominator: electricalPlanPlottedScaleDenominator(
               data: ePlan,
@@ -3260,6 +3281,7 @@ Future<bool> writeSubmittalPackageToDir(
               chrome: eChrome,
               metersPerPixel: metersPerPixel,
               underlay: underlay,
+              grid: so.grid,
             ),
           ),
         );
