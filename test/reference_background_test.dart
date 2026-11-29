@@ -1,54 +1,77 @@
-/// Consultant-draft round D (2026-11-28) — the showcase architectural
-/// background: the reference loader's pure [referenceBackgroundDxf] writes a
-/// small R12 plan registered on the sheet frame, the showcase office sheets
-/// load with it as a DXF background, and the export gather turns each into
-/// a VECTOR underlay (so both the plan PDF and its DXF twin carry it). A
-/// non-showcase load keeps placeholder sheets (no background, every pin
-/// byte-identical).
+/// Consultant-draft round O (2026-11-28) — the generated architectural
+/// backgrounds through the reference LOADER: `referenceBackgroundTexts`
+/// serializes the engine-side generator's part plans
+/// (`packages/mechx_engine/test/reference/arch_background.dart`), a load
+/// with `background: true` (or the showcase) writes them as
+/// content-addressed DXF files registered 1:1 on the sheet frame, and the
+/// export gather turns each into a VECTOR underlay (so the plan PDF and its
+/// DXF twin carry it together). A default load keeps placeholder sheets —
+/// no background, every pin byte-identical.
 library;
 
-import 'package:flutter/widgets.dart';
+import 'dart:io';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mechx/data/plan_underlay.dart';
+import 'package:mechx/store/document_control_store.dart';
 import 'package:mechx/store/sheets_store.dart';
 import 'package:mechx_engine/geometry/dxf_drawing.dart';
 import 'package:mechx_engine/report/drawing_chrome.dart';
 
+import '../packages/mechx_engine/test/reference/arch_inputs.dart';
 import 'reference_drawing_loader.dart';
 
+RefDrawingSpec _spec(String key) =>
+    kRefDrawingSpecs.firstWhere((s) => s.key == key);
+
 void main() {
-  test('referenceBackgroundDxf: frame, outline, core and columns', () {
-    const size = Size(1000, 500);
-    final text = referenceBackgroundDxf(size, const [(200, 100), (600, 300)]);
-    // Pure: the same inputs give the same text.
-    expect(referenceBackgroundDxf(size, const [(200, 100), (600, 300)]), text);
-    final d = parseDxf(text)!;
-    // Consultant-draft round H — outline 4 + core 4 LINEs (no frame
-    // rectangle beside content), 4 x 3 column CIRCLEs.
-    expect(d.polylines.length, 8);
-    expect(d.circles.length, 12);
-    // The drawing bounds are what it draws: the outline (world x 160..640,
-    // y 160..440) grown by the 8 px column radius.
-    expect(d.bounds.minX, 152);
-    expect(d.bounds.minY, 152);
-    expect(d.bounds.maxX, 648);
-    expect(d.bounds.maxY, 448);
-    // The outline is the content box grown by 40 px: sheet px (160, 60) –
-    // (640, 340), i.e. world x 160..640, y 500 − 340 = 160 .. 500 − 60 = 440;
-    // the first column sits on its top-left corner (160, 440).
-    expect(d.circles.first.center.x, 160);
-    expect(d.circles.first.center.y, 440);
-    expect(d.circles.first.radius, 8);
-    // No content ⇒ the frame alone.
-    final bare = parseDxf(referenceBackgroundDxf(size, const []))!;
-    expect(bare.polylines.length, 4);
-    expect(bare.circles, isEmpty);
+  test('the loader and the engine-side inputs describe the same buildings',
+      () {
+    expect([for (final s in kRefDrawingSpecs) s.key], kReferenceArchKeys);
+    for (final s in kRefDrawingSpecs) {
+      final size = kReferenceArchSheetPx[s.key]!;
+      expect(s.sheetPx.width, size.w, reason: s.key);
+      expect(s.sheetPx.height, size.h, reason: s.key);
+      expect([
+        for (final r in s.rooms) (r.name, r.sheetId, r.ax, r.ay, r.bx, r.by),
+      ], [
+        for (final r in referenceArchRooms(s.key))
+          (r.name, r.sheetId, r.ax, r.ay, r.bx, r.by),
+      ], reason: s.key);
+    }
+  });
+
+  test('referenceBackgroundTexts(office) parses to the generator\'s model',
+      () {
+    final office = _spec('office');
+    final texts = referenceBackgroundTexts(office);
+    final set = referenceArchPlans(office);
+    expect(texts.keys, set.bySheet.keys);
+    // Pure: the same spec gives the same texts.
+    expect(referenceBackgroundTexts(office), texts);
+    for (final e in texts.entries) {
+      final plan = set.bySheet[e.key]!;
+      final d = parseDxf(e.value)!;
+      expect(d.truncated, isFalse, reason: e.key);
+      expect(d.polylines.length + d.circles.length + d.arcs.length,
+          plan.entityCount,
+          reason: e.key);
+      expect(d.circles.length, plan.columns.length, reason: e.key);
+      expect(d.arcs.length, plan.doorSwings.length, reason: e.key);
+      // World y is up (wy = H - y): the drawing spans the part-plan window
+      // on x, to the pixel.
+      expect(d.bounds.minX, lessThanOrEqualTo(plan.view.x0), reason: e.key);
+      expect(d.bounds.maxX, greaterThanOrEqualTo(plan.view.x1), reason: e.key);
+      expect(d.bounds.minY, greaterThanOrEqualTo(0), reason: e.key);
+      expect(d.bounds.maxY, lessThanOrEqualTo(office.sheetPx.height),
+          reason: e.key);
+    }
   });
 
   testWidgets('the showcase office sheets carry a vector background',
       (tester) async {
-    final office = kRefDrawingSpecs.firstWhere((s) => s.key == 'office');
+    final office = _spec('office');
     final c = ProviderContainer();
     addTearDown(c.dispose);
     await tester.runAsync(() => loadRefDrawingSpec(c, office, showcase: true));
@@ -64,13 +87,84 @@ void main() {
       expect(v.sheetWidthPx, office.sheetPx.width);
       expect(v.toSheetPx(0, office.sheetPx.height), (0.0, 0.0));
     }
+    expect(c.read(documentControlProvider).ownerName, isNotNull);
 
     final plain = ProviderContainer();
     addTearDown(plain.dispose);
     await tester.runAsync(() => loadRefDrawingSpec(plain, office));
     for (final s in plain.read(sheetsControllerProvider).sheets) {
       expect(s.dxfPath, isNull);
+      expect(s.dxfFrame, isNull);
       expect(s.isPlaceholder, isTrue);
     }
+  });
+
+  testWidgets('background: true alone dresses the sheets, not the identity',
+      (tester) async {
+    final house = _spec('house');
+    final c = ProviderContainer();
+    addTearDown(c.dispose);
+    await tester.runAsync(() => loadRefDrawingSpec(c, house, background: true));
+    final texts = referenceBackgroundTexts(house);
+    for (final s in c.read(sheetsControllerProvider).sheets) {
+      expect(s.dxfPath, isNotNull, reason: s.name);
+      expect(File(s.dxfPath!).readAsStringSync(), texts[s.id], reason: s.name);
+      expect(s.dxfFrame!.maxX, house.sheetPx.width);
+      expect(s.dxfFrame!.maxY, house.sheetPx.height);
+    }
+    final dc = c.read(documentControlProvider);
+    expect(dc.ownerName ?? '', isEmpty);
+    expect(dc.revisions, isEmpty);
+
+    // showcase: true, background: false — the identity without a background.
+    final bare = ProviderContainer();
+    addTearDown(bare.dispose);
+    await tester.runAsync(() =>
+        loadRefDrawingSpec(bare, house, showcase: true, background: false));
+    for (final s in bare.read(sheetsControllerProvider).sheets) {
+      expect(s.dxfPath, isNull);
+    }
+    expect(bare.read(documentControlProvider).ownerName, isNotNull);
+  });
+
+  testWidgets('equal backgrounds share one content-addressed file',
+      (tester) async {
+    final apt = _spec('apartment');
+    final texts = referenceBackgroundTexts(apt);
+    // Lantai 2 and 3 are one typical floor: one text.
+    expect(texts['s_L2'], texts['s_L3']);
+    final c = ProviderContainer();
+    addTearDown(c.dispose);
+    await tester.runAsync(() => loadRefDrawingSpec(c, apt, background: true));
+    final paths = {
+      for (final s in c.read(sheetsControllerProvider).sheets) s.id: s.dxfPath!,
+    };
+    expect(paths['s_L2'], paths['s_L3']);
+    expect(paths['s_L1'], isNot(paths['s_L2']));
+    expect(paths.values.toSet().length, texts.values.toSet().length);
+    // The name states the content: 16 hex digits of the SHA-256 and the
+    // byte length.
+    for (final e in paths.entries) {
+      final name = e.value.split(Platform.pathSeparator).last.split('/').last;
+      expect(name, referenceBackgroundFileName(texts[e.key]!));
+      final m = RegExp(r'^bg-([0-9a-f]{16})-(\d+)\.dxf$').firstMatch(name);
+      expect(m, isNotNull, reason: name);
+      expect(int.parse(m!.group(2)!), File(e.value).lengthSync());
+    }
+    // A second load reuses the files (same paths, nothing rewritten: no
+    // stray tmp file is left beside them).
+    final again = ProviderContainer();
+    addTearDown(again.dispose);
+    await tester
+        .runAsync(() => loadRefDrawingSpec(again, apt, background: true));
+    expect({
+      for (final s in again.read(sheetsControllerProvider).sheets)
+        s.id: s.dxfPath!,
+    }, paths);
+    final dir = referenceBackgroundDir('apartment');
+    expect(
+        dir.listSync().where((f) => f.path.endsWith('.tmp')
+            && f.path.contains('.$pid.')),
+        isEmpty);
   });
 }

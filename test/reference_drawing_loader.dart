@@ -3,9 +3,11 @@
 // test (`issued_drawing_parity_test.dart`): each of the five fixtures loaded
 // through the same store intents the `reference_*_app_test.dart` suites use,
 // with the project identity a user types (name, Document control sign-off).
+import 'dart:convert' show utf8;
 import 'dart:io';
-import 'dart:math' as math;
 import 'dart:typed_data';
+
+import 'package:crypto/crypto.dart' show sha256;
 
 import 'package:file_picker/file_picker.dart';
 // ignore: implementation_imports
@@ -28,6 +30,8 @@ import 'package:mechx_engine/units.dart' show Length;
 
 import 'reference_board_floors.dart';
 import '../packages/mechx_engine/test/reference/apartment.dart' as apt;
+import '../packages/mechx_engine/test/reference/arch_background.dart';
+import '../packages/mechx_engine/test/reference/arch_inputs.dart';
 import '../packages/mechx_engine/test/reference/house.dart' as house;
 import '../packages/mechx_engine/test/reference/office.dart' as office;
 import '../packages/mechx_engine/test/reference/reference_building.dart';
@@ -181,44 +185,129 @@ final List<RefDrawingSpec> kRefDrawingSpecs = [
   ),
 ];
 
+/// The generated architectural part plans of [spec] (consultant-draft round
+/// O): ONE building derived from the fixture [b] (default: `spec.build()`),
+/// one part plan per sheet. Pure — nothing is written.
+ArchPlanSet referenceArchPlans(RefDrawingSpec spec, {ReferenceBuilding? b}) =>
+    buildReferenceArchPlans(
+      b ?? spec.build(),
+      rooms: [
+        for (final r in spec.rooms)
+          (
+            name: r.name,
+            sheetId: r.sheetId,
+            ax: r.ax,
+            ay: r.ay,
+            bx: r.bx,
+            by: r.by,
+          ),
+      ],
+      program: kReferenceArchPrograms[spec.key]!,
+      sheetW: spec.sheetPx.width,
+      sheetH: spec.sheetPx.height,
+    );
+
+/// The background DXF text of every sheet of [spec], by sheet id. Pure.
+Map<String, String> referenceBackgroundTexts(RefDrawingSpec spec,
+    {ReferenceBuilding? b}) {
+  final set = referenceArchPlans(spec, b: b);
+  return {
+    for (final e in set.bySheet.entries)
+      e.key: referenceArchPlanDxf(e.value, sheetH: spec.sheetPx.height),
+  };
+}
+
+/// The folder the background files of building [key] are written to.
+Directory referenceBackgroundDir(String key) =>
+    Directory('${Directory.systemTemp.path}/mechx_ref_background/$key');
+
+/// The content-addressed file name of a background [text]: the first 16 hex
+/// digits of its SHA-256 and its byte length. The parse cache keys a file on
+/// path + size + modified time, and Windows reads modified times at one
+/// second, so a name that changes with the content can never serve a stale
+/// parse; identical typical floors share one file (and one parse).
+String referenceBackgroundFileName(String text) {
+  final bytes = utf8.encode(text);
+  final hash = sha256.convert(bytes).toString().substring(0, 16);
+  return 'bg-$hash-${bytes.length}.dxf';
+}
+
+/// Writes [text] under its content-addressed name in [dir] and returns the
+/// path. Safe under parallel test processes: an existing file with the same
+/// content is reused; otherwise the text goes to a name unique to this
+/// process and moment and is renamed over the target, and a rename that
+/// loses the race accepts the winner's (identical) file.
+String writeReferenceBackground(Directory dir, String text) {
+  dir.createSync(recursive: true);
+  final target = File('${dir.path}/${referenceBackgroundFileName(text)}');
+  bool same() {
+    try {
+      return target.existsSync() && target.readAsStringSync() == text;
+    } on FileSystemException {
+      return false;
+    }
+  }
+
+  if (same()) return target.path;
+  final tmp = File('${target.path}.$pid.'
+      '${DateTime.now().microsecondsSinceEpoch}.tmp')
+    ..writeAsStringSync(text, flush: true);
+  try {
+    tmp.renameSync(target.path);
+  } on FileSystemException {
+    try {
+      if (tmp.existsSync()) tmp.deleteSync();
+    } on FileSystemException {
+      // Best effort: the housekeeping pass removes a stray tmp later.
+    }
+    if (!same()) rethrow;
+  }
+  return target.path;
+}
+
+/// Best-effort housekeeping: background and tmp files in [dir] untouched
+/// for 2 days go. Never fails a load.
+void _sweepBackgrounds(Directory dir) {
+  try {
+    if (!dir.existsSync()) return;
+    final cutoff = DateTime.now().subtract(const Duration(days: 2));
+    for (final f in dir.listSync().whereType<File>()) {
+      final name = f.uri.pathSegments.last;
+      if (!name.endsWith('.dxf') && !name.endsWith('.tmp')) continue;
+      if (f.lastModifiedSync().isBefore(cutoff)) f.deleteSync();
+    }
+  } on FileSystemException {
+    // Another process is sweeping, or the file is open: leave it.
+  }
+}
+
 /// [showcase] (consultant-draft presentation round) dresses the issued set the
 /// way a consultant's tender issue reads — owner / consultant / address /
 /// issue status and a recorded revision history. Only the drawing-set export
-/// passes it (for the office), so every other test using this loader stays
-/// byte-identical and no pin moves.
+/// passes it (for the office).
+///
+/// [background] (consultant-draft round O; default: [showcase]) loads every
+/// sheet with its generated architectural background — a part plan of the
+/// one building derived from the fixture, registered 1:1 on the sheet frame
+/// — so the issued plans print the screened-grey underlay. A background is
+/// a DISPLAY substrate: no calibration, length, size, head, verdict or BOM
+/// figure reads it (`reference_arch_background_neutral_test.dart`).
+///
+/// With the default arguments nothing above is applied, so every other test
+/// using this loader stays byte-identical and no pin moves.
 Future<void> loadRefDrawingSpec(ProviderContainer c, RefDrawingSpec spec,
-    {bool showcase = false}) async {
+    {bool showcase = false, bool? background}) async {
   final b = spec.build();
-  // Consultant-draft round D — the showcase sheets carry an architectural
-  // background (a small generated R12 DXF per sheet, registered on the
-  // sheet frame), so the issued plans print the screened-grey underlay.
-  Directory? bgDir;
-  if (showcase) {
-    // One fixed folder per building (rewritten each load, never piling up).
-    bgDir = Directory('${Directory.systemTemp.path}/mechx_ref_background/'
-        '${spec.key}')
-      ..createSync(recursive: true);
+  final withBackground = background ?? showcase;
+  final backgroundPaths = <String, String>{};
+  if (withBackground) {
+    final dir = referenceBackgroundDir(spec.key);
+    _sweepBackgrounds(dir);
+    for (final e in referenceBackgroundTexts(spec, b: b).entries) {
+      backgroundPaths[e.key] = writeReferenceBackground(dir, e.value);
+    }
   }
-  String? backgroundFor(String sheetId) {
-    final dir = bgDir;
-    if (dir == null) return null;
-    // Round L fix 2 — ONE footprint for the building: the outline wraps
-    // what is drawn on EVERY floor (all sheets share one pixel space), so
-    // the architectural background is the same on each plan and the plans
-    // issue at one scale (it used to change size floor by floor).
-    final pts = <(double, double)>[
-      for (final n in b.network.nodes) (n.x, n.y),
-      for (final r in spec.rooms) ...[(r.ax, r.ay), (r.bx, r.by)],
-      for (final p in b.electrical.panels) ...[
-        if (p.layoutPos != null) (p.layoutPos!.x, p.layoutPos!.y),
-        for (final w in p.circuits)
-          if (w.loadPos != null) (w.loadPos!.x, w.loadPos!.y),
-      ],
-    ];
-    final path = '${dir.path}/$sheetId.dxf';
-    File(path).writeAsStringSync(referenceBackgroundDxf(spec.sheetPx, pts));
-    return path;
-  }
+  String? backgroundFor(String sheetId) => backgroundPaths[sheetId];
 
   c.read(sheetsControllerProvider.notifier).loadSheets(
     [
@@ -228,7 +317,7 @@ Future<void> loadRefDrawingSpec(ProviderContainer c, RefDrawingSpec spec,
           name: s.name,
           sizePx: spec.sheetPx,
           dxfPath: backgroundFor(s.id),
-          dxfFrame: showcase
+          dxfFrame: withBackground
               ? DxfBounds(0, 0, spec.sheetPx.width, spec.sheetPx.height)
               : null,
         ),
@@ -294,83 +383,4 @@ void applyRefShowcaseIdentity(ProviderContainer c) {
     ..setIssueStatus('UNTUK TENDER')
     ..addRevision('2026-10-15', 'Konsep desain MEP', rev: '0')
     ..addRevision('2026-11-20', 'Untuk tender', rev: 'A');
-}
-
-/// Consultant-draft round D — a small architectural background for one
-/// showcase sheet, as a minimal R12 DXF (ENTITIES only, every edge a LINE,
-/// columns as CIRCLEs). Pure: the same inputs give the same text.
-///
-/// World units are SHEET PIXELS with y UP (the sheet is loaded with
-/// `dxfFrame = DxfBounds(0, 0, W, H)`, so world (x, H − y) lands exactly on
-/// sheet pixel (x, y)). It draws
-///   * (consultant-draft round H) NO rectangle on the sheet frame when
-///     there is content — an architectural plan is its building, not a
-///     border round the whole sheet, so the issued plan fits what the
-///     background DRAWS (the sheet's `dxfFrame` keeps the registration);
-///   * the building outline at the drawn content's bounding box [points]
-///     (sheet px, y down) grown by 40 px,
-///   * a core box (a fifth of the outline, centred) and
-///   * a 4 x 3 grid of column circles (radius 8 px) on the outline.
-/// An empty [points] draws the frame rectangle only (a drawable file).
-String referenceBackgroundDxf(Size sheetPx, List<(double, double)> points) {
-  final w = sheetPx.width, h = sheetPx.height;
-  final b = StringBuffer();
-  void g(int code, Object v) {
-    b.writeln(code);
-    b.writeln(v is double ? v.toStringAsFixed(3) : v);
-  }
-
-  // Sheet px (y down) → world (y up).
-  double wy(double y) => h - y;
-  void line(double x1, double y1, double x2, double y2) {
-    g(0, 'LINE');
-    g(8, 'A-WALL');
-    g(10, x1);
-    g(20, wy(y1));
-    g(11, x2);
-    g(21, wy(y2));
-  }
-
-  void rect(double x0, double y0, double x1, double y1) {
-    line(x0, y0, x1, y0);
-    line(x1, y0, x1, y1);
-    line(x1, y1, x0, y1);
-    line(x0, y1, x0, y0);
-  }
-
-  g(0, 'SECTION');
-  g(2, 'ENTITIES');
-  if (points.isEmpty) rect(0, 0, w, h);
-  if (points.isNotEmpty) {
-    var x0 = double.infinity, y0 = double.infinity;
-    var x1 = double.negativeInfinity, y1 = double.negativeInfinity;
-    for (final (x, y) in points) {
-      x0 = math.min(x0, x);
-      y0 = math.min(y0, y);
-      x1 = math.max(x1, x);
-      y1 = math.max(y1, y);
-    }
-    // Clamped inside the frame by a column radius, so nothing leaves it.
-    const pad = 40.0, r = 8.0;
-    x0 = math.max(r, x0 - pad);
-    y0 = math.max(r, y0 - pad);
-    x1 = math.min(w - r, x1 + pad);
-    y1 = math.min(h - r, y1 + pad);
-    rect(x0, y0, x1, y1);
-    final cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
-    final cw = (x1 - x0) / 10, ch = (y1 - y0) / 10;
-    rect(cx - cw, cy - ch, cx + cw, cy + ch);
-    for (var i = 0; i < 4; i++) {
-      for (var j = 0; j < 3; j++) {
-        g(0, 'CIRCLE');
-        g(8, 'A-COLS');
-        g(10, x0 + (x1 - x0) * i / 3);
-        g(20, wy(y0 + (y1 - y0) * j / 2));
-        g(40, r);
-      }
-    }
-  }
-  g(0, 'ENDSEC');
-  g(0, 'EOF');
-  return b.toString();
 }

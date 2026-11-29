@@ -216,4 +216,65 @@ void main() {
       }
     }
   });
+
+  testWidgets(
+      'round O: with an architectural background the standalone shophouse '
+      'plan exports equal the package plans, PDF and DXF both carrying it',
+      (tester) async {
+    final spec = kRefDrawingSpecs.firstWhere((s) => s.key == 'shophouse');
+    final c = ProviderContainer();
+    addTearDown(c.dispose);
+    await tester
+        .runAsync(() => loadRefDrawingSpec(c, spec, background: true));
+    late WidgetRef ref;
+    await tester.pumpWidget(UncontrolledProviderScope(
+      container: c,
+      child: Directionality(
+        textDirection: TextDirection.ltr,
+        child: Consumer(builder: (context, r, _) {
+          ref = r;
+          return const SizedBox.shrink();
+        }),
+      ),
+    ));
+    await tester.pump();
+
+    final tmp = Directory.systemTemp.createTempSync('o_parity_');
+    addTearDown(() => tmp.deleteSync(recursive: true));
+    final pkg = Directory('${tmp.path}/pkg')..createSync();
+    final solo = Directory('${tmp.path}/solo')..createSync();
+    final ok =
+        await tester.runAsync(() => writeSubmittalPackageToDir(ref, pkg.path));
+    expect(ok, isTrue);
+    final stem = safeFileStem(spec.projectName);
+    final sheets = c.read(sheetsControllerProvider).sheets;
+    String planStem(int i) =>
+        '$stem-plan-${i + 1}-${safeFileStem(sheets[i].name, fallback: 'sheet')}';
+
+    final previous = FilePickerPlatform.instance;
+    addTearDown(() => FilePickerPlatform.instance = previous);
+    for (var i = 0; i < sheets.length; i++) {
+      c.read(sheetsControllerProvider.notifier).selectSheetById(sheets[i].id);
+      await tester.pump();
+      for (final ext in ['pdf', 'dxf']) {
+        final path = '${solo.path}/${planStem(i)}.$ext';
+        FilePickerPlatform.instance = FakeSavePicker(path);
+        await tester.runAsync(() =>
+            ext == 'pdf' ? exportAnnotatedPlanPdf(ref) : exportDrawingDxf(ref));
+        final bytes = File(path).readAsBytesSync();
+        expect(bytes,
+            equals(File('${pkg.path}/${planStem(i)}.$ext').readAsBytesSync()),
+            reason: '${planStem(i)}.$ext: standalone != package');
+        // The background, in both formats: the screened grey at the
+        // 0.13 mm background pen in the PDF, G-ANNO-UNDR entities in the
+        // DXF twin.
+        expect(
+            latin1.decode(bytes),
+            contains(ext == 'pdf'
+                ? '0.75 0.75 0.75 RG\n0.37 w\n'
+                : '\n8\nG-ANNO-UNDR\n'),
+            reason: '${planStem(i)}.$ext carries no background');
+      }
+    }
+  });
 }
