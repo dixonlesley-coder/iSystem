@@ -3,6 +3,7 @@
 // sheet, then halves along the longer side with MATCH LINES); S2 gives a
 // crowded riser floor band its own page / a second key row. Pure rules.
 import 'package:mechx_engine/network/network.dart';
+import 'package:mechx_engine/network/run_chain.dart';
 import 'package:mechx_engine/report/mechanical_sld_drawing.dart'
     show
         riserPitchEscalation,
@@ -203,7 +204,10 @@ void main() {
 
   group('S4 — a width-bound lone floor splits its fixture columns', () {
     final apt = buildApartment();
-    final net = apt.network;
+    // Round L-8 — the riser builder splits the network it DRAWS: the bent
+    // pipes contracted to one edge each (`contractBendChains`), so no bend
+    // node is a column.
+    final net = contractBendChains(apt.network).network;
     List<NetNode> floor0(Network n) =>
         n.nodes.where((m) => m.floorIndex == 0).toList();
 

@@ -28,18 +28,26 @@
 // machines) and thirty 3-phase floor boards PP-Lt1..30. Pure Dart (no
 // Flutter import): the engine suite and the app suite build exactly this.
 //
-// GEOMETRY. Calibration is 0.02 m/px on all thirty sheets (50 px = 1 m).
-// Every RUN's straight pixel span x 0.02 is the spec PLAN length exactly.
-// Risers share x/y on their floors. The typical floor is built once by
-// [_typicalFloor] (local ids suffixed with the floor index) and replicated.
-// The floor tee T is 3.0 m from BOTH riser stacks (GR due west of T, BR on
-// T's 3.0 m circle 2.0 m from GR); A is the GR–BR midpoint (1.0 m from each)
-// and BS the apex of the 1.0 m equilateral triangle on A–BR. A fixture is
-// BOTH the end of its cold branch from T (1.0 / 2.0 / 3.0 / 1.5 / 2.5 m) and
-// the start of a 1.5 m drain to the stack D (2.0 m south of T), so it sits on
-// the two circles' intersection ([_onCircles]), as in the office. The hot
-// riser HW sits 4.5 m from LAVa and 5.5 m from LAVb; WH sits 2.0 m from both
-// BR and HW.
+// GEOMETRY (round L, 2026-11-28 — the SQUARE drawing). Calibration is
+// 0.02 m/px on all thirty sheets (50 px = 1 m). Topology and each run's
+// developed length are the specification. No position is typed in this
+// file: `squareNetwork` places every node and draws every run from the
+// proven layout table `towerSquareSheets()` (`square_layouts.dart`), so
+// every leg lies on an axis or a 45-degree diagonal and every run's
+// DEVELOPED length x 0.02 is the spec length. Risers share x/y on their
+// floors; the typical floor ([_typicalFloor]) is the office's public
+// toilet core: the stack D 1.5 m east + 0.5 m south of the floor tee T,
+// nine one-bend runs and LAVb's straight 2.5 m branch. The gravity riser
+// GR is 3.0 m west of T; the booster riser BR reaches T on a right-angle
+// 3.0 m route and sits 1.0 m on a 45-degree leg from the booster set BS.
+// Hot water: HW-LAVa is a straight 4.5 m run, HW-LAVb 5.5 m with one bend;
+// the heater WH is a straight 2.0 m from BR and a one-bend 2.0 m from HW.
+// The upper fire zone is the ground fire layout shifted 4.4 m north, so
+// the 3.4 m break-tank fill is a right-angle route. A bend is a node
+// `<from>_<to>_k1` minted by the ONE bend rule (`bendNodeBetween`, via
+// `bentRun`): bare, or levelled between two below-ceiling ends (GT-TPS and
+// the tank-to-standby / jockey pump suctions); the run's edge id stays on
+// the leg touching the fixture / plant item, the other leg is `<id>_a`.
 //
 // STANDBY TRANSFER PUMP. The app reads a supply standby from the DRAWING
 // (`parallelStandbyPumps(legOnly: true)`, lib/store/electrical_feed.dart):
@@ -47,7 +55,8 @@
 // that the sizer gave a MIRRORED set flow (`parallelLegEdgeIdsOut`). GT → TP
 // → U0 is a straight 1.0 + 1.0 m, so the only point 1.0 m from both is TP
 // itself: TPS is drawn on 1.5 + 1.5 m legs (the nearest mirrored leg), the
-// one length that differs from the brief.
+// one length that differs from the brief — 0.5 m beside the line at
+// mid-height, each leg a right-angle 0.5 + 1.0 m.
 //
 // WATER HEATER. The app has no heater component: a heater is a PLANT node
 // with no component on both a cold and a hot pipe (`hotWaterHeaters`,
@@ -75,7 +84,6 @@
 // app's terminal face-velocity band ([towerTerminalFace]).
 library;
 
-import 'dart:math' as math;
 
 import 'package:mechx_engine/electrical/load_kind.dart';
 import 'package:mechx_engine/electrical/model.dart';
@@ -94,6 +102,8 @@ import 'package:mechx_engine/standards/ventilation.dart';
 import 'package:mechx_engine/units.dart';
 
 import 'reference_building.dart';
+import 'square_layouts.dart';
+import 'square_network.dart';
 
 export 'reference_building.dart';
 
@@ -143,7 +153,8 @@ String towerRiserNode(int f) => f >= 27 ? 'BR$f' : 'GR$f';
 
 /// Declared tank capacities (litres). No provider sizes a tank (office
 /// backlog b), so they are the brief's values.
-const double kTowerGroundTankL = 150000; // backlog T-1: about one day (150 m3/day)
+const double kTowerGroundTankL =
+    150000; // backlog T-1: about one day (150 m3/day)
 const double kTowerRoofTankL = 30000;
 const double kTowerFireTankL = 120000;
 
@@ -319,30 +330,11 @@ final FlowRate kTowerExhaustFlow = FlowRate(
 final (double, double) kTowerDiffuserFaceMm = towerTerminalFace(
     kTowerDiffuserFlow,
     towerTerminalLimit(AirTerminalKind.supply, kTowerRooms[0]))!;
-final (double, double) kTowerReturnFaceMm = towerTerminalFace(
-    kTowerReturnFlow,
+final (double, double) kTowerReturnFaceMm = towerTerminalFace(kTowerReturnFlow,
     towerTerminalLimit(AirTerminalKind.returnOrExhaust, kTowerRooms[0]))!;
 final (double, double) kTowerExhaustFaceMm = towerTerminalFace(
     kTowerExhaustFlow,
     towerTerminalLimit(AirTerminalKind.returnOrExhaust, kTowerRooms[1]))!;
-
-/// The point at distance [ra] px from [a] AND [rb] px from [b] nearest
-/// [near] (two circles' intersection; tangent when h = 0).
-(double, double) _onCircles((double, double) a, double ra, (double, double) b,
-    double rb, (double, double) near) {
-  final dx = b.$1 - a.$1, dy = b.$2 - a.$2;
-  final d = math.sqrt(dx * dx + dy * dy);
-  final along = (ra * ra - rb * rb + d * d) / (2 * d);
-  final h = math.sqrt(math.max(0, ra * ra - along * along));
-  final mx = a.$1 + along * dx / d, my = a.$2 + along * dy / d;
-  final p1 = (mx + h * dy / d, my - h * dx / d);
-  final p2 = (mx - h * dy / d, my + h * dx / d);
-  double dist((double, double) p) =>
-      math.sqrt(math.pow(p.$1 - near.$1, 2) + math.pow(p.$2 - near.$2, 2));
-  return dist(p1) <= dist(p2) ? p1 : p2;
-}
-
-double _px(double meters) => meters / kTowerMetersPerPixel;
 
 /// Edge id convention: `e_<svc>_<from>_<to>`.
 NetEdge _edge(ServiceType s, String from, String to,
@@ -368,85 +360,28 @@ NetEdge _edge(ServiceType s, String from, String to,
       sizeOverride: sizeOverride);
 }
 
-// ── Plan positions (px) ───────────────────────────────────────────────────
-// Floor tee T; its drainage stack D 2.0 m south; the gravity riser GR 3.0 m
-// due west of T; the booster riser BR on T's 3.0 m circle, 2.0 m from GR.
-const _t = (400.0, 700.0);
-const _d = (400.0, 800.0);
-const _gr = (250.0, 700.0);
-final (double, double) _br = _onCircles(_t, 150, _gr, 100, (290, 600));
-// A: the GR–BR midpoint (1.0 m from each); BS 1.0 m from both A and BR.
-final (double, double) _a = ((_gr.$1 + _br.$1) / 2, (_gr.$2 + _br.$2) / 2);
-final (double, double) _bs = _onCircles(_a, 50, _br, 50, (200, 600));
-// RT 2.0 m west of A; the fill riser U 2.0 m south of RT; TP, GT, WM below.
-final (double, double) _rt = (_a.$1 - 100, _a.$2);
-final (double, double) _u = (_rt.$1, _rt.$2 + 100);
-final (double, double) _tp = (_u.$1, _u.$2 + 50);
-final (double, double) _gt = (_tp.$1, _tp.$2 + 50);
-final (double, double) _wm = (_gt.$1, _gt.$2 + 150);
-// TPS: 1.5 m from both GT and U0 (the mirrored standby leg), west of TP.
-final (double, double) _tps =
-    _onCircles(_gt, 75, _u, 75, (_tp.$1 - 60, _tp.$2));
-// Fixtures: on T's branch circle AND D's 1.5 m circle (office hints).
-final Map<String, (double, double)> _fixtureAt = {
-  'WCa': _onCircles(_t, _px(1.0), _d, _px(1.5), (_t.$1 - 50, _t.$2 + 30)),
-  'WCb': _onCircles(_t, _px(2.0), _d, _px(1.5), (_t.$1 - 80, _t.$2 + 60)),
-  'UR': _onCircles(_t, _px(3.0), _d, _px(1.5), (_t.$1 + 140, _t.$2 + 120)),
-  'LAVa': _onCircles(_t, _px(1.5), _d, _px(1.5), (_t.$1 + 70, _t.$2 + 50)),
-  'LAVb': _onCircles(_t, _px(2.5), _d, _px(1.5), (_t.$1 + 100, _t.$2 + 90)),
-};
-// The hot riser HW: 4.5 m from LAVa and 5.5 m from LAVb; WH 2.0 m from both
-// BR (its cold feed) and HW.
-final (double, double) _hw = _onCircles(
-    _fixtureAt['LAVa']!, _px(4.5), _fixtureAt['LAVb']!, _px(5.5), (250, 600));
-final (double, double) _wh = _onCircles(_br, 100, _hw, 100, (150, 550));
-// The drainage outfall OUT 10.0 m south of D.
-final (double, double) _out = (_d.$1, _d.$2 + 500);
+/// The four roof drains (each 2.0 m from the downpipe RW).
+const List<String> _roofDrains = ['RDa', 'RDb', 'RDc', 'RDd'];
 
-// Rainwater: RW and four roof drains 2.0 m N / E / S / W of it.
-const _rw = (1000.0, 300.0);
-const Map<String, (double, double)> _rd = {
-  'RDa': (900.0, 300.0),
-  'RDb': (1100.0, 300.0),
-  'RDc': (1000.0, 200.0),
-  'RDd': (1000.0, 400.0),
-};
-
-// Fire pump room (as the apartment) and the two hydrant risers.
-const _ft = (1300.0, 1300.0);
-const _fh = (1300.0, 1100.0);
-const Map<String, (double, double)> _hRiser = {
-  'a': (1450.0, 1100.0), // 3.0 m east of FH
-  'b': (1000.0, 1100.0), // 6.0 m west of FH
-};
-const Map<String, (double, double)> _hyd = {
-  'a': (1550.0, 1100.0), // 2.0 m east of Ha
-  'b': (900.0, 1100.0), // 2.0 m west of Hb
-};
-const _s = (1300.0, 900.0);
-
-// HVAC (floor 15): AHU1 inside Kantor; SD1..SD8 south of it 3.0 m apart; RG1..
-// east of it 3.0 m apart. EF1 in the toilet's NW corner; EG1, EG2 along the
-// toilet diagonal 3.0 m apart.
-const _ahu = (2600.0, 300.0);
-const _ef = (3705.0, 155.0);
-final double _diag = math.sqrt(4 * 4 + 6 * 6);
-final (double, double) _efStep = (150 * 4 / _diag, 150 * 6 / _diag);
+/// The building levels.
+final BuildingLevels kTowerLevels = BuildingLevels([
+  for (var f = 0; f < kTowerFloors; f++)
+    Floor('Lantai ${f + 1}', const Length(kTowerFloorHeightM)),
+]);
 
 /// The cold-water + drainage nodes and edges of one typical floor [f], fed
 /// from its riser node ([towerRiserNode]).
 (List<NetNode>, List<NetEdge>) _typicalFloor(
     int f,
-    NetNode Function(String, (double, double),
-            {required int floor, PlumbingFixture? fixture})
+    NetNode Function(String, {required int floor, PlumbingFixture? fixture})
         node) {
   const cw = ServiceType.coldWater;
   const dr = ServiceType.drainage;
   final nodes = <NetNode>[
-    node('T$f', _t, floor: f),
+    node('T$f', floor: f),
     for (final b in kTowerFixtures)
-      node('$b$f', _fixtureAt[b]!, floor: f, fixture: kTowerFixtureType[b]),
-    node('D$f', _d, floor: f),
+      node('$b$f', floor: f, fixture: kTowerFixtureType[b]),
+    node('D$f', floor: f),
   ];
   final edges = <NetEdge>[
     _edge(cw, towerRiserNode(f), 'T$f'), // 150 px = 3.0 m
@@ -463,16 +398,10 @@ Network buildTowerNetwork(
     {List<int> prvFloors = const [],
     int? fireBreakFloor = kTowerFireBreakFloor}) {
   final brk = fireBreakFloor;
-  // The upper zone (its relay room, risers, boxes, sprinkler riser and
-  // heads) is the ground layout translated 2.4 m (120 px) north, so every
-  // upper run keeps the ground room's plan length and the fill Ha<brk> ->
-  // BT is (150, 80) px = 170 px = 3.4 m.
-  (double, double) up((double, double) p, int f) =>
-      brk != null && f > brk ? (p.$1, p.$2 - 120) : p;
-  (double, double) room((double, double) p) => (p.$1, p.$2 - 120);
+  // Positions are not typed here: `squareNetwork` places every node from
+  // the layout table (`towerSquareSheets()`).
   NetNode node(
-    String id,
-    (double, double) at, {
+    String id, {
     required int floor,
     NodeRole? role,
     NodeComponent? component,
@@ -485,8 +414,8 @@ Network buildTowerNetwork(
       NetNode(
         id: id,
         sheetId: kTowerSheets[floor],
-        x: at.$1,
-        y: at.$2,
+        x: 0,
+        y: 0,
         floorIndex: floor,
         role: role ??
             component?.role ??
@@ -499,9 +428,8 @@ Network buildTowerNetwork(
         faceWidthMm: faceMm?.$1,
         faceHeightMm: faceMm?.$2,
       );
-  NetNode plain(String id, (double, double) at,
-          {required int floor, PlumbingFixture? fixture}) =>
-      node(id, at, floor: floor, fixture: fixture);
+  NetNode plain(String id, {required int floor, PlumbingFixture? fixture}) =>
+      node(id, floor: floor, fixture: fixture);
 
   const top = kTowerFloors - 1;
   const cw = ServiceType.coldWater;
@@ -515,99 +443,85 @@ Network buildTowerNetwork(
 
   final nodes = <NetNode>[
     // ── Cold water: fill line meter → GT → TP / TPS → riser U → RT ─────────
-    node('WM', _wm, floor: 0, component: NodeComponent.waterMeter),
-    node('GT', _gt,
+    node('WM', floor: 0, component: NodeComponent.waterMeter),
+    node('GT',
         floor: 0,
         component: NodeComponent.groundTank,
         tankL: kTowerGroundTankL),
-    node(kTowerTransferPump, _tp, floor: 0, component: NodeComponent.pump),
-    node(kTowerStandbyTransferPump, _tps,
-        floor: 0, component: NodeComponent.pump),
-    for (var f = 0; f <= top; f++) node('U$f', _u, floor: f),
-    node('RT', _rt,
+    node(kTowerTransferPump, floor: 0, component: NodeComponent.pump),
+    node(kTowerStandbyTransferPump, floor: 0, component: NodeComponent.pump),
+    for (var f = 0; f <= top; f++) node('U$f', floor: f),
+    node('RT',
         floor: top, component: NodeComponent.roofTank, tankL: kTowerRoofTankL),
     // RT → top main A → booster BS → BR riser; A → GR riser.
-    node('A', _a, floor: top),
-    node('BS', _bs, floor: top, component: NodeComponent.boosterSet),
-    for (final f in kTowerBoostedFloors) node('BR$f', _br, floor: f),
-    for (var f = top; f >= 0; f--) node('GR$f', _gr, floor: f),
+    node('A', floor: top),
+    node('BS', floor: top, component: NodeComponent.boosterSet),
+    for (final f in kTowerBoostedFloors) node('BR$f', floor: f),
+    for (var f = top; f >= 0; f--) node('GR$f', floor: f),
     for (final k in prvFloors)
-      node('PRV$k', _gr, floor: k, component: NodeComponent.prv),
+      node('PRV$k', floor: k, component: NodeComponent.prv),
     // ── Hot water (top three floors): heater WH → hot riser HW ───────────
     // Backlog G-2 — WH is a typed electric storage water heater (it was an
     // untyped plant node at the roof datum, 120.0 m): wall-hung in Lantai
     // 30's ceiling space (116.0 + 3.7 = 119.7 m, level with BR29 / HW29),
     // sized from the six public lavatories it serves.
-    node('WH', _wh, floor: top, component: NodeComponent.waterHeater),
-    for (final f in kTowerBoostedFloors) node('HW$f', _hw, floor: f),
+    node('WH', floor: top, component: NodeComponent.waterHeater),
+    for (final f in kTowerBoostedFloors) node('HW$f', floor: f),
     // Drainage outfall + vent terminal.
-    node('OUT', _out, floor: 0),
-    node('VTR', _d, floor: top),
+    node('OUT', floor: 0),
+    node('VTR', floor: top),
     // ── Rainwater ──────────────────────────────────────────────────────
-    for (final MapEntry(:key, :value) in _rd.entries)
-      node(key, value,
+    for (final key in _roofDrains)
+      node(key,
           floor: top, component: NodeComponent.roofDrain, roofAreaM2: 200),
-    for (var f = top; f >= 0; f--) node('RW$f', _rw, floor: f),
-    node('RWOUT', (_rw.$1, _rw.$2 + 300), floor: 0), // 300 px = 6.0 m
+    for (var f = top; f >= 0; f--) node('RW$f', floor: f),
+    node('RWOUT', floor: 0), // 300 px = 6.0 m
     // ── Fire: tank → duty / standby / jockey → header → risers ───────────
-    node('FT', _ft,
+    node('FT',
         floor: 0, component: NodeComponent.groundTank, tankL: kTowerFireTankL),
-    node(kTowerDutyFirePump, (1300, 1200),
-        floor: 0, component: NodeComponent.pump),
-    node(kTowerStandbyFirePump, (1300 + math.sqrt(150 * 150 - 100 * 100), 1200),
-        floor: 0, component: NodeComponent.pump),
-    node(kTowerJockeyPump, (1300 - math.sqrt(150 * 150 - 100 * 100), 1200),
-        floor: 0, component: NodeComponent.pump),
-    node('FH', _fh, floor: 0),
+    node(kTowerDutyFirePump, floor: 0, component: NodeComponent.pump),
+    node(kTowerStandbyFirePump, floor: 0, component: NodeComponent.pump),
+    node(kTowerJockeyPump, floor: 0, component: NodeComponent.pump),
+    node('FH', floor: 0),
     for (var f = 0; f <= top; f++) ...[
       for (final r in kTowerHydrantRisers) ...[
-        node('H$r$f', up(_hRiser[r]!, f), floor: f),
-        node('HYD$r$f', up(_hyd[r]!, f),
-            floor: f, component: NodeComponent.hydrantBox),
+        node('H$r$f', floor: f),
+        node('HYD$r$f', floor: f, component: NodeComponent.hydrantBox),
       ],
-      if (brk == null || f >= brk)
-        node('S$f', brk == null ? _s : room(_s), floor: f),
+      if (brk == null || f >= brk) node('S$f', floor: f),
     ],
     if (brk != null) ...[
       // The break: tank BT filled from riser a's top (Ha<brk>), relay duty /
       // standby / jockey pumps from BT, header FH2, upper riser bases.
-      node(kTowerBreakTank, room(_ft),
+      node(kTowerBreakTank,
           floor: brk,
           component: NodeComponent.roofTank,
           tankL: kTowerBreakTankL),
-      node(kTowerRelayPump, room((1300, 1200)),
-          floor: brk, component: NodeComponent.pump),
-      node(kTowerRelayStandbyPump,
-          room((1300 + math.sqrt(150 * 150 - 100 * 100), 1200)),
-          floor: brk, component: NodeComponent.pump),
-      node(kTowerRelayJockeyPump,
-          room((1300 - math.sqrt(150 * 150 - 100 * 100), 1200)),
-          floor: brk, component: NodeComponent.pump),
-      node('FH2', room(_fh), floor: brk),
-      for (final r in kTowerHydrantRisers)
-        node('H2$r', up(_hRiser[r]!, brk + 1), floor: brk),
+      node(kTowerRelayPump, floor: brk, component: NodeComponent.pump),
+      node(kTowerRelayStandbyPump, floor: brk, component: NodeComponent.pump),
+      node(kTowerRelayJockeyPump, floor: brk, component: NodeComponent.pump),
+      node('FH2', floor: brk),
+      for (final r in kTowerHydrantRisers) node('H2$r', floor: brk),
     ],
     for (var i = 1; i <= 6; i++)
-      node('SP$i', (_s.$1 + 150.0 * i, brk == null ? _s.$2 : room(_s).$2),
-          floor: top, component: NodeComponent.sprinklerHead),
+      node('SP$i', floor: top, component: NodeComponent.sprinklerHead),
     // ── HVAC (floor 15) ──────────────────────────────────────────────────
-    node(kTowerAhuId, _ahu, floor: hv, component: NodeComponent.ahu),
+    node(kTowerAhuId, floor: hv, component: NodeComponent.ahu),
     for (var i = 1; i <= kTowerDiffusers.length; i++)
-      node('SD$i', (_ahu.$1, _ahu.$2 + 150.0 * i),
+      node('SD$i',
           floor: hv,
           component: NodeComponent.supplyDiffuser,
           airflow: kTowerDiffuserFlow,
           faceMm: kTowerDiffuserFaceMm),
     for (var i = 1; i <= kTowerReturnGrilles.length; i++)
-      node('RG$i', (_ahu.$1 + 150.0 * i, _ahu.$2),
+      node('RG$i',
           floor: hv,
           component: NodeComponent.returnGrille,
           airflow: kTowerReturnFlow,
           faceMm: kTowerReturnFaceMm),
-    node(kTowerExhaustFanId, _ef,
-        floor: hv, component: NodeComponent.exhaustFan),
+    node(kTowerExhaustFanId, floor: hv, component: NodeComponent.exhaustFan),
     for (var i = 1; i <= kTowerExhaustGrilles.length; i++)
-      node('EG$i', (_ef.$1 + _efStep.$1 * i, _ef.$2 + _efStep.$2 * i),
+      node('EG$i',
           floor: hv,
           component: NodeComponent.exhaustGrille,
           airflow: kTowerExhaustFlow,
@@ -661,7 +575,7 @@ Network buildTowerNetwork(
     _edge(dr, 'D0', 'OUT'), // 500 px = 10.0 m
     _edge(ServiceType.vent, 'D$top', 'VTR', kind: riser),
     // Rainwater.
-    for (final id in _rd.keys) _edge(rw, id, 'RW$top'), // 100 px = 2.0 m
+    for (final id in _roofDrains) _edge(rw, id, 'RW$top'), // 100 px = 2.0 m
     for (var f = top; f > 0; f--) _edge(rw, 'RW$f', 'RW${f - 1}', kind: riser),
     _edge(rw, 'RW0', 'RWOUT'), // 6.0 m
     // Fire: the pump room (duty 2.0 + 2.0 m; standby and jockey 3.0 + 3.0 m,
@@ -718,7 +632,14 @@ Network buildTowerNetwork(
     for (var i = 2; i <= kTowerExhaustGrilles.length; i++)
       _edge(ServiceType.exhaust, 'EG${i - 1}', 'EG$i'),
   ]);
-  return Network(nodes: nodes, edges: edges);
+  // Round L — drawn on the proven square layout: positions and bends come
+  // from `towerSquareSheets()`.
+  return squareNetwork(
+      nodes: nodes,
+      edges: edges,
+      sheets: towerSquareSheets(
+          prvFloors: prvFloors, fireBreakFloor: fireBreakFloor),
+      building: kTowerLevels);
 }
 
 /// One way with the load kind's defaults (cos φ / demand factor, lighting
@@ -905,10 +826,7 @@ ReferenceBuilding buildTower(
         int? fireBreakFloor = kTowerFireBreakFloor}) =>
     ReferenceBuilding(
       name: 'Reference 5 - Tower',
-      building: BuildingLevels([
-        for (var f = 0; f < kTowerFloors; f++)
-          Floor('Lantai ${f + 1}', const Length(kTowerFloorHeightM)),
-      ]),
+      building: kTowerLevels,
       sheets: [
         for (var f = 0; f < kTowerFloors; f++)
           ReferenceSheet(

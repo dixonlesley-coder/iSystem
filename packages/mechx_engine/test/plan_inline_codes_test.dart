@@ -106,6 +106,48 @@ void main() {
       ]);
     });
 
+    // Round L-8 — a square drawing splits a pipe into legs: the fallback
+    // pass reads the bent pipe's DEVELOPED length.
+    test('a bent pipe of 30 mm in two 15 mm legs gets its one code; a '
+        '20 mm one and a lone 15 mm run get none', () {
+      // 15 mm of paper in output units (the regular minimum is 25 mm).
+      const leg = 15 * _u;
+      Network bent(double l) => Network(nodes: [
+            _n('a', 0, 0, component: NodeComponent.pump),
+            _n('k', l, 0),
+            _n('b', l, l, component: NodeComponent.groundTank),
+          ], edges: [
+            _e('e1', 'a', 'k'),
+            _e('e2', 'k', 'b'),
+          ]);
+      final codes = _lay(bent(leg)).inlineCodes;
+      expect(codes, hasLength(1));
+      expect(codes.single.text, 'CW');
+      // The whole gap lies inside its leg.
+      expect(codes.single.t0, greaterThan(0));
+      expect(codes.single.t1, lessThan(1));
+      // 10 + 10 mm developed: below the 25 mm minimum.
+      expect(_lay(bent(10 * _u)).inlineCodes, isEmpty);
+      // A lone straight 15 mm run is no bent pipe.
+      final lone = Network(nodes: [
+        _n('a', 0, 0, component: NodeComponent.pump),
+        _n('b', leg, 0, component: NodeComponent.groundTank),
+      ], edges: [
+        _e('e1', 'a', 'b'),
+      ]);
+      expect(_lay(lone).inlineCodes, isEmpty);
+      // A sheet that already codes the service leaves the short legs alone.
+      final withLong = Network(nodes: [
+        ...bent(leg).nodes,
+        _n('c', 0, 300, component: NodeComponent.pump),
+        _n('d', 200, 300, component: NodeComponent.groundTank),
+      ], edges: [
+        ...bent(leg).edges,
+        _e('e3', 'c', 'd'),
+      ]);
+      expect([for (final c in _lay(withLong).inlineCodes) c.edgeId], ['e3']);
+    });
+
     test('flag off: no code; flag on: a long run gets its code at 1/3', () {
       final net = Network(nodes: [
         _n('A', 0, 0),

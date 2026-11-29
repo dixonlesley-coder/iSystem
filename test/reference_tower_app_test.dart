@@ -1560,18 +1560,32 @@ void main() {
       expect(count(c, 'downfeed-below-target'), 1);
     });
 
-    test('hot water recirculation: assumed 10.0 m return, 0.02389 L/s, '
+    test('hot water recirculation: assumed 12.207 m return, 0.03443 L/s, '
         '0.37 kW', () {
       final s = c.read(hotWaterRecircSystemsProvider).single;
       expect(s.drawnReturn, isFalse);
       // Backlog G-2 — WH is a typed water heater at Lantai 30's ceiling
       // (119.7 m, level with HW29): WH → HW29 is its 2.0 m plan run (was
-      // 2.0 + the 0.3 m drop from the 120.0 m roof datum = 2.3). The index
-      // run 2.0 + 4.0 + 4.0 = 10.0 m (was 10.3).
-      expect(s.assumedReturnLengthM, closeTo(10.0, 1e-9));
-      // 25 W/m x 20.0 m = 500 W (was 515); 500 / (1000 x 4186 x 5) =
-      // 2.3889e-5 m3/s (was 2.4606e-5).
-      expect(s.design.recircFlow.inLitersPerSecond, closeTo(0.02389, 5e-6));
+      // 2.0 + the 0.3 m drop from the 120.0 m roof datum = 2.3). The
+      // circulated risers: 4.0 + 4.0 m.
+      // Round L-8 (2026-11-28) — the square drawing bends the 5.5 m hot
+      // branch HW27 → LAVb27 once. LAVb is 2.5 m (125 px) due east of the
+      // tee T; LAVa sits 50 (1 − 1/√2) px east of T (its 1.5 m drain leaves
+      // the stack on a 50 px 45-degree leg), and the hot riser HW is due
+      // north of LAVa. So the branch runs east 125 − 50 (1 − 1/√2) = 75 +
+      // 25 √2 = 110.355 px = 2.207107 m to its bend, then south 3.292893 m
+      // to the lavatory. The dead leg starts at the last drawn vertex (the
+      // owner's rule, kept): the index run is 2.0 + 4.0 + 4.0 + 2.207107 =
+      // 12.207107 m (was 10.0 with the straight diagonal branch).
+      expect(s.assumedReturnLengthM, closeTo(12.207107, 1e-6));
+      // The heat-losing pipework is the circulated supply + the assumed
+      // return. Circulated supply: 2.0 + 4.0 + 4.0 + the first leg of the
+      // LAVb branch on each of the three floors (3 x 2.207107 = 6.621320)
+      // = 16.621320 m (was 10.0: a straight branch is all dead leg); + the
+      // return 12.207107 = 28.828427 m. 25 W/m x 28.828427 = 720.711 W
+      // (was 25 x 20.0 = 500); 720.711 / (1000 x 4186 x 5) = 3.44343e-5
+      // m3/s (was 2.3889e-5).
+      expect(s.design.recircFlow.inLitersPerSecond, closeTo(0.034434, 5e-6));
       expect(s.design.pump.selectedMotor.inKiloWatts, closeTo(0.37, 1e-9));
     });
 

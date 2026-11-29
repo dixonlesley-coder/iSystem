@@ -24,6 +24,7 @@ import 'package:mechx_engine/electrical/compute.dart';
 import 'package:mechx_engine/electrical/fault.dart'
     show defaultLvUtilityFaultKa, estimatedServiceFaultLevelA;
 import 'package:mechx_engine/electrical/genset_backup.dart';
+import 'package:mechx_engine/geometry/run_straighten.dart';
 import 'package:mechx_engine/hydraulics.dart' show headLossHazenWilliams;
 import 'package:mechx_engine/network/network.dart';
 import 'package:mechx_engine/network/pressure_solve.dart';
@@ -45,6 +46,7 @@ import 'package:mechx_engine/units.dart';
 import 'package:test/test.dart';
 
 import 'reference/apartment.dart';
+import 'reference/square_network.dart';
 
 // The app-side defaults `sizingDetailProvider` feeds the sizer (mirrored, as
 // in the house / shophouse / office tests: the engine cannot import the app).
@@ -86,6 +88,12 @@ void main() {
           building: apt.building,
           mounting: apt.mounting)
       .meters;
+  // Round L — the developed length of the whole (bent) pipe; for a
+  // bend-free run this is the run's own length.
+  double pipeLengthOf(Network net, String id) => chainLengthM(net, id,
+      calibrationBySheet: apt.calibrations,
+      building: apt.building,
+      mounting: apt.mounting);
 
   Map<String, double> fuOut = {};
   Map<String, EdgeSizing> size(Network net) {
@@ -148,11 +156,35 @@ void main() {
     final net = apt.network;
     expect(apt.building.levelCount, 12);
     final cal = apt.calibrations.values.first;
+    // The developed plan length of the (bent) pipe.
     double plan(String id) {
-      final e = net.edgeById(id);
-      expect(e, isNotNull, reason: id);
-      return cal.lengthForPixels(runPixelLength(e!, net)).meters;
+      expect(net.edgeById(id), isNotNull, reason: id);
+      return cal.lengthForPixels(chainPixelLength(net, id)).meters;
     }
+
+    // Round L (2026-11-28) — drawn square. Bends: per floor each unit's LAV
+    // cold + drain, SH cold, KS cold and WC drain (5 x 2 units) and the
+    // M -> Kb branch = 11 x 12 floors = 132; the BR -> M trunk on floors
+    // 10, 11 (2); Da0 -> J and Db0 -> J (2); the standby and jockey pump
+    // legs (4) = 140 bends, each one more node and one more leg.
+    // Spec nodes: WM GT TP (3) + U0..11 (12) + RT A BS (3) + BR10, BR11 (2)
+    // + GR0..11 (12) + PRV0 (1) + J OUT (2) + VTRa VTRb (2) + RDa RDb (2) +
+    // RW0..11 (12) + RWOUT (1) + FT FP FPS FJ FH (5) + H, HYD, S x 12 (36)
+    // + 6 heads + 2 ACs + per floor M + 2 x (K + 4 fixtures + D) = 13 x 12
+    // (156) = 257.
+    // Spec edges: fill 3 + 11 risers + U11-RT + RT-A (16); A-BS, BS-BR11,
+    // BR11-BR10 (3); A-GR11 (1); gravity riser 11 + the PRV splice (12);
+    // per floor riser->M + 2 x (M-K + 4 cold + 4 drains) = 19 x 12 (228);
+    // stacks 2 x 11 (22); Da0-J, Db0-J, J-OUT (3); vents (2); rainwater
+    // 2 + 11 + 1 (14); fire: pump room 6 + FH-H0 + 11 risers + 12 boxes +
+    // FH-S0 + 11 risers + 6 head runs (48) = 349.
+    expect(net.nodes.length, 257 + 140);
+    expect(net.edges.length, 349 + 140);
+    expect(offSquareRunIds(net), isEmpty);
+    expect(
+        planStraightenRuns(net, edgeIds: {for (final e in net.edges) e.id})
+            .runs,
+        isEmpty);
 
     final runM = <String, double>{
       'e_cw_WM_GT': 3.0,
@@ -504,9 +536,15 @@ void main() {
       'SH': (l: 4.1, fu: 2.0, q: 0.1, dn: 15, v: 0.566),
       'KS': (l: 6.1, fu: 2.0, q: 0.1, dn: 15, v: 0.566),
     };
-    void check(
-        String id, ({double l, double fu, double q, int dn, double v}) x) {
-      expect(lengthOf(net, net.edgeById(id)!), closeTo(x.l, 1e-9), reason: id);
+    // [pipe]: the developed length of the whole bent pipe (the floor
+    // branches); the trunk runs are straight and read their own edge (the
+    // 0 px PRV splice is one pipe with the 2.0 m GR0 -> M0 run).
+    void check(String id, ({double l, double fu, double q, int dn, double v}) x,
+        {bool pipe = false}) {
+      expect(
+          pipe ? pipeLengthOf(net, id) : lengthOf(net, net.edgeById(id)!),
+          closeTo(x.l, 1e-9),
+          reason: id);
       expect(fu[id], closeTo(x.fu, 1e-9), reason: id);
       expect(sz[id]!.flow.inLitersPerSecond, closeTo(x.q, 5e-5), reason: id);
       expect(sz[id]!.diameter.inMillimeters, x.dn, reason: id);
@@ -522,12 +560,14 @@ void main() {
         () {
       for (var f = 0; f < kAptFloors; f++) {
         check('e_cw_${aptRiserNode(f)}_M$f',
-            (l: 2.0, fu: 15, q: 0.62778, dn: 20, v: 1.998));
+            (l: 2.0, fu: 15, q: 0.62778, dn: 20, v: 1.998),
+            pipe: true);
         for (final u in kAptUnits) {
           check('e_cw_M${f}_K$u$f',
-              (l: kAptUnitBranchM[u]!, fu: 7.5, q: 0.375, dn: 20, v: 1.194));
+              (l: kAptUnitBranchM[u]!, fu: 7.5, q: 0.375, dn: 20, v: 1.194),
+              pipe: true);
           for (final MapEntry(:key, :value) in branch.entries) {
-            check('e_cw_K$u${f}_$key$u$f', value);
+            check('e_cw_K$u${f}_$key$u$f', value, pipe: true);
           }
         }
       }

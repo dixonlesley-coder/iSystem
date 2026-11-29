@@ -12,12 +12,11 @@ Moved out of `CLAUDE.md` (2026-11-09) so agents do not load it on every turn. Re
   (3) The hot-water recirculation loop is NOT bend-invariant: its dead leg is the last drawn
   edge into a fixture, so a bend on a hot branch to a fixture (drawn, auto-elbowed or
   straightened) adds the leg before the bend to the circulated length (more heat loss and
-  recirculation flow — the conservative direction). Making it invariant means reading the dead
-  leg back to the last tee, which changes five existing pins (a main ending at one fixture
-  becomes all dead leg); left for an owner decision.
-  (4) L-5: the tower's square layout needs one two-bend run type, the 5.5 m hot branch
-  HW-LAVb on the three boosted floors (an overshoot route); because of (3) the L-8 redraw of
-  the tower will move the recirculation pins unless (3) is decided first.
+  recirculation flow — the conservative direction). DECIDED for L-8: the rule is kept (not
+  read back to the last tee).
+  (4) L-8: the tower's 5.5 m hot branch HW-LAVb bends once on the square drawing (the first
+  layout needed two bends; the re-chosen toilet core needs one), and by (3) the tower's
+  recirculation pins moved: return 10.0 -> 12.207 m, flow 0.02389 -> 0.03443 L/s.
   (5) L-6: the on-canvas schematic riser (Auto and Edit) still draws a plan bend as a
   junction; only the issued M-201 riser contracts bent pipes (`contractBendChains`).
   (6) L-6: `BomLine.segmentCount` counts legs, so a bent pipe counts as two segments (the
@@ -34,8 +33,10 @@ Moved out of `CLAUDE.md` (2026-11-09) so agents do not load it on every turn. Re
   the plan.
   A 45-degree knee is counted and priced as an ordinary 90-degree elbow (no 45 fitting type).
   Fix round (2026-11-28, two reviews of the house / shophouse set) — still open:
-  (9) the apartment and tower redraws (L-8) and the off-square Review issue (L-9): the
-  house, the shophouse and the office are square.
+  (9) the off-square Review issue (L-9). All five reference buildings are square (L-8). On
+  the square tower the lone riser page of the relay plant floor (Lantai 15) leaves one
+  'Pump' key without a clear slot (recorded residual in `drawing_review_test.dart`; the
+  issued set paginates that floor's plant and is clear).
   (10) Identical units on one floor are detailed once EACH (three congruent windows); a
   single TIPIKAL detail is not issued because their riser numbers differ (D-R1 / D-R2 /
   D-R3) — it needs the level-code masking of `planDetailContentSignature` extended to riser

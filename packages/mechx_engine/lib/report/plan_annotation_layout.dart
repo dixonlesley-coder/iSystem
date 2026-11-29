@@ -23,7 +23,7 @@ import 'dart:math' as math;
 
 import '../network/network.dart';
 import '../network/run_chain.dart'
-    show compareRunsGeometrically, isBendNode, runChainOf;
+    show compareRunsGeometrically, isBendNode, runBendChains, runChainOf;
 import '../sizing/drainage_advisory.dart' show laidGravitySlope;
 import '../sizing/network_sizing.dart' show EdgeSizing, sameBentPipeLegs;
 import '../units.dart' show Length;
@@ -1638,6 +1638,25 @@ PlanAnnotations layoutPlanAnnotations({
     // reduced across margin (still clear of every tag's descender), so a
     // service keyed in the legend still reads inline somewhere.
     final codedServices = <ServiceType>{};
+    // Round L-8 — a bent pipe is ONE pipe: its developed paper length (the
+    // sum of its legs, `runBendChains`), for the fallback pass. Empty for a
+    // bend-free drawing (every run is its own pipe).
+    final pipeLen = <String, double>{};
+    for (final chain in runBendChains(net)) {
+      if (chain.edgeIds.length < 2) continue;
+      var sum = 0.0;
+      for (final id in chain.edgeIds) {
+        final e = net.edgeById(id);
+        final a = e == null ? null : net.nodeById(e.fromId);
+        final c = e == null ? null : net.nodeById(e.toId);
+        if (a == null || c == null) continue;
+        final pa = map(a.x, a.y), pc = map(c.x, c.y);
+        sum += math.sqrt(math.pow(pc.x - pa.x, 2) + math.pow(pc.y - pa.y, 2));
+      }
+      for (final id in chain.edgeIds) {
+        pipeLen[id] = sum;
+      }
+    }
     void codePass({required bool fallback}) {
       for (final e in net.edges) {
         if (e.kind != EdgeKind.run) continue;
@@ -1648,7 +1667,15 @@ PlanAnnotations layoutPlanAnnotations({
         final pa = map(a.x, a.y), pc = map(c.x, c.y);
         final dx = pc.x - pa.x, dy = pc.y - pa.y;
         final len = math.sqrt(dx * dx + dy * dy);
-        if (!(len >= minRun)) continue;
+        // The regular pass codes a LEG of at least the minimum run. The
+        // fallback pass (a service the sheet has not coded yet) also takes
+        // a shorter leg of a bent pipe whose DEVELOPED length reaches the
+        // minimum: square drawings split a 3 m pipe into legs under 25 mm
+        // of paper, and the service would read nowhere inline. The leg
+        // must still hold the whole gap ([clearAt]).
+        final qualifies = len >= minRun ||
+            (fallback && (pipeLen[e.id] ?? 0) >= minRun);
+        if (!qualifies) continue;
         final text = riserServiceCode(e.service);
         // Consultant-draft round F — on a DETAIL sheet one code per connected
         // same-service chain: every run there is tagged, so further letters

@@ -17,19 +17,29 @@
 // twelve 3-phase floor boards PP-Lt1..12. Pure Dart (no Flutter import): the
 // engine suite and the app suite (relative import) build exactly this.
 //
-// GEOMETRY. Calibration is 0.02 m/px on all twelve sheets (50 px = 1 m).
-// Every RUN's straight pixel span x 0.02 is the spec PLAN length exactly.
-// Risers share x/y on their floors. The typical floor is built once by
-// [_typicalFloor] (local ids suffixed with the floor index) and replicated on
-// every floor, so every floor is identical up to its riser feed (the booster
-// riser BR on floors 11 / 10, the gravity riser GR below). The two riser
-// stacks are 2.0 m from the floor main M (GR due west of M, BR due
-// south of M); A sits 1.0 m from GR11 on the GR → BR line and BS on the
-// circle intersection that keeps A → BS and BS → BR11 at 1.0 m. A fixture
-// is BOTH the end of its cold branch from `K` (1.0 / 1.5 / 2.0 / 4.0 m) AND the start of a 1.5 m drain to
-// the unit stack `D`, so it sits on the intersection of the two circles
-// ([_onCircles]); K → D is 2.5 m (the only distance the 4.0 m sink and the
-// 1.0 m WC both reach), so the WC and the sink lie on the K–D line.
+// GEOMETRY (round L, 2026-11-28 — the SQUARE drawing). Calibration is
+// 0.02 m/px on all twelve sheets (50 px = 1 m). Topology and each run's
+// developed length are the specification. No position is typed in this
+// file: `squareNetwork` places every node and draws every run from the
+// proven layout table `apartmentSquareSheets()` (`square_layouts.dart`), so
+// every leg lies on an axis or a 45-degree diagonal and every run's
+// DEVELOPED length x 0.02 is the spec length. Risers share x/y on their
+// floors; the typical floor ([_typicalFloor], local ids suffixed with the
+// floor index) is identical on every floor up to its riser feed (the
+// booster riser BR on floors 11 / 10, the gravity riser GR below). The
+// gravity riser GR is 2.0 m west of the floor main M; the booster riser BR
+// reaches M on a right-angle 2.0 m route and sits 1.0 m on a 45-degree leg
+// from the booster set BS. Unit a's tee Ka is 3.0 m north of M, unit b's
+// Kb a right-angle 6.0 m from M; unit b is unit a mirrored. A fixture is
+// BOTH the end of its cold branch from `K` (1.0 / 1.5 / 2.0 / 4.0 m) AND
+// the start of a 1.5 m drain to the unit stack `D`, placed by the leg solve
+// (`squareMeet`): the WC branch and the shower / sink drains are straight,
+// the other five runs of a unit bend once. The two stack bases reach the
+// drainage junction J on right-angle 4.0 m runs. A bend is a node
+// `<from>_<to>_k1` minted by the ONE bend rule (`bendNodeBetween`, via
+// `bentRun`): bare, or levelled between two below-ceiling ends (the fire
+// tank to the standby / jockey pump); the run's edge id stays on the leg
+// touching the fixture / plant item, the other leg is `<id>_a`.
 //
 // FIRE PUMP ROOM. The app reads duty / standby / jockey from the DRAWING
 // (`parallelFirePumpRoles`, lib/store/electrical_feed.dart): pumps whose legs
@@ -52,8 +62,6 @@
 // `roomAreasProvider`.
 library;
 
-import 'dart:math' as math;
-
 import 'package:mechx_engine/electrical/load_kind.dart';
 import 'package:mechx_engine/electrical/model.dart';
 import 'package:mechx_engine/electrical/sources.dart';
@@ -65,6 +73,8 @@ import 'package:mechx_engine/standards/ventilation.dart' show RoomType;
 import 'package:mechx_engine/units.dart';
 
 import 'reference_building.dart';
+import 'square_layouts.dart';
+import 'square_network.dart';
 
 export 'reference_building.dart';
 
@@ -180,24 +190,6 @@ const List<ApartmentRoom> kApartmentRooms = [
 /// The split-wall AC node in each bedroom (at the room centre).
 const List<String> kAptAcNodeIds = ['AC6a', 'AC6b'];
 
-/// The point at distance [ra] px from [a] AND [rb] px from [b] nearest
-/// [near] (two circles' intersection; tangent when h = 0).
-(double, double) _onCircles((double, double) a, double ra, (double, double) b,
-    double rb, (double, double) near) {
-  final dx = b.$1 - a.$1, dy = b.$2 - a.$2;
-  final d = math.sqrt(dx * dx + dy * dy);
-  final along = (ra * ra - rb * rb + d * d) / (2 * d);
-  final h = math.sqrt(math.max(0, ra * ra - along * along));
-  final mx = a.$1 + along * dx / d, my = a.$2 + along * dy / d;
-  final p1 = (mx + h * dy / d, my - h * dx / d);
-  final p2 = (mx - h * dy / d, my + h * dx / d);
-  double dist((double, double) p) =>
-      math.sqrt(math.pow(p.$1 - near.$1, 2) + math.pow(p.$2 - near.$2, 2));
-  return dist(p1) <= dist(p2) ? p1 : p2;
-}
-
-double _px(double meters) => meters / kAptMetersPerPixel;
-
 /// Edge id convention: `e_<svc>_<from>_<to>`.
 NetEdge _edge(ServiceType s, String from, String to,
     {EdgeKind kind = EdgeKind.run, Diameter? sizeOverride}) {
@@ -219,71 +211,21 @@ NetEdge _edge(ServiceType s, String from, String to,
       sizeOverride: sizeOverride);
 }
 
-// ── Plan positions (px) ───────────────────────────────────────────────────
-// Floor main M; the gravity riser GR 2.0 m due west of it; the booster
-// riser BR 2.0 m due south of it.
-const _m = (300.0, 800.0);
-const _gr = (200.0, 800.0);
-const _br = (300.0, 900.0);
-// A: 1.0 m from GR11 along GR → BR; BS on both 1.0 m circles of A and BR11.
-final (double, double) _a = (
-  _gr.$1 + 50 * (_br.$1 - _gr.$1) / 141.4213562373095,
-  _gr.$2 + 50 * (_br.$2 - _gr.$2) / 141.4213562373095,
-);
-final (double, double) _bs = _onCircles(_a, 50, _br, 50, (300, 830));
-// RT 2.0 m west of A; the fill riser U 2.0 m south of RT; TP, GT, WM below.
-final (double, double) _rt = (_a.$1 - 100, _a.$2);
-final (double, double) _u = (_rt.$1, _rt.$2 + 100);
-final (double, double) _tp = (_u.$1, _u.$2 + 50);
-final (double, double) _gt = (_tp.$1, _tp.$2 + 50);
-final (double, double) _wm = (_gt.$1, _gt.$2 + 150);
-// Unit tees: Ka 3.0 m north of M, Kb 6.0 m east of M. Stacks: Da 2.5 m east
-// of Ka, Db 2.5 m north of Kb.
-const _k = <String, (double, double)>{
-  'a': (300.0, 650.0),
-  'b': (600.0, 800.0),
-};
-const _d = <String, (double, double)>{
-  'a': (425.0, 650.0),
-  'b': (600.0, 675.0),
-};
-// Fixtures: on K's branch circle AND D's 1.5 m circle. Hints pick the side.
-final Map<String, Map<String, (double, double)>> _fixtureAt = {
-  for (final u in kAptUnits)
-    u: {
-      for (final b in kAptFixtures)
-        b: _onCircles(
-            _k[u]!,
-            _px(kAptBranchM[b]!),
-            _d[u]!,
-            _px(1.5),
-            u == 'a'
-                ? (_k[u]!.$1 + 60, _k[u]!.$2 - 80)
-                : (_k[u]!.$1 + 80, _k[u]!.$2 - 60)),
-    },
-};
-// Drainage junction J: 4.0 m from both stack bases; OUT 10.0 m below J.
-final (double, double) _j =
-    _onCircles(_d['a']!, 200, _d['b']!, 200, (520, 850));
-final (double, double) _out = (_j.$1, _j.$2 + 500);
-
 /// The cold-water nodes and edges of one typical floor [f], fed from its
 /// riser node ([aptRiserNode]).
 (List<NetNode>, List<NetEdge>) _typicalFloor(
     int f,
-    NetNode Function(String, (double, double),
-            {required int floor, PlumbingFixture? fixture})
+    NetNode Function(String, {required int floor, PlumbingFixture? fixture})
         node) {
   const cw = ServiceType.coldWater;
   const dr = ServiceType.drainage;
   final nodes = <NetNode>[
-    node('M$f', _m, floor: f),
+    node('M$f', floor: f),
     for (final u in kAptUnits) ...[
-      node('K$u$f', _k[u]!, floor: f),
+      node('K$u$f', floor: f),
       for (final b in kAptFixtures)
-        node('$b$u$f', _fixtureAt[u]![b]!,
-            floor: f, fixture: kAptFixtureType[b]),
-      node('D$u$f', _d[u]!, floor: f),
+        node('$b$u$f', floor: f, fixture: kAptFixtureType[b]),
+      node('D$u$f', floor: f),
     ],
   ];
   final edges = <NetEdge>[
@@ -297,13 +239,20 @@ final (double, double) _out = (_j.$1, _j.$2 + 500);
   return (nodes, edges);
 }
 
+/// The building levels.
+final BuildingLevels kAptLevels = BuildingLevels([
+  for (var f = 0; f < kAptFloors; f++)
+    Floor('Lantai ${f + 1}', const Length(kAptFloorHeightM)),
+]);
+
 /// The apartment's mechanical + fire network. [prvFloor] draws the PRV
 /// station on the gravity riser at floor index [prvFloor] (between
 /// GR(prvFloor + 1) and GR(prvFloor)); null draws none.
 Network buildApartmentNetwork({int? prvFloor}) {
+  // Positions are not typed here: `squareNetwork` places every node from
+  // the layout table (`apartmentSquareSheets()`).
   NetNode node(
-    String id,
-    (double, double) at, {
+    String id, {
     required int floor,
     NodeComponent? component,
     PlumbingFixture? fixture,
@@ -313,8 +262,8 @@ Network buildApartmentNetwork({int? prvFloor}) {
       NetNode(
         id: id,
         sheetId: kAptSheets[floor],
-        x: at.$1,
-        y: at.$2,
+        x: 0,
+        y: 0,
         floorIndex: floor,
         role: component?.role ??
             (fixture != null ? NodeRole.fixture : NodeRole.main),
@@ -323,9 +272,8 @@ Network buildApartmentNetwork({int? prvFloor}) {
         roofAreaM2: roofAreaM2,
         tankCapacityLitres: tankL,
       );
-  NetNode plain(String id, (double, double) at,
-          {required int floor, PlumbingFixture? fixture}) =>
-      node(id, at, floor: floor, fixture: fixture);
+  NetNode plain(String id, {required int floor, PlumbingFixture? fixture}) =>
+      node(id, floor: floor, fixture: fixture);
 
   const top = kAptFloors - 1;
   const cw = ServiceType.coldWater;
@@ -337,59 +285,50 @@ Network buildApartmentNetwork({int? prvFloor}) {
 
   final nodes = <NetNode>[
     // ── Cold water: fill line meter → GT → TP → riser U → RT ────────────
-    node('WM', _wm, floor: 0, component: NodeComponent.waterMeter),
-    node('GT', _gt,
+    node('WM', floor: 0, component: NodeComponent.waterMeter),
+    node('GT',
         floor: 0, component: NodeComponent.groundTank, tankL: kAptGroundTankL),
-    node('TP', _tp, floor: 0, component: NodeComponent.pump),
-    for (var f = 0; f <= top; f++) node('U$f', _u, floor: f),
-    node('RT', _rt,
+    node('TP', floor: 0, component: NodeComponent.pump),
+    for (var f = 0; f <= top; f++) node('U$f', floor: f),
+    node('RT',
         floor: top, component: NodeComponent.roofTank, tankL: kAptRoofTankL),
     // RT → top main A → booster BS → BR riser; A → GR riser.
-    node('A', _a, floor: top),
-    node('BS', _bs, floor: top, component: NodeComponent.boosterSet),
-    for (final f in kAptBoostedFloors) node('BR$f', _br, floor: f),
-    for (var f = top; f >= 0; f--) node('GR$f', _gr, floor: f),
+    node('A', floor: top),
+    node('BS', floor: top, component: NodeComponent.boosterSet),
+    for (final f in kAptBoostedFloors) node('BR$f', floor: f),
+    for (var f = top; f >= 0; f--) node('GR$f', floor: f),
     if (prvFloor != null)
-      node('PRV$prvFloor', _gr, floor: prvFloor, component: NodeComponent.prv),
+      node('PRV$prvFloor', floor: prvFloor, component: NodeComponent.prv),
     // Drainage outfall + vent terminals.
-    node('J', _j, floor: 0),
-    node('OUT', _out, floor: 0),
-    node('VTRa', _d['a']!, floor: top),
-    node('VTRb', _d['b']!, floor: top),
+    node('J', floor: 0),
+    node('OUT', floor: 0),
+    node('VTRa', floor: top),
+    node('VTRb', floor: top),
     // ── Rainwater ──────────────────────────────────────────────────────
-    node('RDa', (900, 300),
+    node('RDa',
         floor: top, component: NodeComponent.roofDrain, roofAreaM2: 200),
-    node('RDb', (1100, 300),
+    node('RDb',
         floor: top, component: NodeComponent.roofDrain, roofAreaM2: 200),
-    for (var f = top; f >= 0; f--) node('RW$f', (1000, 300), floor: f),
-    node('RWOUT', (1000, 600), floor: 0), // 300 px = 6.0 m
+    for (var f = top; f >= 0; f--) node('RW$f', floor: f),
+    node('RWOUT', floor: 0), // 300 px = 6.0 m
     // ── Fire: tank → duty / standby / jockey → header → risers ───────────
-    node('FT', (1300, 1300),
+    node('FT',
         floor: 0, component: NodeComponent.groundTank, tankL: kAptFireTankL),
-    node(kAptDutyFirePump, (1300, 1200),
-        floor: 0, component: NodeComponent.pump),
-    node(kAptStandbyFirePump, (1300 + math.sqrt(150 * 150 - 100 * 100), 1200),
-        floor: 0, component: NodeComponent.pump),
-    node(kAptJockeyPump, (1300 - math.sqrt(150 * 150 - 100 * 100), 1200),
-        floor: 0, component: NodeComponent.pump),
-    node('FH', (1300, 1100), floor: 0),
+    node(kAptDutyFirePump, floor: 0, component: NodeComponent.pump),
+    node(kAptStandbyFirePump, floor: 0, component: NodeComponent.pump),
+    node(kAptJockeyPump, floor: 0, component: NodeComponent.pump),
+    node('FH', floor: 0),
     for (var f = 0; f <= top; f++) ...[
-      node('H$f', (1450, 1100), floor: f),
-      node('HYD$f', (1550, 1100),
-          floor: f, component: NodeComponent.hydrantBox),
-      node('S$f', (1300, 900), floor: f),
+      node('H$f', floor: f),
+      node('HYD$f', floor: f, component: NodeComponent.hydrantBox),
+      node('S$f', floor: f),
     ],
     for (var i = 1; i <= 6; i++)
-      node('SP$i', (1300 + 150.0 * i, 900),
-          floor: top, component: NodeComponent.sprinklerHead),
+      node('SP$i', floor: top, component: NodeComponent.sprinklerHead),
     // ── HVAC (Lantai 6): one split-wall AC per bedroom ───────────────────
     for (var i = 0; i < kApartmentRooms.length; i++)
-      node(
-          kAptAcNodeIds[i],
-          (
-            (kApartmentRooms[i].ax + kApartmentRooms[i].bx) / 2,
-            (kApartmentRooms[i].ay + kApartmentRooms[i].by) / 2,
-          ),
+      // (the layout puts each at the centre of its room)
+      node(kAptAcNodeIds[i],
           floor: kApartmentRooms[i].floorIndex,
           component: NodeComponent.acSplitWall),
   ];
@@ -455,7 +394,13 @@ Network buildApartmentNetwork({int? prvFloor}) {
     _edge(sp, 'S$top', 'SP1'), // 150 px = 3.0 m
     for (var i = 2; i <= 6; i++) _edge(sp, 'SP${i - 1}', 'SP$i'), // 3.0 m
   ]);
-  return Network(nodes: nodes, edges: edges);
+  // Round L — drawn on the proven square layout: positions and bends come
+  // from `apartmentSquareSheets()`.
+  return squareNetwork(
+      nodes: nodes,
+      edges: edges,
+      sheets: apartmentSquareSheets(prvFloor: prvFloor),
+      building: kAptLevels);
 }
 
 /// One way with the load kind's defaults (cos φ / demand factor, lighting
@@ -620,10 +565,7 @@ const int? kAptPrvFloor = 0;
 ReferenceBuilding buildApartment({int? prvFloor = kAptPrvFloor}) =>
     ReferenceBuilding(
       name: 'Reference 4 - Apartment',
-      building: BuildingLevels([
-        for (var f = 0; f < kAptFloors; f++)
-          Floor('Lantai ${f + 1}', const Length(kAptFloorHeightM)),
-      ]),
+      building: kAptLevels,
       sheets: [
         for (var f = 0; f < kAptFloors; f++)
           ReferenceSheet(

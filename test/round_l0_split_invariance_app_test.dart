@@ -247,13 +247,19 @@ void main() {
           if (hotLoop(d)) d.split(':').first,
       ];
       if (spec.key == 'tower') {
-        // The tower's heater serves LAVa (4.5 m) and LAVb (5.5 m) by direct
-        // hot branches off the 10 m circulated run: split at their midpoints
-        // the index run ends at LAVb's bend, 10 + 5.5 / 2 = 12.75 m — the
-        // assumed DN20 return's length.
+        // The tower's heater serves LAVa (4.5 m, straight) and LAVb (5.5 m)
+        // by hot branches off the 10 m circulated run (WH -> HW29 2.0 m +
+        // two 4.0 m risers). Round L-8 — on the square drawing the LAVb
+        // branch bends once: from HW27 east 75 + 25 sqrt2 px = 1.5 +
+        // 0.5 sqrt2 = 2.207107 m, then south 5.5 - 2.207107 = 3.292893 m to
+        // the lavatory. The dead leg starts at the last drawn vertex, so as
+        // drawn the index run ends at that bend: 10 + 2.207107 =
+        // 12.207107 m (the assumed DN20 return's length). Split at every
+        // leg's midpoint it ends half-way down the last leg: 12.207107 +
+        // 3.292893 / 2 = 13.853553 m.
         expect(loop, ['bom|hotWater|run|20|PPR|HWR-ASSUMED', 'recirc|WH']);
-        expect(want['bom|hotWater|run|20|PPR|HWR-ASSUMED'], '10.000000');
-        expect(got['bom|hotWater|run|20|PPR|HWR-ASSUMED'], '12.750000');
+        expect(want['bom|hotWater|run|20|PPR|HWR-ASSUMED'], '12.207107');
+        expect(got['bom|hotWater|run|20|PPR|HWR-ASSUMED'], '13.853553');
       } else {
         expect(loop, isEmpty, reason: diffs.join('\n'));
       }

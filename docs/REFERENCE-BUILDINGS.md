@@ -9,7 +9,7 @@ comment: the tests are the spec.
 Shared value class: `packages/mechx_engine/test/reference/reference_building.dart`
 (`ReferenceBuilding`, `ReferenceSheet`).
 
-## Square layouts (Round L-5 .. L-7, 2026-11-28 — proven; the house, the shophouse and the office are drawn)
+## Square layouts (Round L-5 .. L-8, 2026-11-28 — proven; all five buildings are drawn)
 
 A reference building specifies its topology and each run's developed length;
 node positions are free. Round L redraws all five so that every leg lies on
@@ -20,7 +20,7 @@ leg solves in `square_layout.dart` and proven by
 `reference_square_layouts_test.dart` BEFORE any fixture file changes. The
 house fixture reads its table since stage L-6 and the shophouse since
 stage L-7; the office since the second half of L-7 (below); the apartment
-and tower still hold the diagonal drawings. The office was first drawn and
+and the tower since stage L-8 — no reference fixture types a position. The office was first drawn and
 backed out on a pipe-key leader running along a placed tag's baseline; the
 fix round's 0.1 text-height leader clearance (`kPlanKeyLeaderTagClearFactor`)
 cured that plan. A first square core (stack amid the fixtures) then showed
@@ -68,10 +68,17 @@ straight run: 1 in the apartment, 7 in the tower).
   riser; the tower's upper fire zone is the ground layout shifted 4.4 m
   north (2.4 m before), which makes the 3.4 m break-tank fill a right-angle
   route; the tower's toilet exhaust is a right-angle pair of ducts.
-- Open for L-8: the bent hot branch meets the recorded exception of stage
-  L-0 (the recirculation dead leg starts at the last drawn vertex), so the
-  tower's recirculation pins move with the redraw unless the owner decides
-  the dead leg should be read back to the last tee.
+- Recirculation (decided for L-8): the dead leg keeps starting at the last
+  drawn vertex (conservative). The tower's bent hot branch HW-LAVb
+  therefore circulates its first leg, and the tower's recirculation pins
+  moved with the redraw (section 5).
+- Stage L-8 drawing sets: apartment and tower pre-check 0 FAIL (tower 156
+  pages rasterised, 161 before). One riser pin moved: on the square tower
+  the lone page of the relay plant floor (Lantai 15) leaves one 'Pump' key
+  without a clear slot (the standby and jockey pumps sit 1.41 m beside the
+  duty line, 2.24 m before) — the same recorded residual as the ground
+  plant floor in `drawing_review_test.dart`; the issued set gives that
+  floor's plant its own row / page and is clear.
 
 ## 1. House (rumah tinggal 2 lantai)
 
@@ -235,6 +242,7 @@ _(empty)_
 - **Cold water:** water meter → ground tank → transfer pump → fill riser → roof tank (roof-tank downfeed, private occupancy). The top main splits into a booster set on a SIDE branch feeding floors 11-10, and a gravity riser feeding floors 9..0. A PRV station on the gravity riser feeds Lantai 1, where the app's zone table prescribes it.
 - **Drainage / vent / rainwater:** two 12-storey soil stacks, a junction and an outfall; one stack vent per stack; two 200 m² roof drains and one downpipe.
 - **Fire:** fire tank → duty, standby and jockey pumps in parallel (the jockey on hand-picked DN25 legs) → a Class I hydrant riser with a box per floor, and a sprinkler riser with six heads on Lantai 12.
+- **Geometry (square drawing, Round L-8, 2026-11-28):** no position is typed in the fixture; `squareNetwork` places every node and draws every run from `apartmentSquareSheets()`. GR is 2.0 m west of the floor main M; BR reaches M on a right-angle 2.0 m route and sits 1.0 m on a 45-degree leg from BS. Unit a's tee Ka is 3.0 m north of M, unit b's Kb a right-angle 6.0 m; unit b is unit a mirrored. Per unit the WC branch and the shower / sink drains are straight and five runs bend once (only the lavatory on 45-degree legs). Bends: 11 a floor (132) + BR-M on floors 10, 11 (2) + Da0-J, Db0-J (2) + the standby / jockey pump legs (4) = 140: 257 spec nodes + 140 = 397, 349 spec edges + 140 = 489 (PRV drawn). FT-FPS and FT-FJ bends are levelled (two floor-standing ends). Against the diagonal drawing only the node / edge counts and the elbows moved (cold DN15 +72, DN20 +14; drainage DN40 +24, DN75 +24, DN100 +2; fire DN125 +2, DN25 +2); every flow, DN, head, duty, issue and BOM metre is unchanged.
 - **HVAC:** two bedrooms on Lantai 6, one split-wall AC each.
 - **Electrical:** LVMDP (PLN, declared at the app-recommended daya, plus a standby genset at the app-recommended rating). It feeds the essential board PP-E (lift, emergency lighting, and the MEP board re-fed onto it) and twelve floor boards.
 
@@ -285,6 +293,8 @@ _(empty)_
 - **Hot water (floors 27..29):** an electric storage water heater WH (`NodeComponent.waterHeater` since backlog G-2; it was an untyped plant) fed from BR29, a hot riser to both lavatories per floor, and the recirculation the app ASSUMES (no return drawn).
 - **Drainage / vent / rainwater:** one 30-storey stack, one stack vent, four 200 m² roof drains.
 - **Fire (two designed zones since backlog Z-3):** zone 1 — a 120 000 L fire tank → duty / standby / jockey pumps FP / FPS / FJ → header FH → two Class I hydrant risers with a box on Lantai 1..15 (30 boxes); riser a's top Ha14 fills the 90 000 L break tank BT on Lantai 15 (a roof-typed tank below the top storey: its floor surface, 56.0 m). Zone 2 — the relay room on Lantai 15 (FP2 / FP2S / FJ2 from BT, the ground room translated 2.4 m north) → header FH2 → two hydrant risers with a box on Lantai 16..30 (30 boxes) and the sprinkler riser with six heads on the top floor. `buildTower(fireBreakFloor: null)` still draws the single-zone network (the T1 / T2 regressions).
+- **Geometry (square drawing, Round L-8, 2026-11-28):** no position is typed in the fixture; `squareNetwork` places every node and draws every run from `towerSquareSheets()`. The typical floor is the office's public toilet core (9 one-bend runs, LAVb's branch straight). GR is 3.0 m west of T; BR reaches T on a right-angle 3.0 m route. Hot water: HW-LAVa a straight 4.5 m run north, HW-LAVb 5.5 m with one bend (east 1.5 + 0.5 sqrt2 = 2.207 m from the riser, then south 3.293 m); the heater a straight 2.0 m from BR and a one-bend 2.0 m from HW. The upper fire zone is the ground layout shifted 4.4 m north. Bends: 270 + BR-T (3) + GT-TPS, TPS-U0 (2) + the two pump rooms (8) + the break-tank fill (1) + WH outlet (1) + HW-LAVb (3) = 288: 499 spec nodes + 288 = 787, 654 spec edges + 288 = 942. Levelled bends: GT-TPS, FT-FPS, FT-FJ, BT-FP2S, BT-FJ2. Elbows moved, one per bend: cold DN15 +60, DN25 +60, DN32 +3, DN80 +2; hot DN15 +4; drainage DN40 +60, DN50 +30, DN75 +60; fire DN150 +4, DN25 +4, DN125 +1.
+- **Recirculation pins moved with the redraw (real geometry change, owner rule kept: the dead leg starts at the last drawn vertex).** Assumed return = index run = WH-HW29 2.0 + risers 4.0 + 4.0 + the first leg of HW27-LAVb27 2.207107 = 12.207107 m (was 10.0). Circulated supply = 10.0 + 3 x 2.207107 = 16.621320 m (was 10.0). Heat loss 25 W/m x (16.621320 + 12.207107 = 28.828427 m) = 720.711 W (was 500); flow 720.711 / (1000 x 4186 x 5) = 0.034434 L/s (was 0.02389); pump motor 0.37 kW (unchanged). Split at every leg's midpoint (`round_l0_split_invariance_app_test.dart`) the index run ends half-way down the last leg: 12.207107 + 3.292893 / 2 = 13.853553 m.
 - **HVAC (index 15):** an AHU office room (rectangular equal-friction ducts, eight diffusers, five return grilles — backlog F-2) and an exhausted toilet.
 - **Electrical:** MV service on a declared 1600 kVA transformer, standby genset (app-recommended), 250 kvar capacitor bank, LVMDP, essential PP-E (three 15 kW lifts, emergency lighting, the MEP board re-fed onto it) and thirty floor boards. The "Feed solved MEP duties" opt-in is on (the undrawn HW recirc pump is a solved duty).
 
