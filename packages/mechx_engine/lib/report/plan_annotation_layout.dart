@@ -28,59 +28,31 @@ import '../sizing/drainage_advisory.dart' show laidGravitySlope;
 import '../sizing/network_sizing.dart' show EdgeSizing, sameBentPipeLegs;
 import '../units.dart' show Length;
 import 'drawing_chrome.dart'
-    show LabelBox, PlanKnockout, helveticaTextWidth, kMinPlotTextMm,
-        kUprightAngleTolRad;
+    show LabelBox, PlanKnockout, helveticaTextWidth, kUprightAngleTolRad;
 import 'drawing_strings.dart';
-import 'lettering.dart';
+import 'line_weights.dart' show PlanLineClass;
 import 'plan_detail.dart';
+import 'plan_setting_out.dart';
 import 'plan_symbols.dart';
 import 'riser_tags.dart' show riserServiceCode;
 import 'symbol_library.dart' show kSymbolPlanPaperMm;
 
-/// Paper millimetres per PDF point.
-const double kPlanPaperMmPerPt = 25.4 / 72;
-
-/// Plotted height of a plan run / riser / equipment tag and of the UP/DN
-/// marks: 9 pt (3.175 mm) — above the ISO 3098 2.5 mm minimum.
-const double kPlanLabelTextMm = kLetterPlanTagPt * kPlanPaperMmPerPt;
+export 'plan_setting_out.dart';
 
 /// Drawing review R1 — the radius of a detail bubble (5 mm) and the height
 /// of its letter (4 mm).
 const double kPlanDetailBubbleMm = 5;
 const double kPlanDetailLetterMm = 4;
 
-/// Plotted height of a riser tie-dimension figure: the ISO 3098 minimum.
-const double kPlanTieTextMm = kMinPlotTextMm;
-
 /// Plotted box of an equipment / fixture glyph (14 pt) — consultant-draft
 /// round I: the symbol table's stated paper size ([kSymbolPlanPaperMm]).
 const double kPlanGlyphSizeMm = kSymbolPlanPaperMm;
-
-/// Half-size of the area a glyph node keeps clear of tags (7 pt): half the
-/// symbol box, which every table symbol stays inside ([symbolUnitExtent]).
-const double kPlanGlyphClearMm = 7 * kPlanPaperMmPerPt;
-
-/// Half-size of the area a plain junction keeps clear of tags (2.5 pt).
-const double kPlanJunctionClearMm = 2.5 * kPlanPaperMmPerPt;
-
-/// Plotted radius of a riser marker circle (5 pt).
-const double kPlanRiserMarkerMm = 5 * kPlanPaperMmPerPt;
 
 /// Gap from a riser marker to its UP/DN mark and to its tag (8 pt).
 const double kPlanRiserTagGapMm = 8 * kPlanPaperMmPerPt;
 
 /// Gap from an equipment glyph's centre to its tag (10 pt).
 const double kPlanEquipmentTagGapMm = 10 * kPlanPaperMmPerPt;
-
-/// Plotted radius of a setting-out grid bubble (9 pt), and its gap beyond the
-/// drawn extent (2 pt).
-const double kPlanGridBubbleMm = 9 * kPlanPaperMmPerPt;
-const double kPlanGridBubbleGapMm = 2 * kPlanPaperMmPerPt;
-
-/// drafting-4: a tie dimension's perpendicular offset from the axis-to-riser
-/// ordinate (10 pt), and the half-length of its 45° oblique tick (2 pt).
-const double kPlanTieOffsetMm = 10 * kPlanPaperMmPerPt;
-const double kPlanTieTickMm = 2 * kPlanPaperMmPerPt;
 
 /// Consultant-draft round C (2026-11-28) — inline service letters: the
 /// shortest PAPER run (mm) that carries its service code in a gap of the
@@ -256,7 +228,7 @@ PlanAnnotations mapPlanAnnotations(PlanAnnotations a,
     grid: [
       for (final g in a.grid)
         PlanGridMark(g.label, g.isColumn, seg(g.line), fx(g.bubbleX),
-            fy(g.bubbleY), g.bubbleR * k),
+            fy(g.bubbleY), g.bubbleR * k, g.textSize * k),
     ],
     upDown: [
       for (final m in a.upDown)
@@ -265,14 +237,19 @@ PlanAnnotations mapPlanAnnotations(PlanAnnotations a,
     ties: [
       for (final t in a.ties)
         PlanTieDimension(
-          axisExtension: seg(t.axisExtension),
-          riserExtension: seg(t.riserExtension),
+          axisExtension:
+              t.axisExtension == null ? null : seg(t.axisExtension!),
+          riserExtension:
+              t.riserExtension == null ? null : seg(t.riserExtension!),
           dimension: seg(t.dimension),
           ticks: [for (final s in t.ticks) seg(s)],
           text: t.text,
           textX: fx(t.textX),
           textY: fy(t.textY),
           textSize: t.textSize * k,
+          angleDeg: t.angleDeg,
+          anchorId: t.anchorId,
+          kind: t.kind,
         ),
     ],
     labels: [
@@ -335,6 +312,20 @@ PlanAnnotations mapPlanAnnotations(PlanAnnotations a,
           t1: c.t1,
         ),
     ],
+    rooms: [
+      for (final r in a.rooms)
+        PlanRoomLabel(
+          name: r.name,
+          nameX: fx(r.nameX),
+          nameY: fy(r.nameY),
+          nameSize: r.nameSize * k,
+          area: r.area,
+          areaX: fx(r.areaX),
+          areaY: fy(r.areaY),
+          areaSize: r.areaSize * k,
+        ),
+    ],
+    settingOutSkipped: a.settingOutSkipped,
   );
 }
 
@@ -359,43 +350,6 @@ class PlanUpDownMark {
   final double y;
   final double textSize;
   const PlanUpDownMark(this.text, this.x, this.y, this.textSize);
-}
-
-/// A riser tie dimension: the axis-side and riser-side extension lines, the
-/// offset dimension line, the two oblique ticks, and the figure [text] with
-/// its baseline START at ([textX], [textY]).
-class PlanTieDimension {
-  final LabelSegment axisExtension;
-  final LabelSegment riserExtension;
-  final LabelSegment dimension;
-  final List<LabelSegment> ticks;
-  final String text;
-  final double textX;
-  final double textY;
-  final double textSize;
-  const PlanTieDimension({
-    required this.axisExtension,
-    required this.riserExtension,
-    required this.dimension,
-    required this.ticks,
-    required this.text,
-    required this.textX,
-    required this.textY,
-    required this.textSize,
-  });
-}
-
-/// One setting-out axis as drawn: its chain [line] across the extent and its
-/// bubble centre + radius beyond it.
-class PlanGridMark {
-  final String label;
-  final bool isColumn;
-  final LabelSegment line;
-  final double bubbleX;
-  final double bubbleY;
-  final double bubbleR;
-  const PlanGridMark(this.label, this.isColumn, this.line, this.bubbleX,
-      this.bubbleY, this.bubbleR);
 }
 
 /// The whole annotation layout of one plan sheet, in the caller's output
@@ -438,6 +392,14 @@ class PlanAnnotations {
   /// the single-line runs (empty unless `inlineServiceCodes`), placed LAST:
   /// nothing above moves for them.
   final List<PlanInlineCode> inlineCodes;
+
+  /// Round K — the room labels (empty unless `settingOut`), placed after
+  /// the inline codes; never counted, never keyed.
+  final List<PlanRoomLabel> rooms;
+
+  /// Round K — setting-out dimensions that found no legal side / station
+  /// and were omitted (a diagnostic; never an overlap).
+  final int settingOutSkipped;
   const PlanAnnotations(
       {this.grid = const [],
       this.upDown = const [],
@@ -450,7 +412,9 @@ class PlanAnnotations {
       this.elementAnchorsPx = const [],
       this.optionalPlaced = 0,
       this.optionalSkipped = 0,
-      this.inlineCodes = const []});
+      this.inlineCodes = const [],
+      this.rooms = const [],
+      this.settingOutSkipped = 0});
 }
 
 /// Consultant-draft round F — the KNOCKOUT quads of [ann] in its own output
@@ -460,6 +424,12 @@ class PlanAnnotations {
 /// grown by [padFactor] text heights. Both plan writers cut the screened
 /// background away under these ([pdfVectorUnderlayOps] /
 /// [dxfUnderlayEntities]), so no annotation reads struck through. Pure.
+///
+/// Round K — a tie figure's quad follows its rotation (a setting-out figure
+/// on a vertical dimension reads at 90°), the room labels are knockouts
+/// too, and both plan writers also cut the setting-out GRID lines away
+/// under every quad. A grid bubble is not a knockout: its own line ends
+/// short of it.
 List<PlanKnockout> planKnockoutQuads(PlanAnnotations ann,
     {double padFactor = 0.15}) {
   final out = <PlanKnockout>[];
@@ -512,7 +482,12 @@ List<PlanKnockout> planKnockoutQuads(PlanAnnotations ann,
     textQuad(m.text, m.x, m.y, m.textSize, 0);
   }
   for (final t in ann.ties) {
-    textQuad(t.text, t.textX, t.textY, t.textSize, 0);
+    textQuad(t.text, t.textX, t.textY, t.textSize, t.angleDeg);
+  }
+  // Round K — the room labels (both lines).
+  for (final r in ann.rooms) {
+    textQuad(r.name, r.nameX, r.nameY, r.nameSize, 0);
+    if (r.area != null) textQuad(r.area!, r.areaX, r.areaY, r.areaSize, 0);
   }
   for (final t in ann.marks.texts) {
     textQuad(t.text, t.x, t.y, t.size, 0);
@@ -860,6 +835,16 @@ PlanAnnotations layoutPlanAnnotations({
   bool inlineCodesOnePerChain = false,
   DrawingLanguage language = kDefaultDrawingLanguage,
   LabelBox? keyTableStrip,
+  // Round K — setting-out. [settingOut] retires the legacy riser ties (so
+  // nothing of them is counted) and, unless [settingOutProbe] (a
+  // layout-only probe: the pass is never counted, keyed or used to seed a
+  // detail), runs the final optional pass: the labels of [rooms], then the
+  // dimensions to the grid ([lineClasses]: each run's presentation class —
+  // only a MAIN run may carry one).
+  bool settingOut = false,
+  bool settingOutProbe = false,
+  List<PlanRoomTag> rooms = const [],
+  Map<String, PlanLineClass> lineClasses = const {},
 }) {
   // Drawing review R1 — an element anchored inside a detail boundary is
   // labelled on the detail sheet only (its symbol and pipes stay here).
@@ -916,32 +901,11 @@ PlanAnnotations layoutPlanAnnotations({
         u;
     layout.addBox((minX: p.x - r, minY: p.y - r, maxX: p.x + r, maxY: p.y + r));
   }
-  final gridMarks = <PlanGridMark>[];
   final ext = gridExtentPx;
-  if (grid != null && !grid.isEmpty && ext != null) {
-    final r = kPlanGridBubbleMm * u;
-    final off = r + kPlanGridBubbleGapMm * u;
-    for (final axis in grid.columns) {
-      final p1 = map(axis.position, ext.minY),
-          p2 = map(axis.position, ext.maxY);
-      final top = math.max(p1.y, p2.y) + off;
-      gridMarks.add(PlanGridMark(axis.label, true,
-          (x1: p1.x, y1: p1.y, x2: p2.x, y2: p2.y), p1.x, top, r));
-      layout.addGridLine(p1.x, p1.y, p2.x, p2.y);
-      layout.addTextBox(
-          (minX: p1.x - r, minY: top - r, maxX: p1.x + r, maxY: top + r));
-    }
-    for (final axis in grid.rows) {
-      final p1 = map(ext.minX, axis.position),
-          p2 = map(ext.maxX, axis.position);
-      final left = math.min(p1.x, p2.x) - off;
-      gridMarks.add(PlanGridMark(axis.label, false,
-          (x1: p1.x, y1: p1.y, x2: p2.x, y2: p2.y), left, p1.y, r));
-      layout.addGridLine(p1.x, p1.y, p2.x, p2.y);
-      layout.addTextBox(
-          (minX: left - r, minY: p1.y - r, maxX: left + r, maxY: p1.y + r));
-    }
-  }
+  final gridMarks = grid != null && !grid.isEmpty && ext != null
+      ? layoutGridMarks(
+          grid: grid, extentPx: ext, map: map, unitsPerMm: u, layout: layout)
+      : const <PlanGridMark>[];
   // Every on-floor riser endpoint, in emission order, with its UP/DN senses.
   final riserNodes = <String, List<String>>{};
   for (final e in net.edges) {
@@ -1236,8 +1200,14 @@ PlanAnnotations layoutPlanAnnotations({
   }
 
   // ── N4 riser tie dimensions (only with a real scale) ──────────────────────
-  final ties = <PlanTieDimension>[];
-  if (grid != null && !grid.isEmpty && ext != null && metersPerPixel != null) {
+  // Round K — retired by [settingOut]: the final pass dimensions the risers
+  // (and the plant and the main runs) instead, uncounted.
+  var ties = <PlanTieDimension>[];
+  if (!settingOut &&
+      grid != null &&
+      !grid.isEmpty &&
+      ext != null &&
+      metersPerPixel != null) {
     final off = kPlanTieOffsetMm * u;
     final pt = u * kPlanPaperMmPerPt; // one plotted point in output units
     final fs = kPlanTieTextMm * u;
@@ -1814,7 +1784,38 @@ PlanAnnotations layoutPlanAnnotations({
     codePass(fallback: true);
   }
 
+  // Consultant-draft round K (2026-11-28) — the setting-out pass, LAST:
+  // room labels, then the dimensions to the grid. Everything above is
+  // placed and registered, so nothing moves for them; each takes only a
+  // legal slot, is never counted in the overlap stamp and never keyed.
+  var roomLabels = const <PlanRoomLabel>[];
+  var settingOutSkipped = 0;
+  if (settingOut && !settingOutProbe) {
+    roomLabels = placePlanRoomLabels(
+        rooms: rooms, map: map, unitsPerMm: u, layout: layout);
+    if (grid != null &&
+        !grid.isEmpty &&
+        metersPerPixel != null &&
+        metersPerPixel > 0) {
+      final r = placeSettingOutDimensions(
+          net: net,
+          sheetId: sheetId,
+          floorIndex: floorIndex,
+          map: map,
+          unitsPerMm: u,
+          grid: grid,
+          metersPerPixel: metersPerPixel,
+          layout: layout,
+          lineClasses: lineClasses,
+          excluded: inDetail);
+      ties = r.dims;
+      settingOutSkipped = r.skipped;
+    }
+  }
+
   return PlanAnnotations(
+      rooms: roomLabels,
+      settingOutSkipped: settingOutSkipped,
       inlineCodes: inlineCodes,
       grid: gridMarks,
       upDown: upDown,

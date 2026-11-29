@@ -87,6 +87,7 @@ import 'package:mechx_engine/units.dart';
 
 import '../../data/plan_underlay.dart';
 import '../../store/air_warnings_store.dart';
+import '../../report/plan_room_tags.dart';
 import '../../store/annotation_store.dart';
 import '../../store/app_state.dart';
 import '../../store/tank_fill_store.dart'
@@ -2202,6 +2203,8 @@ Future<IssuedPlanSet> buildIssuedPlanSet(
       final d = planSheetDetails(
         // Consultant-draft round C — inline service letters on every run.
         inlineServiceCodes: true,
+        // Round K — issued with setting-out (the legacy riser ties retired).
+        settingOut: true,
         net: net0,
         sizing: sizing0,
         edgeLengths: lengths0,
@@ -2423,8 +2426,19 @@ IssuedPlanSheetFiles issuedPlanSheetFiles(
   // submittal sheet stamps the SAME fall the report signs off on.
   final gravitySlope = ref.read(drainageSlopeProvider);
   final details = set.planDetails[sheet.id] ?? const <PlanDetailCallout>[];
+  // Round K — the rooms this plan names (name over NET area), one list for
+  // the PDF and the DXF.
+  final roomTags = planRoomTagsOf(
+    ref.read(roomAreasProvider),
+    sheetId: sheet.id,
+    floorIndex: floorIndex,
+    metersPerPixel: metersPerPixel,
+    language: ref.read(documentControlProvider).drawingLanguage,
+  );
   final planPdf = planToPdf(
     inlineServiceCodes: true,
+    settingOut: true,
+    rooms: roomTags,
     net: net,
     sizing: sizing,
     edgeLengths: edgeLengths,
@@ -2446,6 +2460,8 @@ IssuedPlanSheetFiles issuedPlanSheetFiles(
   );
   final planDxf = networkToDxf(
     inlineServiceCodes: true,
+    settingOut: true,
+    rooms: roomTags,
     net: net,
     sizing: sizing,
     edgeLengths: edgeLengths,
@@ -2466,6 +2482,7 @@ IssuedPlanSheetFiles issuedPlanSheetFiles(
     // same label splits + slots.
     sheetPlot: planSheetPlot(
       inlineServiceCodes: true,
+      settingOut: true,
       net: net,
       sheetId: sheet.id,
       floorIndex: floorIndex,

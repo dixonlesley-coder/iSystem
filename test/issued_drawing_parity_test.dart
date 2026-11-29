@@ -22,6 +22,9 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mechx/ui/electrical/electrical_export.dart';
+import 'package:mechx/store/annotation_store.dart';
+import 'package:mechx/store/grid_store.dart';
+import 'package:mechx/store/project_store.dart';
 import 'package:mechx/store/sheets_store.dart';
 import 'package:mechx/ui/inspector/project_panel.dart'
     show
@@ -31,6 +34,7 @@ import 'package:mechx/ui/inspector/project_panel.dart'
         writeSubmittalPackageToDir;
 import 'package:mechx/ui/schematic/schematic_export.dart'
     show exportMechanicalRiserDxf, exportMechanicalRiserPdf;
+import 'package:mechx_engine/geometry/structural_grid.dart';
 import 'package:mechx_engine/report/file_names.dart' show safeFileStem;
 
 import 'reference_drawing_loader.dart';
@@ -274,6 +278,91 @@ void main() {
                 ? '0.75 0.75 0.75 RG\n0.37 w\n'
                 : '\n8\nG-ANNO-UNDR\n'),
             reason: '${planStem(i)}.$ext carries no background');
+      }
+    }
+  });
+
+  testWidgets(
+      'round K: a GRIDDED house with rooms — the standalone plan exports '
+      'equal the package plans, PDF and DXF both carrying the grid, the '
+      'figures and the room names', (tester) async {
+    final spec = kRefDrawingSpecs.firstWhere((s) => s.key == 'house');
+    final c = ProviderContainer();
+    addTearDown(c.dispose);
+    await tester.runAsync(() => loadRefDrawingSpec(c, spec));
+    final sheets = c.read(sheetsControllerProvider).sheets;
+    final levels = c.read(projectControllerProvider).building.levelCount;
+    for (final sh in sheets) {
+      for (final (family, pos) in [
+        (GridFamily.column, 200.0),
+        (GridFamily.column, 900.0),
+        (GridFamily.row, 150.0),
+        (GridFamily.row, 800.0),
+      ]) {
+        expect(
+            c
+                .read(gridLinesProvider.notifier)
+                .add(sheetId: sh.id, family: family, position: pos)
+                .ok,
+            isTrue);
+      }
+      c.read(roomAreasProvider.notifier).add(
+          sheetId: sh.id,
+          floorIndex: c.read(sheetsControllerProvider).floorFor(sh.id, levels),
+          ax: 250,
+          ay: 200,
+          bx: 850,
+          by: 750);
+    }
+    late WidgetRef ref;
+    await tester.pumpWidget(UncontrolledProviderScope(
+      container: c,
+      child: Directionality(
+        textDirection: TextDirection.ltr,
+        child: Consumer(builder: (context, r, _) {
+          ref = r;
+          return const SizedBox.shrink();
+        }),
+      ),
+    ));
+    await tester.pump();
+
+    final tmp = Directory.systemTemp.createTempSync('k_grid_parity_');
+    addTearDown(() => tmp.deleteSync(recursive: true));
+    final pkg = Directory('${tmp.path}/pkg')..createSync();
+    final solo = Directory('${tmp.path}/solo')..createSync();
+    final ok =
+        await tester.runAsync(() => writeSubmittalPackageToDir(ref, pkg.path));
+    expect(ok, isTrue);
+    final stem = safeFileStem(spec.projectName);
+    String planStem(int i) =>
+        '$stem-plan-${i + 1}-${safeFileStem(sheets[i].name, fallback: 'sheet')}';
+
+    final previous = FilePickerPlatform.instance;
+    addTearDown(() => FilePickerPlatform.instance = previous);
+    for (var i = 0; i < sheets.length; i++) {
+      c.read(sheetsControllerProvider.notifier).selectSheetById(sheets[i].id);
+      await tester.pump();
+      for (final ext in ['pdf', 'dxf']) {
+        final path = '${solo.path}/${planStem(i)}.$ext';
+        FilePickerPlatform.instance = FakeSavePicker(path);
+        await tester.runAsync(() =>
+            ext == 'pdf' ? exportAnnotatedPlanPdf(ref) : exportDrawingDxf(ref));
+        final bytes = File(path).readAsBytesSync();
+        expect(bytes,
+            equals(File('${pkg.path}/${planStem(i)}.$ext').readAsBytesSync()),
+            reason: '${planStem(i)}.$ext: standalone != package');
+        final text = latin1.decode(bytes);
+        // The grid (chain line / its layer) and the room name, in both.
+        expect(
+            text,
+            contains(
+                ext == 'pdf' ? '[8 3 2 3] 0 d' : '\n8\nG-ANNO-GRID\n'),
+            reason: '${planStem(i)}.$ext carries no grid');
+        expect(
+            text,
+            contains(ext == 'pdf' ? '(RUANG ' : '\n8\nA-AREA-IDEN\n'),
+            reason: '${planStem(i)}.$ext carries no room name');
       }
     }
   });

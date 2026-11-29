@@ -1,15 +1,76 @@
-// Consultant-draft round K (2026-11-28) — setting-out inputs of the issued
-// plans: the structural grid as the exporters read it.
+// Consultant-draft round K (2026-11-28) — setting-out of the issued plans:
+// the structural grid as the exporters read it, its bubbles, the room labels
+// and the dimensions from a riser / plant item / main run to its nearest
+// grid line.
 //
 // The exporters keep their input type ([ReferenceGrid], axes in sheet px);
-// this file is the one adapter from the canonical grid model
+// [referenceGridOf] is the one adapter from the canonical grid model
 // (`geometry/structural_grid.dart` [NormalizedGrid]) to it, so a printed grid
 // is always a normalised one.
+//
+// Everything here is placed by ONE layout call (`layoutPlanAnnotations`) in
+// the caller's output space, so the plan PDF and the plan DXF draw the same
+// bubbles, labels and figures. No placement reads an element id or a list
+// order: candidates are sorted by geometry only.
 // Pure Dart, no Flutter.
 library;
 
+import 'dart:math' as math;
+
 import '../geometry/structural_grid.dart';
+import '../network/network.dart';
+import 'drawing_chrome.dart'
+    show DrawingChrome, LabelBox, helveticaTextWidth, kMinPlotTextMm;
+import 'drawing_strings.dart';
+import 'lettering.dart';
+import 'line_weights.dart' show PlanLineClass, planNodeIsPlant;
 import 'plan_symbols.dart';
+
+/// Paper millimetres per PDF point.
+const double kPlanPaperMmPerPt = 25.4 / 72;
+
+/// Plotted height of a plan run / riser / equipment tag and of the UP/DN
+/// marks: 9 pt (3.175 mm) — above the ISO 3098 2.5 mm minimum.
+const double kPlanLabelTextMm = kLetterPlanTagPt * kPlanPaperMmPerPt;
+
+/// Plotted height of a riser tie-dimension figure: the ISO 3098 minimum.
+const double kPlanTieTextMm = kMinPlotTextMm;
+
+/// Half-size of the area a glyph node keeps clear of tags (7 pt): half the
+/// symbol box, which every table symbol stays inside ([symbolUnitExtent]).
+const double kPlanGlyphClearMm = 7 * kPlanPaperMmPerPt;
+
+/// Half-size of the area a plain junction keeps clear of tags (2.5 pt).
+const double kPlanJunctionClearMm = 2.5 * kPlanPaperMmPerPt;
+
+/// Plotted radius of a riser marker circle (5 pt).
+const double kPlanRiserMarkerMm = 5 * kPlanPaperMmPerPt;
+
+/// Plotted radius of a setting-out grid bubble whose label is one or two
+/// characters (9 pt), and its gap beyond the drawn extent (2 pt). A sheet
+/// with a wider label grows the radius ([planGridBubbleRadiusMm]).
+const double kPlanGridBubbleMm = 9 * kPlanPaperMmPerPt;
+const double kPlanGridBubbleGapMm = 2 * kPlanPaperMmPerPt;
+
+/// drafting-4: a tie dimension's perpendicular offset from the axis-to-riser
+/// ordinate (10 pt), and the half-length of its 45° oblique tick (2 pt).
+const double kPlanTieOffsetMm = 10 * kPlanPaperMmPerPt;
+const double kPlanTieTickMm = 2 * kPlanPaperMmPerPt;
+
+/// Round K — at most this many setting-out figures on one issued SHEET.
+const int kPlanSettingOutMaxDims = 24;
+
+/// Round K — point items (risers, plant) closer than this on PAPER (mm) in
+/// both coordinates share one dimension per direction (a shaft).
+const double kPlanSettingOutGroupMm = 8;
+
+/// Round K — the gap between a dimension line and the baseline of its
+/// figure, in text heights.
+const double kPlanDimFigureGapFactor = 0.3;
+
+/// Round K — the clear length (paper mm) a figure keeps from each tick,
+/// measured along the dimension line.
+const double kPlanDimTickClearMm = 1.0;
 
 /// The exporters' grid for a canonical [g]: columns and rows in position
 /// order, each axis carrying its stored label.
@@ -22,3 +83,725 @@ ReferenceGrid referenceGridOf(NormalizedGrid g) => ReferenceGrid(
 /// name and in the Rooms inspector — one decimal, plain `m2` (no superscript:
 /// the DXF R12 dialect and the plan font carry ASCII only).
 String roomAreaLabel(double m2) => '${m2.toStringAsFixed(1)} m2';
+
+/// Round K — the legend note a plan carries when it prints setting-out
+/// dimensions: only for a sheet with a [grid] and a real calibration
+/// ([metersPerPixel]); null otherwise. Decided BEFORE the layout, so the
+/// legend reserve and the fit are the same for the PDF and the DXF.
+String? planSettingOutNote(
+    {required ReferenceGrid? grid,
+    required double? metersPerPixel,
+    DrawingLanguage language = kDefaultDrawingLanguage}) =>
+    grid == null ||
+            grid.isEmpty ||
+            metersPerPixel == null ||
+            !(metersPerPixel > 0)
+        ? null
+        : DrawingStrings(language).note(DwgText.settingOutNote);
+
+/// Round K — [chrome] as a plan issued with `settingOut` carries it: the
+/// legend gains [planSettingOutNote] when the sheet has a grid and a real
+/// calibration. Every plan entry point (the PDF, its `planSheetPlot`, the
+/// detail probes and the DXF) applies this ONE rule before its fit, so all
+/// reserve the same legend. No chrome, no grid, no calibration or the flag
+/// off ⇒ [chrome] itself.
+DrawingChrome? planSettingOutChrome(DrawingChrome? chrome,
+    {required bool settingOut,
+    required ReferenceGrid? grid,
+    required double? metersPerPixel}) {
+  if (!settingOut || chrome == null || chrome.isEmpty) return chrome;
+  final note = planSettingOutNote(
+      grid: grid, metersPerPixel: metersPerPixel, language: chrome.language);
+  return note == null ? chrome : chrome.withLegendNotes([note]);
+}
+
+/// The plotted radius (paper mm) of every grid bubble of a sheet whose grid
+/// is [grid]: [kPlanGridBubbleMm] (9 pt), or half the widest label at
+/// [kLetterGridBubblePt] plus 2 pt when that is larger — ONE radius for the
+/// sheet, so the bubbles read as a row. One- and two-character labels keep
+/// 9 pt (the widest, `WW`, measures 13.4 pt: 6.7 + 2 = 8.7 pt).
+double planGridBubbleRadiusMm(ReferenceGrid? grid) {
+  var widest = 0.0;
+  if (grid != null) {
+    for (final a in grid.columns) {
+      widest = math.max(widest, helveticaTextWidth(a.label, kLetterGridBubblePt));
+    }
+    for (final a in grid.rows) {
+      widest = math.max(widest, helveticaTextWidth(a.label, kLetterGridBubblePt));
+    }
+  }
+  return math.max(kPlanGridBubbleMm, (widest / 2 + 2) * kPlanPaperMmPerPt);
+}
+
+/// The strip (paper mm) the bubbles of [grid] take beyond the drawn extent:
+/// the gap plus the bubble's diameter.
+double planGridBubbleStripMm(ReferenceGrid? grid) =>
+    2 * planGridBubbleRadiusMm(grid) + kPlanGridBubbleGapMm;
+
+/// One setting-out axis as drawn: its chain [line] across the extent, its
+/// bubble centre + radius beyond it, and the label's text height
+/// ([textSize], output units).
+class PlanGridMark {
+  final String label;
+  final bool isColumn;
+  final LabelSegment line;
+  final double bubbleX;
+  final double bubbleY;
+  final double bubbleR;
+  final double textSize;
+  const PlanGridMark(this.label, this.isColumn, this.line, this.bubbleX,
+      this.bubbleY, this.bubbleR, this.textSize);
+
+  /// The label's baseline START: centred in the bubble by its MEASURED
+  /// width, the cap height centred on the bubble's centre (capitals and
+  /// digits stand 0.72 em).
+  double get textX => bubbleX - helveticaTextWidth(label, textSize) / 2;
+  double get textY => bubbleY - 0.36 * textSize;
+}
+
+/// What a setting-out dimension ties to the grid.
+enum PlanDimKind { riser, plant, mainRun }
+
+/// A dimension from an element to a grid line: the optional axis-side and
+/// element-side extension lines, the dimension line, the two oblique ticks,
+/// and the figure [text] with its baseline START at ([textX], [textY]),
+/// rotated [angleDeg] (CCW, y-up; 0 or 90). [anchorId] names the element
+/// (a node id, or the edge id of a main run; empty for a legacy riser tie).
+///
+/// A legacy riser tie (`settingOut` off) keeps its historic figure position
+/// at angle 0. A setting-out dimension is ALIGNED: the figure is centred
+/// along the dimension line, on its reading side — above a horizontal line,
+/// to the left of a vertical one (read from the right-hand side of the
+/// sheet).
+class PlanTieDimension {
+  final LabelSegment? axisExtension;
+  final LabelSegment? riserExtension;
+  final LabelSegment dimension;
+  final List<LabelSegment> ticks;
+  final String text;
+  final double textX;
+  final double textY;
+  final double textSize;
+  final double angleDeg;
+  final String anchorId;
+  final PlanDimKind kind;
+  const PlanTieDimension({
+    required this.axisExtension,
+    required this.riserExtension,
+    required this.dimension,
+    required this.ticks,
+    required this.text,
+    required this.textX,
+    required this.textY,
+    required this.textSize,
+    this.angleDeg = 0,
+    this.anchorId = '',
+    this.kind = PlanDimKind.riser,
+  });
+
+  /// The extension lines that are drawn (a main run has none: the grid line
+  /// and the run itself are the witness lines).
+  List<LabelSegment> get extensions =>
+      [if (axisExtension != null) axisExtension!, if (riserExtension != null) riserExtension!];
+}
+
+/// A room to name on a plan, in SHEET PIXELS: its rectangle ([ax], [ay]) –
+/// ([bx], [by]), its [name] as entered, its NET floor area ([areaM2]; null
+/// on an uncalibrated sheet — an area without a scale would be fabricated)
+/// and [excludePx], the rectangles of the smaller rooms drawn inside it,
+/// where its label may not sit.
+class PlanRoomTag {
+  final String name;
+  final double? areaM2;
+  final double ax, ay, bx, by;
+  final List<LabelBox> excludePx;
+  const PlanRoomTag({
+    required this.name,
+    required this.areaM2,
+    required this.ax,
+    required this.ay,
+    required this.bx,
+    required this.by,
+    this.excludePx = const [],
+  });
+
+  double get minX => math.min(ax, bx);
+  double get maxX => math.max(ax, bx);
+  double get minY => math.min(ay, by);
+  double get maxY => math.max(ay, by);
+}
+
+/// A placed room label: the [name] line (capitals) with its baseline START
+/// at ([nameX], [nameY]) and, beneath it on the same centre axis, the
+/// optional [area] line. Text heights in output units.
+class PlanRoomLabel {
+  final String name;
+  final double nameX, nameY, nameSize;
+  final String? area;
+  final double areaX, areaY, areaSize;
+  const PlanRoomLabel({
+    required this.name,
+    required this.nameX,
+    required this.nameY,
+    required this.nameSize,
+    this.area,
+    this.areaX = 0,
+    this.areaY = 0,
+    this.areaSize = 0,
+  });
+}
+
+/// Lay out the setting-out grid of a sheet: every axis of [grid] as a chain
+/// line across [extentPx] (the sheet-px extent the axes span) with its
+/// bubble beyond the top (columns) / left (rows) of the extent. Each line is
+/// registered as a soft grid obstacle and each bubble as a text box, so
+/// every tag placed afterwards keeps off them. [map] takes sheet px to the
+/// output space (y-up); [unitsPerMm] is the output units per paper mm.
+List<PlanGridMark> layoutGridMarks({
+  required ReferenceGrid grid,
+  required ({double minX, double minY, double maxX, double maxY}) extentPx,
+  required ({double x, double y}) Function(double xPx, double yPx) map,
+  required double unitsPerMm,
+  required PlanLabelLayout layout,
+}) {
+  final u = unitsPerMm;
+  final ext = extentPx;
+  final out = <PlanGridMark>[];
+  final r = planGridBubbleRadiusMm(grid) * u;
+  final off = r + kPlanGridBubbleGapMm * u;
+  final ts = kLetterGridBubblePt * kPlanPaperMmPerPt * u;
+  for (final axis in grid.columns) {
+    final p1 = map(axis.position, ext.minY), p2 = map(axis.position, ext.maxY);
+    final top = math.max(p1.y, p2.y) + off;
+    out.add(PlanGridMark(axis.label, true,
+        (x1: p1.x, y1: p1.y, x2: p2.x, y2: p2.y), p1.x, top, r, ts));
+    layout.addGridLine(p1.x, p1.y, p2.x, p2.y);
+    layout.addTextBox(
+        (minX: p1.x - r, minY: top - r, maxX: p1.x + r, maxY: top + r));
+  }
+  for (final axis in grid.rows) {
+    final p1 = map(ext.minX, axis.position), p2 = map(ext.maxX, axis.position);
+    final left = math.min(p1.x, p2.x) - off;
+    out.add(PlanGridMark(axis.label, false,
+        (x1: p1.x, y1: p1.y, x2: p2.x, y2: p2.y), left, p1.y, r, ts));
+    layout.addGridLine(p1.x, p1.y, p2.x, p2.y);
+    layout.addTextBox(
+        (minX: left - r, minY: p1.y - r, maxX: left + r, maxY: p1.y + r));
+  }
+  return out;
+}
+
+/// The offsets (fractions of the room's width / height from its centre, in
+/// SHEET PIXELS, y down) a room label tries, in order: the centre, then the
+/// eight quarter-offset lattice points — up, down, left, right, then the
+/// four corners.
+const List<(double, double)> kPlanRoomLabelOffsets = [
+  (0, 0),
+  (0, -0.25),
+  (0, 0.25),
+  (-0.25, 0),
+  (0.25, 0),
+  (-0.25, -0.25),
+  (0.25, -0.25),
+  (-0.25, 0.25),
+  (0.25, 0.25),
+];
+
+/// Place the labels of [rooms] — the name in capitals over the area
+/// ([roomAreaLabel]; absent for an uncalibrated room), centred on one axis.
+///
+/// Rooms are taken SMALLEST gross footprint first, then by (min y, min x,
+/// max y, max x, name): geometry and text only, so the result never depends
+/// on an id or on the list order. A room tries [kPlanRoomLabelOffsets]; a
+/// candidate is legal when the block lies inside the room's rectangle, off
+/// every rectangle of [PlanRoomTag.excludePx] (a smaller room inside it),
+/// off every occupied box and placed tag, 0.15 name heights clear of every
+/// run and off every grid line. The first legal candidate is taken; a room
+/// with none prints no label. Each placed block is registered as a text
+/// box. Text only — no outline.
+List<PlanRoomLabel> placePlanRoomLabels({
+  required List<PlanRoomTag> rooms,
+  required ({double x, double y}) Function(double xPx, double yPx) map,
+  required double unitsPerMm,
+  required PlanLabelLayout layout,
+}) {
+  final u = unitsPerMm;
+  final ts = kPlanLabelTextMm * u;
+  final fs = kPlanTieTextMm * u;
+  final order = [...rooms]..sort((p, q) {
+      final ap = (p.maxX - p.minX) * (p.maxY - p.minY);
+      final aq = (q.maxX - q.minX) * (q.maxY - q.minY);
+      var c = ap.compareTo(aq);
+      if (c != 0) return c;
+      c = p.minY.compareTo(q.minY);
+      if (c != 0) return c;
+      c = p.minX.compareTo(q.minX);
+      if (c != 0) return c;
+      c = p.maxY.compareTo(q.maxY);
+      if (c != 0) return c;
+      c = p.maxX.compareTo(q.maxX);
+      if (c != 0) return c;
+      return p.name.compareTo(q.name);
+    });
+  LabelBox mapped(double x0, double y0, double x1, double y1) {
+    final a = map(x0, y0), c = map(x1, y1);
+    return (
+      minX: math.min(a.x, c.x),
+      minY: math.min(a.y, c.y),
+      maxX: math.max(a.x, c.x),
+      maxY: math.max(a.y, c.y),
+    );
+  }
+
+  bool overlap(LabelBox a, LabelBox b) =>
+      a.minX < b.maxX && b.minX < a.maxX && a.minY < b.maxY && b.minY < a.maxY;
+  final out = <PlanRoomLabel>[];
+  for (final room in order) {
+    final name = drawingUpper(room.name.trim());
+    if (name.isEmpty) continue;
+    final area = room.areaM2 == null ? null : roomAreaLabel(room.areaM2!);
+    final wName = helveticaTextWidth(name, ts);
+    final wArea = area == null ? 0.0 : helveticaTextWidth(area, fs);
+    final w = math.max(wName, wArea);
+    // The block, bottom up: the area line's descender room (0.25 fs), its
+    // letters (0.8 fs), a gap of 0.15 name heights, the name line (0.25 ts
+    // below its baseline, 0.8 ts above).
+    final areaH = area == null ? 0.0 : 1.05 * fs + 0.15 * ts;
+    final h = areaH + 1.05 * ts;
+    final rect = mapped(room.minX, room.minY, room.maxX, room.maxY);
+    final excluded = [
+      for (final e in room.excludePx) mapped(e.minX, e.minY, e.maxX, e.maxY),
+    ];
+    final cxPx = (room.minX + room.maxX) / 2, cyPx = (room.minY + room.maxY) / 2;
+    final wPx = room.maxX - room.minX, hPx = room.maxY - room.minY;
+    for (final (fx, fy) in kPlanRoomLabelOffsets) {
+      final c = map(cxPx + fx * wPx, cyPx + fy * hPx);
+      final b = (
+        minX: c.x - w / 2,
+        minY: c.y - h / 2,
+        maxX: c.x + w / 2,
+        maxY: c.y + h / 2,
+      );
+      if (b.minX < rect.minX ||
+          b.maxX > rect.maxX ||
+          b.minY < rect.minY ||
+          b.maxY > rect.maxY) {
+        continue;
+      }
+      if (excluded.any((e) => overlap(e, b))) continue;
+      if (layout.hitsBox(b) ||
+          layout.hitsRun(b, clearance: 0.15 * ts) ||
+          layout.hitsGrid(b)) {
+        continue;
+      }
+      final nameY = b.minY + areaH + 0.25 * ts;
+      out.add(PlanRoomLabel(
+        name: name,
+        nameX: c.x - wName / 2,
+        nameY: nameY,
+        nameSize: ts,
+        area: area,
+        areaX: c.x - wArea / 2,
+        areaY: b.minY + 0.25 * fs,
+        areaSize: area == null ? 0 : fs,
+      ));
+      layout.addTextBox(b);
+      break;
+    }
+  }
+  return out;
+}
+
+/// The axis of [axes] nearest [pos]; an element exactly midway between two
+/// axes ties to the one at the LOWER position (explicit, never the list
+/// order). Null when [axes] is empty.
+GridAxis? nearestAxisLow(List<GridAxis> axes, double pos) {
+  GridAxis? best;
+  var bestErr = double.infinity;
+  for (final a in axes) {
+    final err = (a.position - pos).abs();
+    if (err < bestErr ||
+        (err == bestErr && best != null && a.position < best.position)) {
+      bestErr = err;
+      best = a;
+    }
+  }
+  return best;
+}
+
+class _DimPoint {
+  final double x, y; // sheet px
+  final PlanDimKind kind;
+  final double clearMm; // the element's own clear radius on paper
+  final String id;
+  const _DimPoint(this.x, this.y, this.kind, this.clearMm, this.id);
+}
+
+class _DimCandidate {
+  final PlanDimKind kind;
+  final bool column; // tied to a column axis (a HORIZONTAL dimension)
+  final String? ownRunId;
+
+  /// The stations to try, in order: the element point (sheet px), the
+  /// element's clear radius on paper and the id it names.
+  final List<({double x, double y, double clearMm, String id})> stations;
+  const _DimCandidate(this.kind, this.column, this.ownRunId, this.stations);
+}
+
+/// Round K — place the setting-out dimensions of the plan slice ([sheetId],
+/// [floorIndex]) of [net]: each on-floor riser, plant item and axis-aligned
+/// MAIN run ([lineClasses], the exporters' `planLineClassFor`) is tied to
+/// its nearest [grid] line(s) with an ALIGNED dimension whose figure is
+/// `formatTieOffsetMm` of the sheet-px offset at [metersPerPixel] (golden
+/// rule 3 — length is pixels × calibration).
+///
+/// Candidates (never an element for which [excluded] is true — a detail
+/// boundary's content is dimensioned on its detail sheet):
+///  * point items: riser endpoints, then plant nodes. Points within 0.5 px
+///    are ONE (two services' risers in one position); points closer than
+///    [kPlanSettingOutGroupMm] on paper in both coordinates (single linkage)
+///    are one group and get one dimension per direction, to the member
+///    nearest that direction's axis (ties: the member first in (y, x)); a
+///    member with no legal slot (a crowded shaft) hands the dimension to the
+///    next nearest member;
+///  * main runs, longest first then (y, x) of the mid-point: a vertical run
+///    to its nearest column axis, a horizontal one to its nearest row axis,
+///    at stations 0.5 / 0.3 / 0.7 of the run. A run is dropped when a
+///    candidate already selected ties the same axis from the same
+///    perpendicular coordinate (within 1 mm real).
+/// Priority: risers, plant, main runs; inside a class by (y, x); column
+/// before row per item; at most [maxDims] figures.
+///
+/// Geometry: a point item's dimension line is offset [kPlanTieOffsetMm] to
+/// one side of the axis-to-element ordinate (the historic side first, then
+/// the other) with extension lines and 45° ticks; a main run's dimension
+/// line runs from the grid line to the run itself (they are its witness
+/// lines). The figure sits [kPlanDimFigureGapFactor] text heights off the
+/// line on its reading side, centred, at 0° on a horizontal line and 90° on
+/// a vertical one. A dimension is legal only when its line is at least the
+/// figure's width plus 2 × [kPlanDimTickClearMm] long and the figure, the
+/// dimension line and the extension lines are clear of every box, tag, text
+/// and foreign run (the lines may cross grid lines; the figure may not sit
+/// on one). No legal side / station ⇒ the dimension is omitted and counted
+/// in `skipped` — never forced, never counted as an overlap.
+({List<PlanTieDimension> dims, int skipped}) placeSettingOutDimensions({
+  required Network net,
+  required String sheetId,
+  required int floorIndex,
+  required ({double x, double y}) Function(double xPx, double yPx) map,
+  required double unitsPerMm,
+  required ReferenceGrid grid,
+  required double metersPerPixel,
+  required PlanLabelLayout layout,
+  Map<String, PlanLineClass> lineClasses = const {},
+  bool Function(double xPx, double yPx)? excluded,
+  int maxDims = kPlanSettingOutMaxDims,
+}) {
+  final u = unitsPerMm;
+  final pt = kPlanPaperMmPerPt * u;
+  bool onFloor(NetNode n) => n.sheetId == sheetId && n.floorIndex == floorIndex;
+  bool out(double x, double y) => excluded != null && excluded(x, y);
+  double clearOf(NetNode n, bool riser) => math.max(
+      n.component != null || n.role == NodeRole.fixture
+          ? kPlanGlyphClearMm
+          : kPlanJunctionClearMm,
+      riser ? kPlanRiserMarkerMm : 0);
+
+  // ── Point items ───────────────────────────────────────────────────────────
+  final raw = <_DimPoint>[];
+  for (final e in net.edges) {
+    if (e.kind == EdgeKind.run) continue;
+    for (final id in [e.fromId, e.toId]) {
+      final n = net.nodeById(id);
+      if (n == null || !onFloor(n) || out(n.x, n.y)) continue;
+      raw.add(_DimPoint(n.x, n.y, PlanDimKind.riser, clearOf(n, true), n.id));
+    }
+  }
+  for (final n in net.nodes) {
+    if (!onFloor(n) || !planNodeIsPlant(n) || out(n.x, n.y)) continue;
+    raw.add(_DimPoint(n.x, n.y, PlanDimKind.plant, clearOf(n, false), n.id));
+  }
+  raw.sort((p, q) {
+    var c = p.kind.index.compareTo(q.kind.index);
+    if (c != 0) return c;
+    c = p.y.compareTo(q.y);
+    if (c != 0) return c;
+    c = p.x.compareTo(q.x);
+    if (c != 0) return c;
+    return p.id.compareTo(q.id); // coincident points: one survives either way
+  });
+  final pts = <_DimPoint>[];
+  for (final p in raw) {
+    final i = pts.indexWhere(
+        (k) => (k.x - p.x).abs() <= 0.5 && (k.y - p.y).abs() <= 0.5);
+    if (i < 0) {
+      pts.add(p);
+    } else if (p.clearMm > pts[i].clearMm) {
+      final k = pts[i];
+      pts[i] = _DimPoint(k.x, k.y, k.kind, p.clearMm, k.id);
+    }
+  }
+  // Groups: single linkage at kPlanSettingOutGroupMm on paper.
+  final parent = [for (var i = 0; i < pts.length; i++) i];
+  int find(int i) {
+    while (parent[i] != i) {
+      parent[i] = parent[parent[i]];
+      i = parent[i];
+    }
+    return i;
+  }
+
+  final thr = kPlanSettingOutGroupMm * u;
+  final mapped = [for (final p in pts) map(p.x, p.y)];
+  for (var i = 0; i < pts.length; i++) {
+    for (var j = i + 1; j < pts.length; j++) {
+      if ((mapped[i].x - mapped[j].x).abs() < thr &&
+          (mapped[i].y - mapped[j].y).abs() < thr) {
+        final a = find(i), b = find(j);
+        if (a != b) parent[math.max(a, b)] = math.min(a, b);
+      }
+    }
+  }
+  final groups = <int, List<_DimPoint>>{};
+  for (var i = 0; i < pts.length; i++) {
+    (groups[find(i)] ??= <_DimPoint>[]).add(pts[i]);
+  }
+  int byYx(_DimPoint p, _DimPoint q) {
+    final c = p.y.compareTo(q.y);
+    return c != 0 ? c : p.x.compareTo(q.x);
+  }
+
+  final groupList = [
+    for (final g in groups.values) (g..sort(byYx)),
+  ]..sort((p, q) {
+      final kp = p.map((m) => m.kind.index).reduce(math.min);
+      final kq = q.map((m) => m.kind.index).reduce(math.min);
+      final c = kp.compareTo(kq);
+      return c != 0 ? c : byYx(p.first, q.first);
+    });
+
+  final candidates = <_DimCandidate>[];
+  // (column?, axis position, perpendicular sheet-px coordinate) of every
+  // selected candidate, for the main-run rule.
+  final selected = <(bool, double, double)>[];
+  for (final g in groupList) {
+    final kind = PlanDimKind.values[g.map((m) => m.kind.index).reduce(math.min)];
+    for (final column in const [true, false]) {
+      final axes = column ? grid.columns : grid.rows;
+      if (axes.isEmpty) continue;
+      // Members nearest their axis first; `g` is in (y, x) order and the
+      // sort is stable, so ties keep that order.
+      double dist(_DimPoint m) {
+        final v = column ? m.x : m.y;
+        return (nearestAxisLow(axes, v)!.position - v).abs();
+      }
+
+      final order = [
+        for (var i = 0; i < g.length; i++) (i, g[i]),
+      ]..sort((p, q) {
+          final c = dist(p.$2).compareTo(dist(q.$2));
+          return c != 0 ? c : p.$1.compareTo(q.$1);
+        });
+      final m = order.first.$2;
+      final axis = nearestAxisLow(axes, column ? m.x : m.y)!;
+      candidates.add(_DimCandidate(kind, column, null, [
+        for (final (_, o) in order)
+          (x: o.x, y: o.y, clearMm: o.clearMm, id: o.id),
+      ]));
+      selected.add((column, axis.position, column ? m.x : m.y));
+    }
+  }
+
+  // ── Main runs ─────────────────────────────────────────────────────────────
+  final runs = <({NetEdge e, NetNode a, NetNode c, double len})>[];
+  for (final e in net.edges) {
+    if (e.kind != EdgeKind.run) continue;
+    if (lineClasses[e.id] != PlanLineClass.main) continue;
+    final a = net.nodeById(e.fromId), c = net.nodeById(e.toId);
+    if (a == null || c == null || !onFloor(a) || !onFloor(c)) continue;
+    final dx = (c.x - a.x).abs(), dy = (c.y - a.y).abs();
+    final len = math.sqrt(dx * dx + dy * dy);
+    if (!(len > 0) || math.min(dx, dy) > math.max(2.0, 0.02 * len)) continue;
+    if (out((a.x + c.x) / 2, (a.y + c.y) / 2)) continue;
+    runs.add((e: e, a: a, c: c, len: len));
+  }
+  runs.sort((p, q) {
+    var c = q.len.compareTo(p.len);
+    if (c != 0) return c;
+    c = ((p.a.y + p.c.y) / 2).compareTo((q.a.y + q.c.y) / 2);
+    if (c != 0) return c;
+    c = ((p.a.x + p.c.x) / 2).compareTo((q.a.x + q.c.x) / 2);
+    if (c != 0) return c;
+    // Two runs of one length about one mid-point: by their end points.
+    c = math.min(p.a.y, p.c.y).compareTo(math.min(q.a.y, q.c.y));
+    return c != 0 ? c : math.min(p.a.x, p.c.x).compareTo(math.min(q.a.x, q.c.x));
+  });
+  final mmPx = 0.001 / metersPerPixel; // one real millimetre in sheet px
+  for (final r in runs) {
+    final vertical = (r.c.y - r.a.y).abs() >= (r.c.x - r.a.x).abs();
+    final axes = vertical ? grid.columns : grid.rows;
+    if (axes.isEmpty) continue;
+    final coord = vertical ? (r.a.x + r.c.x) / 2 : (r.a.y + r.c.y) / 2;
+    final axis = nearestAxisLow(axes, coord)!;
+    if (selected.any((s) =>
+        s.$1 == vertical &&
+        s.$2 == axis.position &&
+        (s.$3 - coord).abs() <= mmPx)) {
+      continue;
+    }
+    // The end with the lower along-run coordinate first, so the stations do
+    // not depend on which way the run was drawn.
+    final flip = vertical ? r.a.y > r.c.y : r.a.x > r.c.x;
+    final a = flip ? r.c : r.a, c = flip ? r.a : r.c;
+    candidates.add(
+        _DimCandidate(PlanDimKind.mainRun, vertical, r.e.id, [
+      for (final f in const [0.5, 0.3, 0.7])
+        (
+          x: a.x + (c.x - a.x) * f,
+          y: a.y + (c.y - a.y) * f,
+          clearMm: 0.0,
+          id: r.e.id,
+        ),
+    ]));
+    selected.add((vertical, axis.position, coord));
+  }
+
+  // ── Placement ─────────────────────────────────────────────────────────────
+  final fs = kPlanTieTextMm * u;
+  final off = kPlanTieOffsetMm * u;
+  final gap = kPlanDimFigureGapFactor * fs;
+  final tickClear = kPlanDimTickClearMm * u;
+  final dims = <PlanTieDimension>[];
+  var skipped = 0;
+  bool lineClear(LabelSegment s, String? ownRunId) {
+    final dx = s.x2 - s.x1, dy = s.y2 - s.y1;
+    final len = math.sqrt(dx * dx + dy * dy);
+    if (!(len > 0)) return true;
+    return !layout.orientedRectBlocked(
+        cx: (s.x1 + s.x2) / 2,
+        cy: (s.y1 + s.y2) / 2,
+        ca: dx / len,
+        sa: dy / len,
+        halfU: len / 2,
+        v0: -0.05 * pt,
+        v1: 0.05 * pt,
+        ownRunId: ownRunId,
+        gridBlocks: false);
+  }
+
+  for (final cand in candidates) {
+    if (dims.length >= maxDims) break;
+    PlanTieDimension? placed;
+    var any = false;
+    search:
+    for (final st in cand.stations) {
+      // Each station ties to ITS nearest axis (a shaft's members may sit
+      // either side of a bay's mid-line).
+      final axes = cand.column ? grid.columns : grid.rows;
+      final axis = nearestAxisLow(axes, cand.column ? st.x : st.y)!;
+      final fromX = cand.column ? axis.position : st.x;
+      final fromY = cand.column ? st.y : axis.position;
+      final text = formatTieOffsetMm(
+          cand.column ? (st.x - fromX).abs() : (st.y - fromY).abs(),
+          metersPerPixel);
+      if (text == null) break; // on the axis: nothing to dimension
+      any = true;
+      final la = map(fromX, fromY), lb = map(st.x, st.y);
+      final dxp = lb.x - la.x, dyp = lb.y - la.y;
+      final len = math.sqrt(dxp * dxp + dyp * dyp);
+      final w = helveticaTextWidth(text, fs);
+      if (len < w + 2 * tickClear) continue;
+      final ux = dxp / len, uy = dyp / len;
+      // The historic side first: the direction rotated by −90° (y-up).
+      final px = uy, py = -ux;
+      // Reading direction and its left normal: a column tie is a HORIZONTAL
+      // dimension (reads left to right, figure above); a row tie a VERTICAL
+      // one (reads bottom to top, figure to the left).
+      final rx = cand.column ? 1.0 : 0.0, ry = cand.column ? 0.0 : 1.0;
+      final nx = -ry, ny = rx;
+      final point = cand.kind != PlanDimKind.mainRun;
+      for (final side in point ? const [1.0, -1.0] : const [0.0]) {
+        final o = side * off;
+        final dax = la.x + px * o, day = la.y + py * o;
+        final dbx = lb.x + px * o, dby = lb.y + py * o;
+        final dim = (x1: dax, y1: day, x2: dbx, y2: dby);
+        final over = side * (off + 2 * pt);
+        final near = side * (st.clearMm * u + pt);
+        final axisExt = point
+            ? (
+                x1: la.x + px * side * 2 * pt,
+                y1: la.y + py * side * 2 * pt,
+                x2: la.x + px * over,
+                y2: la.y + py * over,
+              )
+            : null;
+        final elemExt = point
+            ? (
+                x1: lb.x + px * near,
+                y1: lb.y + py * near,
+                x2: lb.x + px * over,
+                y2: lb.y + py * over,
+              )
+            : null;
+        final mx = (dax + dbx) / 2, my = (day + dby) / 2;
+        if (layout.orientedRectBlocked(
+            cx: mx,
+            cy: my,
+            ca: rx,
+            sa: ry,
+            halfU: w / 2,
+            v0: gap - 0.05 * fs,
+            v1: gap + 0.8 * fs,
+            ownRunId: cand.ownRunId,
+            clearance: 0.1 * fs,
+            textMargin: 0.15 * fs)) {
+          continue;
+        }
+        if (!lineClear(dim, cand.ownRunId) ||
+            (axisExt != null && !lineClear(axisExt, cand.ownRunId)) ||
+            (elemExt != null && !lineClear(elemExt, cand.ownRunId))) {
+          continue;
+        }
+        final tkx = (ux + px) * kPlanTieTickMm * u / math.sqrt2;
+        final tky = (uy + py) * kPlanTieTickMm * u / math.sqrt2;
+        placed = PlanTieDimension(
+          axisExtension: axisExt,
+          riserExtension: elemExt,
+          dimension: dim,
+          ticks: [
+            for (final (ex, ey) in [(dax, day), (dbx, dby)])
+              (x1: ex - tkx, y1: ey - tky, x2: ex + tkx, y2: ey + tky),
+          ],
+          text: text,
+          textX: mx - rx * w / 2 + nx * gap,
+          textY: my - ry * w / 2 + ny * gap,
+          textSize: fs,
+          angleDeg: cand.column ? 0 : 90,
+          anchorId: st.id,
+          kind: cand.kind,
+        );
+        // Registered: later dimensions keep off the lines and the figure.
+        for (final l in [dim, ...placed.extensions]) {
+          layout.addRun(null, l.x1, l.y1, l.x2, l.y2);
+        }
+        // The figure's oriented box, as its axis-aligned bounds.
+        final c0x = mx + nx * (gap - 0.05 * fs), c0y = my + ny * (gap - 0.05 * fs);
+        final c1x = mx + nx * (gap + 0.8 * fs), c1y = my + ny * (gap + 0.8 * fs);
+        final hx = (rx * w / 2).abs(), hy = (ry * w / 2).abs();
+        layout.addTextBox((
+          minX: math.min(c0x, c1x) - hx,
+          minY: math.min(c0y, c1y) - hy,
+          maxX: math.max(c0x, c1x) + hx,
+          maxY: math.max(c0y, c1y) + hy,
+        ));
+        break search;
+      }
+    }
+    if (placed != null) {
+      dims.add(placed);
+    } else if (any) {
+      skipped++;
+    }
+  }
+  return (dims: dims, skipped: skipped);
+}

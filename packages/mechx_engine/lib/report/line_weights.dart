@@ -24,7 +24,7 @@ import '../network/network.dart';
 import '../network/run_chain.dart' show pipeEndsOf;
 import '../sizing/network_sizing.dart';
 import 'drawing_chrome.dart';
-import 'plan_symbols.dart' show kDxfLayerGrid;
+import 'plan_symbols.dart' show kDxfLayerGrid, kDxfLayerRoomName;
 
 /// Points per paper millimetre conversion: `mm × 72 / 25.4`.
 double lwPt(double mm) => mm * 72 / 25.4;
@@ -157,7 +157,9 @@ String dxfClassLayerName(String baseLayer, PlanLineClass cls) => switch (cls) {
 double dxfLayerLineweightMm(String layer) {
   if (layer.endsWith(kDxfMainLayerSuffix)) return kLwMainMm;
   if (layer.endsWith(kDxfConnLayerSuffix)) return kLwConnectionMm;
-  if (layer == kDxfLayerAnno) return kLwAnnotationMm;
+  if (layer == kDxfLayerAnno || layer == kDxfLayerRoomName) {
+    return kLwAnnotationMm; // round K: room names are text only
+  }
   if (layer == kDxfLayerGrid ||
       layer == kDxfLayerDims ||
       layer == kDxfLayerUnderlay) {

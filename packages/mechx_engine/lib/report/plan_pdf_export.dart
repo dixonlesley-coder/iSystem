@@ -63,11 +63,12 @@ String _n(double v) => v.toStringAsFixed(2);
 String _fs(double v) =>
     (v - v.roundToDouble()).abs() < 1e-6 ? '${v.round()}' : _n(v);
 
-/// N4 grid bubble radius (points) and the strip it occupies beyond the fitted
-/// extent: the bubble centre sits `r + 2` off the line end, so its far edge is
-/// `2r + 2` = 20 pt out.
-const double _kGridBubbleR = 9.0;
-const double _kGridBubblePad = 2 * _kGridBubbleR + 2;
+/// N4 — the strip (points) the grid bubbles occupy beyond the fitted extent:
+/// the bubble centre sits `r + 2` off the line end, so its far edge is
+/// `2r + 2` out (20 pt at the 9 pt radius of one- and two-character labels;
+/// round K: more when a label is wider, [planGridBubbleRadiusMm]).
+double _gridBubblePad(ReferenceGrid? grid) =>
+    planGridBubbleStripMm(grid) / kPlanPaperMmPerPt;
 
 /// The plan sheet's fit (shared by [planToPdf] and
 /// [planPlottedScaleDenominator]): the page, the fitted sheet-pixel extent
@@ -139,7 +140,7 @@ const double _kGridBubblePad = 2 * _kGridBubbleR + 2;
   // spans the whole building while one service's network covers part of it, so
   // EVERY axis joins the fit (else an axis beyond the network lands off the
   // sheet, and row/column lines — drawn across the fitted extent — stop short
-  // of the axes they should cross). Its bubbles hang [_kGridBubblePad] points
+  // of the axes they should cross). Its bubbles hang [_gridBubblePad] points
   // above / left of the extent, reserved from the fit area below. No grid ⇒
   // byte-identical.
   final hasGrid = grid != null && !grid.isEmpty && hasContent;
@@ -153,7 +154,7 @@ const double _kGridBubblePad = 2 * _kGridBubbleR + 2;
       maxY = math.max(maxY, ay.position);
     }
   }
-  final gridPad = hasGrid ? _kGridBubblePad : 0.0;
+  final gridPad = hasGrid ? _gridBubblePad(grid) : 0.0;
   final hasChrome = chrome != null && !chrome.isEmpty;
   // The title block's TITLE/DATE rows fall back to this function's own
   // sheet-name/date params, so the issued sheet never loses them.
@@ -365,7 +366,12 @@ PlanSheetPlot? planSheetPlot({
   PlanFixedFit? fixedFit,
   List<LabelBox> extraOccupiedPx = const [],
   bool inlineServiceCodes = false,
+  // Round K — the flag the PDF is issued with (its legend note joins the
+  // fit, so the frame handed to the DXF is the PDF's).
+  bool settingOut = false,
 }) {
+  chrome = planSettingOutChrome(chrome,
+      settingOut: settingOut, grid: grid, metersPerPixel: metersPerPixel);
   final f = _planSheetFit(
       inlineServiceCodes: inlineServiceCodes,
       net: net,
@@ -526,8 +532,12 @@ Uint8List planToPdf({
   List<LabelBox> keyTableAvoidPx = const [],
   bool inlineServiceCodes = false,
   bool inlineCodesOnePerChain = false,
+  bool settingOut = false,
+  List<PlanRoomTag> rooms = const [],
 }) =>
     _planPdfBuild(
+      settingOut: settingOut,
+      rooms: rooms,
       inlineServiceCodes: inlineServiceCodes,
       inlineCodesOnePerChain: inlineCodesOnePerChain,
       net: net,
@@ -588,6 +598,9 @@ List<PlanDetailCallout> planSheetDetails({
   Map<String, String>? nodeTags,
   double? gravitySlope,
   bool inlineServiceCodes = false,
+  // Round K — the SAME flag the sheet is issued with: with it on the legacy
+  // riser ties are retired, so they are not counted in these probes either.
+  bool settingOut = false,
 }) {
   if (metersPerPixel == null || metersPerPixel <= 0) return const [];
   final area = planDetailDrawingAreaMm(
@@ -648,6 +661,7 @@ List<PlanDetailCallout> planSheetDetails({
         gravitySlope: gravitySlope,
         details: details,
         layoutOnly: true,
+        settingOut: settingOut,
       );
       final ann = r.ann;
       final n = r.scaleDenominator;
@@ -749,6 +763,7 @@ List<PlanDetailCallout> planSheetDetails({
       keyTableAvoidPx: plot.keyTableAvoidPx,
       fixedFit: const PlanFixedFit(),
       layoutOnly: true,
+      settingOut: settingOut,
     ).ann.overlapCount;
     return (
       overlap: overlap,
@@ -780,6 +795,7 @@ List<PlanDetailCallout> planSheetDetails({
     nodeTags: nodeTags,
     gravitySlope: gravitySlope,
     layoutOnly: true,
+    settingOut: settingOut,
   );
   // Round L fix (2026-11-28) — a SPARSE window (at most
   // [kPlanDetailSparseElementMax] annotated elements: one symbol and its
@@ -849,6 +865,7 @@ List<PlanDetailCallout> planSheetDetails({
         gravitySlope: gravitySlope,
         details: ds,
         layoutOnly: true,
+        settingOut: settingOut,
       ).ann.overlapCount;
   ({double w, double h}) sizeOf(PlanDetailCallout d) => (
         w: (d.rectPx.maxX - d.rectPx.minX) * metersPerPixel,
@@ -988,6 +1005,7 @@ List<PlanDetailCallout> planSheetDetails({
     nodeTags: nodeTags,
     gravitySlope: gravitySlope,
     layoutOnly: true,
+    settingOut: settingOut,
   ).ann.elementAnchorsPx;
   bool holds(LabelBox r) => anchors.any((a) =>
       a.x >= r.minX && a.x <= r.maxX && a.y >= r.minY && a.y <= r.maxY);
@@ -1060,8 +1078,13 @@ const double kPlanDetailMarginMm = 4;
   List<LabelBox> keyTableAvoidPx = const [],
   bool inlineServiceCodes = false,
   bool inlineCodesOnePerChain = false,
+  bool settingOut = false,
+  List<PlanRoomTag> rooms = const [],
 }) {
   bool onFloor(NetNode n) => n.sheetId == sheetId && n.floorIndex == floorIndex;
+  // Round K — the setting-out legend note, decided before the fit.
+  chrome = planSettingOutChrome(chrome,
+      settingOut: settingOut, grid: grid, metersPerPixel: metersPerPixel);
 
   final fit0 = _planSheetFit(
       inlineServiceCodes: inlineServiceCodes,
@@ -1289,6 +1312,18 @@ const double kPlanDetailMarginMm = 4;
     inlineCodesOnePerChain: inlineCodesOnePerChain,
     language: chrome?.language ?? kDefaultDrawingLanguage,
     keyTableStrip: fit0.keyStrip,
+    // Round K — the setting-out pass (room labels + dimensions), skipped in
+    // a layout-only probe like the inline codes; the legacy-tie retirement
+    // follows the raw flag, so a probe counts what the sheet will count.
+    settingOut: settingOut,
+    settingOutProbe: layoutOnly,
+    rooms: rooms,
+    lineClasses: settingOut && !layoutOnly
+        ? {
+            for (final e in net.edges)
+              if (e.kind == EdgeKind.run) e.id: planLineClassFor(e, net, sizing),
+          }
+        : const {},
   );
   final scaleDenominator = (pointsPerMeter == null || metersPerPixel == null)
       ? null
@@ -1299,18 +1334,28 @@ const double kPlanDetailMarginMm = 4;
 
   // N4: the reference setting-out grid — thin chain column/row lines with bubble
   // labels — is drawn BENEATH the network (the MEP strokes overprint it).
+  // Round K — the lines are CUT AWAY under every annotation (the knockouts
+  // the background is cut by), so no grid line strikes through a tag, a key
+  // circle, a figure or a room name; each bubble is a SOLID circle on the
+  // annotation pen with its label centred by its measured width.
+  final knockouts = planKnockoutQuads(ann);
   if (ann.grid.isNotEmpty) {
     cs.writeln('0.55 0.55 0.55 RG ${pdfLineWidthOp(kLwBackgroundMm)}');
     cs.writeln('[8 3 2 3] 0 d'); // chain linetype for a setting-out grid
     for (final g in ann.grid) {
-      cs.writeln('${_n(g.line.x1)} ${_n(g.line.y1)} m '
-          '${_n(g.line.x2)} ${_n(g.line.y2)} l S');
-      circle(g.bubbleX, g.bubbleY, g.bubbleR);
-      cs.writeln('BT /F1 8 Tf 0 0 0 rg '
-          '${_n(g.bubbleX - g.label.length * 2.2)} ${_n(g.bubbleY - 3)} Td '
-          '(${_pdfText(g.label)}) Tj ET');
+      for (final (x1, y1, x2, y2) in clipSegmentOutsideKnockouts(
+          g.line.x1, g.line.y1, g.line.x2, g.line.y2, knockouts)) {
+        cs.writeln('${_n(x1)} ${_n(y1)} m ${_n(x2)} ${_n(y2)} l S');
+      }
     }
     cs.writeln('[] 0 d'); // back to solid
+    cs.writeln('0.25 0.25 0.25 RG ${pdfLineWidthOp(kLwAnnotationMm)}');
+    for (final g in ann.grid) {
+      circle(g.bubbleX, g.bubbleY, g.bubbleR);
+      cs.writeln('BT /F1 ${_fs(g.textSize)} Tf 0 0 0 rg '
+          '${_n(g.textX)} ${_n(g.textY)} Td '
+          '(${_pdfText(g.label)}) Tj ET');
+    }
   }
 
   // Round 34 — the double-line ducts' junction-trimmed outlines.
@@ -1439,16 +1484,34 @@ const double kPlanDetailMarginMm = 4;
   // colour), the figure staggered clear of the marker cluster.
   for (final t in ann.ties) {
     cs.writeln('0.45 0.45 0.45 RG ${pdfLineWidthOp(kLwBackgroundMm)}');
-    for (final l in [t.axisExtension, t.riserExtension, t.dimension]) {
+    for (final l in [...t.extensions, t.dimension]) {
       cs.writeln('${_n(l.x1)} ${_n(l.y1)} m ${_n(l.x2)} ${_n(l.y2)} l S');
     }
     cs.writeln(pdfLineWidthOp(kLwConnectionMm)); // round B: tie ticks
     for (final l in t.ticks) {
       cs.writeln('${_n(l.x1)} ${_n(l.y1)} m ${_n(l.x2)} ${_n(l.y2)} l S');
     }
-    cs.writeln('BT /F1 ${_fs(t.textSize)} Tf 0 0 0 rg '
-        '${_n(t.textX)} ${_n(t.textY)} Td '
-        '(${_pdfText(t.text)}) Tj ET');
+    if (t.angleDeg == 0) {
+      cs.writeln('BT /F1 ${_fs(t.textSize)} Tf 0 0 0 rg '
+          '${_n(t.textX)} ${_n(t.textY)} Td '
+          '(${_pdfText(t.text)}) Tj ET');
+    } else {
+      // Round K — a figure on a vertical dimension line reads at 90°.
+      final rad = t.angleDeg * math.pi / 180;
+      final pc = math.cos(rad), ps = math.sin(rad);
+      cs.writeln('BT /F1 ${_fs(t.textSize)} Tf 0 0 0 rg '
+          '${_n(pc)} ${_n(ps)} ${_n(-ps)} ${_n(pc)} '
+          '${_n(t.textX)} ${_n(t.textY)} Tm (${_pdfText(t.text)}) Tj ET');
+    }
+  }
+  // Round K — the room names (capitals) over their net areas: text only.
+  for (final r in ann.rooms) {
+    cs.writeln('BT /F1 ${_fs(r.nameSize)} Tf 0 0 0 rg '
+        '${_n(r.nameX)} ${_n(r.nameY)} Td (${_pdfText(r.name)}) Tj ET');
+    if (r.area != null) {
+      cs.writeln('BT /F1 ${_fs(r.areaSize)} Tf 0 0 0 rg '
+          '${_n(r.areaX)} ${_n(r.areaY)} Td (${_pdfText(r.area!)}) Tj ET');
+    }
   }
 
   // Drawing review R1 — detail boundaries (dashed) + bubbles + captions, and
@@ -1565,7 +1628,7 @@ const double kPlanDetailMarginMm = 4;
                   tx: tx,
                   ty: ty,
                   pageScale: scale,
-                  knockouts: planKnockoutQuads(ann)))
+                  knockouts: knockouts))
           : cs.toString(),
       pageW: pageW,
       pageH: pageH,

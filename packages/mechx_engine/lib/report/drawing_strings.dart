@@ -101,6 +101,9 @@ enum DwgText {
   noteDrainFall, // {slope}
   noteBreakMark,
   noteTypical,
+  // Round K — setting-out.
+  settingOutNote,
+  roomDefault,
   // ── Riser feed notes ──────────────────────────────────────────────────────
   feedUpfeed,
   feedUpfeedDetailed,
@@ -220,6 +223,11 @@ const Map<DwgText, (String, String)> kDrawingText = {
     '// = pipa berlanjut di luar detail (putus)',
     '// = pipe continues beyond the detail (break)'
   ),
+  DwgText.settingOutNote: (
+    'DIMENSI SETTING-OUT DALAM mm DARI AS TERDEKAT',
+    'SETTING-OUT DIMENSIONS IN mm FROM NEAREST GRID LINE'
+  ),
+  DwgText.roomDefault: ('RUANG', 'ROOM'),
   DwgText.noteTypical: (
     'TIPIKAL: n = lantai yang tercantum; CL di atas FFL masing-masing lantai',
     "TYPICAL: n = each listed floor; CL above each floor's own FFL"

@@ -1212,6 +1212,7 @@ class PlanLabelLayout {
     double clearance = 0,
     double textMargin = 0,
     double? textMarginAcross,
+    bool gridBlocks = true,
   }) {
     (double, double) world(double u, double v) =>
         (cx + ca * u - sa * v, cy + sa * u + ca * v);
@@ -1259,8 +1260,12 @@ class PlanLabelLayout {
         return true;
       }
     }
-    for (final s in _grid) {
-      if (_segHitsRect(s, ca, sa, cx, cy, halfU, v0, v1, 0)) return true;
+    // Round K — a dimension / extension LINE may cross a grid line (it ties
+    // to one); a figure may not sit on one ([gridBlocks], the default).
+    if (gridBlocks) {
+      for (final s in _grid) {
+        if (_segHitsRect(s, ca, sa, cx, cy, halfU, v0, v1, 0)) return true;
+      }
     }
     return false;
   }
@@ -2281,6 +2286,9 @@ LeaderedLabelPlacement placeEdgeLabelLeadered({
 /// DXF layer the reference gridlines live on (grey, chain linetype) so a CAD
 /// user can toggle the setting-out grid independently.
 const String kDxfLayerGrid = 'G-ANNO-GRID';
+
+/// Round K — the DXF layer of the room names and areas on a plan.
+const String kDxfLayerRoomName = 'A-AREA-IDEN';
 
 /// One labelled setting-out axis at a fixed sheet-pixel [position] — a vertical
 /// column line (constant x, label like `A`) or a horizontal row line (constant
