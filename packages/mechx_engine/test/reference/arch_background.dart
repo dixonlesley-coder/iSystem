@@ -15,7 +15,9 @@
 //
 // The building is ONE for all floors (grid, outline, core, shafts, columns,
 // party walls); each sheet draws the PART PLAN of it that holds the sheet's
-// content, ending in break lines where the window cuts the building.
+// content — the content box grown by a margin, NOT whole bays, so a plan
+// keeps the scale its pipework had without a background — ending in break
+// lines where the window cuts the building.
 library;
 
 import 'dart:math' as math;
@@ -68,14 +70,26 @@ const double kArchDoorM = 0.9;
 const double kArchNameNodeClearM = 0.5;
 const double kArchNameElecClearM = 0.75;
 
-/// Part plan: a content box covering this share of the outline on both axes
-/// draws the whole building.
-const double kArchWholeBuildingShare = 0.85;
+/// Part plan: the window holds every drawn point of the sheet with
+/// [kArchViewMarginM] round it and every room / shaft with
+/// [kArchViewRoomMarginM]; an edge within [kArchViewSliverM] of the outline
+/// goes to the outline. The margins are deliberately small: the issued fit
+/// unions the background's drawn extent, so every metre here is a metre the
+/// plan loses, and a typical floor would drop a scale rung for it. A window
+/// covering [kArchWholeBuildingShare] of the outline on both axes draws the
+/// whole building.
+const double kArchViewMarginM = 0.4;
+const double kArchViewRoomMarginM = 0.1;
+const double kArchViewSliverM = 0.5;
+const double kArchWholeBuildingShare = 0.95;
 
-/// Lettering (D4): the name prints about [kArchNamePaperM] high on a
-/// viewport of [kArchViewportWM] x [kArchViewportHM] paper metres.
-const double kArchViewportWM = 0.330;
-const double kArchViewportHM = 0.250;
+/// Lettering (D4): the name prints about [kArchNamePaperM] high when the
+/// part plan exactly fills the issued A3 plan viewport — 316 x 263 mm less
+/// the 7.5 mm fit margin on each side = [kArchViewportWM] x
+/// [kArchViewportHM] paper metres. The issued scale is the next ladder rung,
+/// so a name prints between half of that and all of it (BG2-e measures it).
+const double kArchViewportWM = 0.301;
+const double kArchViewportHM = 0.248;
 const double kArchNamePaperM = 0.003;
 const double kArchNameMinCapM = 0.10;
 const double kArchNameCapStepM = 0.05;
@@ -87,7 +101,7 @@ const double kArchSnapPx = 5;
 const double kArchSheetMarginPx = 8;
 
 /// The half height of a break line's zigzag, px.
-const double kArchBreakZigPx = 8;
+const double kArchBreakZigPx = 5;
 
 // ── Model ──────────────────────────────────────────────────────────────────
 
@@ -385,6 +399,41 @@ bool _segHitsRect(_Seg s, ArchRect r) {
       clip(dx, r.x1 - s.x1) &&
       clip(-dy, s.y1 - r.y0) &&
       clip(dy, r.y1 - s.y1);
+}
+
+/// [l] less its stretch inside the rectangle [r].
+List<ArchLine> _lineOutsideRect(ArchLine l, ArchRect r) {
+  var t0 = 0.0, t1 = 1.0;
+  final dx = l.x2 - l.x1, dy = l.y2 - l.y1;
+  bool clip(double p, double q) {
+    if (p == 0) return q >= 0;
+    final t = q / p;
+    if (p < 0) {
+      if (t > t1) return false;
+      if (t > t0) t0 = t;
+    } else {
+      if (t < t0) return false;
+      if (t < t1) t1 = t;
+    }
+    return true;
+  }
+
+  final hits = clip(-dx, l.x1 - r.x0) &&
+      clip(dx, r.x1 - l.x1) &&
+      clip(-dy, l.y1 - r.y0) &&
+      clip(dy, r.y1 - l.y1);
+  if (!hits || t1 - t0 <= 1e-9) return [l];
+  ArchLine part(double a, double b) => (
+        x1: l.x1 + a * dx,
+        y1: l.y1 + a * dy,
+        x2: l.x1 + b * dx,
+        y2: l.y1 + b * dy,
+        layer: l.layer,
+      );
+  return [
+    if (t0 > 1e-9) part(0, t0),
+    if (t1 < 1 - 1e-9) part(t1, 1),
+  ];
 }
 
 ArchRect _bbox(Iterable<ArchPoint> pts) {
@@ -1761,17 +1810,27 @@ class _Generator {
         if (n.cat == _Cat.outdoor)
           (x: n.x, y: n.y, state: _outdoorState(n.x, n.y, _outline)),
     ];
+    // Drawn points keep the view margin; a derived room or a shaft only
+    // has to be whole. A room the FIXTURE drew is not content: the window
+    // holds it as far as its own nodes reach and cuts the rest with a
+    // break line (it can be far larger than the pipework in it).
+    final vm = px(kArchViewMarginM), rm = px(kArchViewRoomMarginM);
     var content = <ArchPoint>[
-      ...clearPts,
-      for (final o in outdoor)
-        if (o.state != ArchOutdoorState.outside) (x: o.x, y: o.y),
-      for (final r in rooms) ...[
-        (x: r.rect.x0, y: r.rect.y0),
-        (x: r.rect.x1, y: r.rect.y1),
+      for (final p in [
+        ...clearPts,
+        for (final o in outdoor)
+          if (o.state != ArchOutdoorState.outside) (x: o.x, y: o.y),
+      ]) ...[
+        (x: p.x - vm, y: p.y - vm),
+        (x: p.x + vm, y: p.y + vm),
       ],
-      for (final s in shaftsHere) ...[
-        (x: s.x0, y: s.y0),
-        (x: s.x1, y: s.y1),
+      for (final r in [
+        for (final r in rooms)
+          if (!r.fixture) r.rect,
+        ...shaftsHere,
+      ]) ...[
+        (x: r.x0 - rm, y: r.y0 - rm),
+        (x: r.x1 + rm, y: r.y1 + rm),
       ],
     ];
     content = [
@@ -1785,26 +1844,25 @@ class _Generator {
     var whole = true;
     if (content.isNotEmpty) {
       final box = _bbox(content);
-      double below(List<double> lines, double v) {
-        var out = lines.first;
-        for (final l in lines) {
-          if (l <= v + _eps) out = l;
-        }
-        return out;
+      // The window is the content box on the 5 px snap lattice; an edge
+      // that would leave only a sliver of the building beyond it goes to
+      // the outline instead.
+      final sliver = px(kArchViewSliverM);
+      double low(double v, double edge) {
+        final w = _snapDown(v, kArchSnapPx);
+        return w - edge <= sliver + _eps ? edge : w;
       }
 
-      double above(List<double> lines, double v) {
-        for (final l in lines) {
-          if (l >= v - _eps) return l;
-        }
-        return lines.last;
+      double high(double v, double edge) {
+        final w = _snapUp(v, kArchSnapPx);
+        return edge - w <= sliver + _eps ? edge : w;
       }
 
       final snapped = (
-        x0: below(_grid.xs, box.x0),
-        y0: below(_grid.ys, box.y0),
-        x1: above(_grid.xs, box.x1),
-        y1: above(_grid.ys, box.y1),
+        x0: low(box.x0, _outline.x0),
+        y0: low(box.y0, _outline.y0),
+        x1: high(box.x1, _outline.x1),
+        y1: high(box.y1, _outline.y1),
       );
       final shareX = (snapped.x1 - snapped.x0) / (_outline.x1 - _outline.x0);
       final shareY = (snapped.y1 - snapped.y0) / (_outline.y1 - _outline.y0);
@@ -1908,6 +1966,13 @@ class _Generator {
       pieces = next;
     }
 
+    // The window: only what lies inside it; nothing on a cut edge.
+    bool onCut(bool vertical, double c) => vertical
+        ? ((c - view.x0).abs() <= _eps && (view.x0 - _outline.x0).abs() > _eps) ||
+            ((c - view.x1).abs() <= _eps && (view.x1 - _outline.x1).abs() > _eps)
+        : ((c - view.y0).abs() <= _eps && (view.y0 - _outline.y0).abs() > _eps) ||
+            ((c - view.y1).abs() <= _eps && (view.y1 - _outline.y1).abs() > _eps);
+
     // Step 10 — doors.
     final openings = <ArchOpening>[];
     final swings = <ArchArc>[];
@@ -1944,7 +2009,14 @@ class _Generator {
         if (onOutline) continue;
         final vertical = side == 0 || side == 2;
         final c = switch (side) { 0 => r.x0, 1 => r.y0, 2 => r.x1, _ => r.y1 };
-        final lo = vertical ? r.y0 : r.x0, hi = vertical ? r.y1 : r.x1;
+        // Only the stretch of the wall the window shows.
+        if (c < (vertical ? view.x0 : view.y0) - _eps ||
+            c > (vertical ? view.x1 : view.y1) + _eps ||
+            onCut(vertical, c)) {
+          continue;
+        }
+        final lo = math.max(vertical ? r.y0 : r.x0, vertical ? view.y0 : view.x0);
+        final hi = math.min(vertical ? r.y1 : r.x1, vertical ? view.y1 : view.x1);
         // Stretches of this wall another room, shaft or the core touches.
         final taken = <(double, double)>[];
         for (final o in blockers) {
@@ -2004,7 +2076,7 @@ class _Generator {
           };
           final arc = ArchArc(hx, hy, w, quadrant);
           final sq = arc.square;
-          if (!_rectInside(sq, r)) continue;
+          if (!_rectInside(sq, r) || !_rectInside(sq, view)) continue;
           var free = true;
           for (final q in [...netPts, ...elecPts]) {
             if (_pointInRect(q.x, q.y, sq, clear)) {
@@ -2067,12 +2139,6 @@ class _Generator {
       ];
     }
 
-    // The window: only what lies inside it; nothing on a cut edge.
-    bool onCut(bool vertical, double c) => vertical
-        ? ((c - view.x0).abs() <= _eps && (view.x0 - _outline.x0).abs() > _eps) ||
-            ((c - view.x1).abs() <= _eps && (view.x1 - _outline.x1).abs() > _eps)
-        : ((c - view.y0).abs() <= _eps && (view.y0 - _outline.y0).abs() > _eps) ||
-            ((c - view.y1).abs() <= _eps && (view.y1 - _outline.y1).abs() > _eps);
     final walls = <ArchWall>[];
     for (final p in pieces) {
       final cLo = p.vertical ? view.x0 : view.y0;
@@ -2266,7 +2332,9 @@ class _Generator {
       });
     for (final i in order) {
       final room = rooms[i];
-      place(room.name, room.rect, [
+      final shown = _clamp(room.rect, view);
+      if (shown.x1 - shown.x0 <= _eps || shown.y1 - shown.y0 <= _eps) continue;
+      place(room.name, shown, [
         for (final o in rooms)
           if (!identical(o, room) && !_rectInside(room.rect, o.rect)) o.rect,
         ...shaftsHere,
@@ -2282,8 +2350,10 @@ class _Generator {
     for (final s in shaftsHere) {
       place(program.names['shaft'] ?? '', s, const []);
     }
+    // The open-plan name, unless a drawn room already bears it.
+    final open = program.names['open'] ?? '';
     place(
-      program.names['open'] ?? '',
+      rooms.any((r) => r.name == open) ? '' : open,
       view,
       [
         for (final r in rooms) r.rect,
@@ -2292,6 +2362,30 @@ class _Generator {
       ],
       step: 5 * kArchSnapPx,
     );
+
+    // A name printed over the stair treads or a lift cross knocks them
+    // out, so it reads.
+    final clearLines = <ArchLine>[];
+    for (final l in lines) {
+      if (l.layer != 'A-FLOR-STRS' && l.layer != 'A-FLOR-EVTR') {
+        clearLines.add(l);
+        continue;
+      }
+      var parts = [l];
+      for (final lab in labels) {
+        final w = archTextWidth(lab.text, lab.heightPx), h = lab.heightPx;
+        final box = (
+          x0: lab.cx - w / 2 - 3,
+          y0: lab.cy - h / 2 - 3,
+          x1: lab.cx + w / 2 + 3,
+          y1: lab.cy + h / 2 + 3,
+        );
+        parts = [
+          for (final part in parts) ..._lineOutsideRect(part, box),
+        ];
+      }
+      clearLines.addAll(parts);
+    }
 
     return ArchPlan(
       sheetId: sheetId,
@@ -2304,7 +2398,7 @@ class _Generator {
       columnRadiusPx: px(kArchColumnRadiusM),
       openings: openings,
       doorSwings: swings,
-      lines: lines,
+      lines: clearLines,
       labels: labels,
       labelCapM: labelCapM,
       wallGaps: wallGaps,

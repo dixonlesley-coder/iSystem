@@ -23,7 +23,10 @@ notes clear of linework, 21 panel-schedule totals add up to the DAYA rows
 PDF vs DXF text; fix round 4: 6 key / detail-bubble leaders clear of every
 text, riser key circles clear of every symbol, no stroke through a printed
 glyph on a plan / detail sheet; fix round 5: 8 key / bubble leaders within
-their cap, uncrossed and clear of other key circles. Report only:
+their cap, uncrossed and clear of other key circles; round O: BG2 the
+generated architectural background against `BACKGROUND.json` (presence in
+both formats, weight, containment in the viewport, coverage, room-name
+height; electrical knockout residual as INFO). Report only:
 it never edits a drawing.
 
 Needs: pdftoppm + pdftotext (poppler), ImageMagick `montage`, python3 with
@@ -31,6 +34,7 @@ pdfplumber.  Usage:  python3 tool/ref_drawings_precheck.py [ROOT]
 """
 import glob
 import hashlib
+import json
 import math
 import os
 import re
@@ -81,6 +85,8 @@ TX1_CALLOUTS = [
 SF1_STRIP_W = 190.0
 SF1_STRIP_GAP = 8.0
 SF1_MIN_FILL = 0.45
+# Round O — the least printed height of a generated room name (BG2-e).
+BG2_MIN_NAME_MM = 1.5
 
 # Round L fix 2 — FM1: the clear distance (paper mm) every run / symbol
 # stroke of an issued plan keeps from the sheet frame and the strip.
@@ -657,6 +663,34 @@ def _bg_grey(col):
     """The screened architectural background grey (0.75) only."""
     return (isinstance(col, (list, tuple)) and len(col) == 3 and
             all(abs(c - 0.75) < 0.02 for c in col))
+
+
+def _plan_viewport(pg):
+    """The frame and viewport of an issued plan / electrical layout page:
+    (fx0, fy0, fx1, fy1, vx1) in page points (top-down y) - the sheet frame
+    from its heavy strokes and the viewport's right edge left of the
+    right-hand strip - or None when the page has no sheet frame."""
+    W, H = float(pg.width), float(pg.height)
+    heavy = [sg for sg in _page_lines(pg) if sg[4] >= 1.3 and
+             max(abs(sg[2] - sg[0]), abs(sg[3] - sg[1])) >
+             0.5 * min(W, H)]
+    if not heavy:
+        return None
+    fx0 = min(min(sg[0], sg[2]) for sg in heavy)
+    fx1 = max(max(sg[0], sg[2]) for sg in heavy)
+    fy0 = min(min(sg[1], sg[3]) for sg in heavy)
+    fy1 = max(max(sg[1], sg[3]) for sg in heavy)
+    return fx0, fy0, fx1, fy1, fx1 - SF1_STRIP_W - SF1_STRIP_GAP
+
+
+def _bg_strokes(pg):
+    """The background strokes of a page: (x1, y1, x2, y2) of every stroke
+    in the screened architectural grey (exactly 0.75), lines and curves."""
+    out = [(x1, y1, x2, y2) for (x1, y1, x2, y2, _, col)
+           in _page_lines(pg) if _bg_grey(col)]
+    out += [(c['x0'], c['top'], c['x1'], c['bottom']) for c in pg.curves
+            if c.get('stroke', True) and _bg_grey(c.get('stroking_color'))]
+    return out
 
 
 def dxf_layer_entity_count(path, layer):
@@ -2500,6 +2534,124 @@ def run_building(root, b):
             emit('BG1', 'PASS', lab, f'PDF {n_pdf} strokes <= {widest:.2f} '
                  f'pt, DXF {n_dxf} G-ANNO-UNDR entities')
 
+    # BG2 (consultant-draft round O) — the GENERATED architectural
+    # background of a reference building, against the manifest the export
+    # writes (`BACKGROUND.json`; the exact geometry is tested in Dart on the
+    # generated model). Per listed sheet, on its mechanical plan and (when
+    # the floor has one) its electrical layout:
+    #   a  presence: grey background strokes in the PDF AND G-ANNO-UNDR
+    #      entities in the DXF twin (FAIL where BG1 would say N-A);
+    #   b  weight: each count is at least half the manifest's entity count
+    #      (the writers clip, knock out and chord, so a floor, not equality);
+    #   c  containment: no background stroke end outside the viewport;
+    #   e  lettering: a sheet with room names prints them >= BG2_MIN_NAME_MM;
+    #   f  (INFO, never FAIL) electrical layouts print the background with
+    #      no knockouts: the count of background strokes crossing a word.
+    # d  coverage, one line per building: sheets with a background on their
+    #    mechanical plan / sheets listed.
+    # Detail sheets of a building with a manifest: PASS with grey strokes in
+    # both formats, N-A with none in either, FAIL with one format only.
+    lines += ['', '## BG2 - generated architectural background (round O)']
+    man_path = os.path.join(bdir, 'BACKGROUND.json')
+    if not os.path.exists(man_path):
+        emit('BG2', 'N-A', os.path.basename(bdir), 'no BACKGROUND.json (exported without '
+             'backgrounds)')
+    else:
+        with open(man_path, encoding='utf-8') as f:
+            man = json.load(f)
+        covered = 0
+        for sh_ in man['sheets']:
+            i = sh_['index']
+            for kind in ('plan', 'elec-plan'):
+                hit = [f for f in pdfs if re.search(
+                    r'^%s-%s-%d-[^/]*\.pdf$' % (re.escape(project), kind, i),
+                    os.path.basename(f)) and
+                    '-detail' not in os.path.basename(f)]
+                if not hit:
+                    if kind == 'plan':
+                        emit('BG2', 'FAIL', f'{sh_["name"]}',
+                             'a: no mechanical plan PDF for the listed sheet')
+                    continue
+                pdf = hit[0]
+                lab = short(stem_of(pdf), project)
+                dxf = os.path.splitext(pdf)[0] + '.dxf'
+                n_dxf = (dxf_layer_entity_count(dxf, 'G-ANNO-UNDR')
+                         if os.path.exists(dxf) else 0)
+                with pdfplumber.open(pdf) as doc:
+                    pg = doc.pages[0]
+                    bg = _bg_strokes(pg)
+                    vp = _plan_viewport(pg)
+                    words = pg.extract_words() if kind == 'elec-plan' else []
+                n_pdf = len(bg)
+                if not n_pdf or not n_dxf:
+                    emit('BG2', 'FAIL', lab, f'a: PDF {n_pdf} background '
+                         f'strokes, DXF {n_dxf} G-ANNO-UNDR entities')
+                    continue
+                if kind == 'plan':
+                    covered += 1
+                emit('BG2', 'PASS', lab, f'a: PDF {n_pdf} background strokes, '
+                     f'DXF {n_dxf} G-ANNO-UNDR entities')
+                floor_ = sh_['entities'] / 2.0
+                emit('BG2', 'PASS' if n_pdf >= floor_ and n_dxf >= floor_
+                     else 'FAIL', lab,
+                     f'b: PDF {n_pdf} / DXF {n_dxf} vs {sh_["entities"]} '
+                     'generated entities (each >= half)')
+                if vp is None:
+                    emit('BG2', 'N-A', lab, 'c: no sheet frame')
+                else:
+                    fx0, fy0, fx1, fy1, vx1 = vp
+                    out_ = sum(1 for (x1, y1, x2, y2) in bg
+                               if min(x1, x2) < fx0 - 0.5 or
+                               max(x1, x2) > vx1 + 0.5 or
+                               min(y1, y2) < fy0 - 0.5 or
+                               max(y1, y2) > fy1 + 0.5)
+                    emit('BG2', 'FAIL' if out_ else 'PASS', lab,
+                         f'c: {out_} background strokes outside the viewport')
+                if sh_.get('labels'):
+                    tb = title_block(pdftext(pdf, 1)) or {}
+                    m = re.match(r'1\s*:\s*(\d+)', tb.get('SCALE') or '')
+                    if not m:
+                        emit('BG2', 'N-A', lab, 'e: no 1 : n scale')
+                    else:
+                        mm = sh_['labelCapM'] * 1000.0 / int(m.group(1))
+                        emit('BG2', 'PASS' if mm >= BG2_MIN_NAME_MM else
+                             'FAIL', lab, f'e: room names {mm:.2f} mm high '
+                             f'at 1 : {m.group(1)} (>= {BG2_MIN_NAME_MM} mm)')
+                if kind == 'elec-plan':
+                    crossed = 0
+                    for (x1, y1, x2, y2) in bg:
+                        lo_x, hi_x = min(x1, x2), max(x1, x2)
+                        lo_y, hi_y = min(y1, y2), max(y1, y2)
+                        if vp is not None and lo_x > vp[4]:
+                            continue
+                        if any(lo_x < w_['x1'] and hi_x > w_['x0'] and
+                               lo_y < w_['bottom'] and hi_y > w_['top']
+                               for w_ in words
+                               if vp is None or w_['x1'] < vp[4]):
+                            crossed += 1
+                    emit('BG2', 'INFO', lab, f'f: {crossed} background '
+                         'strokes cross a word (the electrical layout cuts '
+                         'no knockouts)')
+        emit('BG2', 'PASS' if covered == len(man['sheets']) else 'FAIL',
+             os.path.basename(bdir),
+             f'd: {covered} / {len(man["sheets"])} listed sheets print the '
+             'background on their plan')
+        for pdf in sorted(f for f in pdfs
+                          if re.search(r'-detail(-\d+)?\.pdf$', f)):
+            lab = short(stem_of(pdf), project)
+            dxf = os.path.splitext(pdf)[0] + '.dxf'
+            n_dxf = (dxf_layer_entity_count(dxf, 'G-ANNO-UNDR')
+                     if os.path.exists(dxf) else 0)
+            with pdfplumber.open(pdf) as doc:
+                n_pdf = sum(len(_bg_strokes(pg)) for pg in doc.pages)
+            if not n_pdf and not n_dxf:
+                emit('BG2', 'N-A', lab, 'detail: no background stroke in '
+                     'its windows')
+            else:
+                emit('BG2', 'PASS' if n_pdf and n_dxf else 'FAIL', lab,
+                     f'detail: PDF {n_pdf} background strokes, DXF {n_dxf} '
+                     'G-ANNO-UNDR entities')
+
     # TB3 (consultant-draft round F) — no title-block / revision TEXT of a
     # DXF twin runs past its cell's right rule (the plan DXF block once
     # printed the PDF-wrapped identity lines in a cell half as wide).
@@ -2748,19 +2900,12 @@ def run_building(root, b):
         lab = short(stem_of(pdf), project)
         with pdfplumber.open(pdf) as doc:
             pg = doc.pages[0]
-            W, H = float(pg.width), float(pg.height)
             segs = _page_lines(pg)
-            heavy = [sg for sg in segs if sg[4] >= 1.3 and
-                     max(abs(sg[2] - sg[0]), abs(sg[3] - sg[1])) >
-                     0.5 * min(W, H)]
-            if not heavy:
+            vp = _plan_viewport(pg)
+            if vp is None:
                 emit('SF1', 'N-A', lab, 'no sheet frame')
                 continue
-            fx0 = min(min(sg[0], sg[2]) for sg in heavy)
-            fx1 = max(max(sg[0], sg[2]) for sg in heavy)
-            fy0 = min(min(sg[1], sg[3]) for sg in heavy)
-            fy1 = max(max(sg[1], sg[3]) for sg in heavy)
-            vx1 = fx1 - SF1_STRIP_W - SF1_STRIP_GAP
+            fx0, fy0, fx1, fy1, vx1 = vp
             pts = []
             for (x1, y1, x2, y2, w, col) in segs:
                 # The drawing's own strokes: pipework / glyphs (>= the

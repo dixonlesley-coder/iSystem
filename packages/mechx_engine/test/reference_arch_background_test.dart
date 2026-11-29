@@ -276,11 +276,24 @@ void main() {
           final p = set.bySheet[s.id]!;
           expect(_inside(p.view.x0, p.view.y0, bl.outline, _tol), isTrue);
           expect(_inside(p.view.x1, p.view.y1, bl.outline, _tol), isTrue);
-          // The window ends on grid lines.
-          expect(bl.grid.xs, contains(p.view.x0));
-          expect(bl.grid.xs, contains(p.view.x1));
-          expect(bl.grid.ys, contains(p.view.y0));
-          expect(bl.grid.ys, contains(p.view.y1));
+          // The window ends on the 5 px snap lattice (or on the outline).
+          for (final v in [p.view.x0, p.view.x1, p.view.y0, p.view.y1]) {
+            expect(v % kArchSnapPx, 0, reason: s.id);
+          }
+          // It keeps the 0.4 m margin round every interior node, or stops
+          // at the outline.
+          for (final n in net.nodes) {
+            if (n.sheetId != s.id || outdoorIds.contains(n.id)) continue;
+            const m = kArchViewMarginM * _pxPerM;
+            expect(n.x - p.view.x0 >= m - _tol || p.view.x0 == bl.outline.x0,
+                isTrue, reason: '${s.id} ${n.id}');
+            expect(p.view.x1 - n.x >= m - _tol || p.view.x1 == bl.outline.x1,
+                isTrue, reason: '${s.id} ${n.id}');
+            expect(n.y - p.view.y0 >= m - _tol || p.view.y0 == bl.outline.y0,
+                isTrue, reason: '${s.id} ${n.id}');
+            expect(p.view.y1 - n.y >= m - _tol || p.view.y1 == bl.outline.y1,
+                isTrue, reason: '${s.id} ${n.id}');
+          }
           // Every building column inside the window is drawn, and no other.
           expect(p.columns, [
             for (final c in bl.columns)
@@ -398,10 +411,11 @@ void main() {
           // cut edge.
           expect(p.lines.where((l) => l.layer == 'A-ANNO-BRKL').length, cuts * 5,
               reason: s.id);
-          // D4: r = max(viewW / 0.330, viewH / 0.250) metres per paper
-          // metre; cap = max(0.10, 0.003 r rounded UP to 0.05 m).
-          final r = math.max((p.view.x1 - p.view.x0) / _pxPerM / 0.330,
-              (p.view.y1 - p.view.y0) / _pxPerM / 0.250);
+          // D4: r = max(viewW / 0.301, viewH / 0.248) metres per paper
+          // metre (the issued A3 viewport, 316 x 263 mm less 7.5 mm fit
+          // margins); cap = max(0.10, 0.003 r rounded UP to 0.05 m).
+          final r = math.max((p.view.x1 - p.view.x0) / _pxPerM / 0.301,
+              (p.view.y1 - p.view.y0) / _pxPerM / 0.248);
           final cap = math.max(0.10, (0.003 * r / 0.05 - 1e-9).ceil() * 0.05);
           expect(p.labelCapM, closeTo(cap, 1e-9), reason: s.id);
           for (final l in p.labels) {
@@ -561,15 +575,31 @@ void main() {
       expect(table('tower'), {'inside': 3});
     });
 
-    test('11 the tower: typical floors are part plans, the HVAC floor whole',
+    test('11 the tower: every floor is a part plan, cut close to its content',
         () {
       final set = sets['tower']!;
       final o = set.building.outline;
       final typical = set.bySheet['s_L3']!;
       expect(typical.wholeBuilding, isFalse);
       expect(typical.view.x1 - typical.view.x0, lessThan(o.x1 - o.x0));
-      expect(set.bySheet['s_L16']!.wholeBuilding, isTrue);
-      expect(set.bySheet['s_L16']!.view, o);
+      // The HVAC floor (Lantai 16). Its window is its drawn points and the
+      // 0.4 m (20 px) margin:
+      //   x0 = the supply riser at x = 150 - 20 = 130;
+      //   x1 = the last exhaust grille at x = 3855 + 20 = 3875 — INSIDE the
+      //        room 'Toilet' the fixture drew (x 3700..3900), which the
+      //        window therefore cuts with a break line;
+      //   y0 = the exhaust fan at y = 155 - 20 = 135;
+      //   y1 = the return duct end at y = 1500 + 20 = 1520 (the room
+      //        'Kantor' runs on to y = 1650).
+      // 3745 px of the 4000 px outline = 93.6 % < 95 %: a part plan. Drawn
+      // whole (80 m) the sheet would issue at 1 : 500; the window is 74.9 m
+      // and keeps the 1 : 250 the pipework alone has.
+      final hvac = set.bySheet['s_L16']!;
+      expect(hvac.wholeBuilding, isFalse);
+      expect(hvac.view, (x0: 130.0, y0: 135.0, x1: 3875.0, y1: 1520.0));
+      // The whole building is drawn where the content reaches every edge:
+      // the house ground floor.
+      expect(sets['house']!.bySheet['s_L1']!.wholeBuilding, isTrue);
       // 12 — the 4200 x 1800 px sheet holds the outline.
       expect(o.x1 - o.x0, lessThanOrEqualTo(4200 - 16));
       expect(o.y1 - o.y0, lessThanOrEqualTo(1800 - 16));

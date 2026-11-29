@@ -368,6 +368,62 @@ _(empty)_
 - **(h) `non-selective` on auto-sized feeders — closed by B-1 (bounded)** where a two-size single-run step under the upstream incomer reaches: PP-Lt1 / PP-Lt2 grow to 5 x 16 / 63 A (VD 0.25 / 0.32 %). PP-E (parallel runs) and the MEP feeder (above PP-E's own incomer) keep the warning, which now names a selective device.
 
 
+## Backgrounds (consultant-draft round O, 2026-11-28)
+
+Each reference building can be issued over a GENERATED architectural
+background. It is test support (`packages/mechx_engine/test/reference/
+arch_background.dart`, `arch_lettering.dart`, `arch_inputs.dart`), loaded by
+`loadRefDrawingSpec(..., background: true)` and by the drawing-set export
+(`REF_EXPORT_BACKGROUND=0` exports the bare baseline). **No pin depends on a
+background**: a default load carries none, and
+`test/reference_arch_background_neutral_test.dart` holds that a load with one
+gives the same calibrations, lengths, sizes, flows, design issues, BOM and
+electrical figures.
+
+Derivation (one building for all floors; nothing authored but the program):
+
+1. Node classes: outdoor (water meter, yard hydrant, FDC, a bare drainage /
+   rainwater outfall), sanitary, kitchen, plant, plain.
+2. Grid on a 0.5 m lattice, whole bays, phase searched: party walls split
+   as few pipe systems as possible, then the rooms the fixture drew give
+   the grid their edges, then fewest skipped columns, fewest double walls,
+   fewest outdoor nodes inside, symmetry. Outline = the grid's extent.
+3. Columns at every grid crossing, skipped on every floor when one floor
+   has a point within 0.5 m or a run within 0.3 m.
+4. One shaft per riser cluster (1.0 m), on the floors its risers span.
+5. Rooms: the rooms the fixture drew (walls fixed), a wet room per sanitary
+   cluster, a kitchen per sink cluster, a plant room per plant cluster.
+6. Core (stairs 2.6 x 5.2 m + lift cars 2.0 m) at a grid corner clear of
+   every floor's points and rooms.
+7. Doors (one per room), room names as stroked letters, never a number.
+8. Per sheet a PART PLAN: the sheet's drawn points + 0.4 m, its derived
+   rooms and shafts whole, break lines where the window cuts the building.
+
+| Building | Program | Grid (px, 50 px = 1 m) | Building | Distinct backgrounds |
+|---|---|---|---|---|
+| House | 3 m x 3 m bays, no lift | x 175..1075, y 275..725 | 18 x 9 m | 2 |
+| Shophouse row | 6 m x 6 m bays, party wall on every x line | x 400..1600, y 25..925 | 24 x 18 m (4 bays for 3 units) | 3 |
+| Office | 8 m x 8 m bays, 1 lift | x 25..2025, y 150..1350 | 40 x 24 m | 4 |
+| Apartment | 7.5 m x 6 m bays, 2 lifts | x 25..2275, y 200..1400 | 45 x 24 m | 5 |
+| Tower | 8 m x 8 m bays, 3 lifts | x 100..4100, y 50..1650 | 80 x 32 m | 7 |
+
+Fixture facts the background reports but cannot repair (a fixture redraw
+could):
+
+| Building | Outdoor nodes outside / inside the footprint | Other |
+|---|---|---|
+| House | 2 / 0 (OUT, RWOUT) | - |
+| Shophouse | 0 / 9 (per unit WM, OUT, RWOUT inside the drawn room depth) | each unit's kitchen sink stands 0.15 m past the 6 m unit pitch: a fourth bay, the sink beyond its party wall |
+| Office | 0 / 3 (WM, OUT, RWOUT) | - |
+| Apartment | 1 / 2 (OUT outside; WM, RWOUT inside) | no unit party wall: the two units' drain junction J lies on the line between them |
+| Tower | 0 / 3 (WM, OUT, RWOUT) | Lantai 16: exhaust fan EF1 and grille EG1 stand 0.10 m inside the drawn Toilet room's walls (3 wall gaps) |
+
+Scale, baseline -> with background (title-block SCALE): every mechanical
+plan keeps its scale except office Lantai 2 (1 : 100 -> 1 : 200). Electrical
+layouts follow the floor window: five are two ladder rungs coarser (office
+E-102; apartment Lantai 6, 12; tower Lantai 16, 30) — an open owner
+decision, see `docs/PROJECT-HISTORY.md`.
+
 ## Daily water demand and water reserve (backlog W-4, 2026-11-14)
 
 Each fixture carries a population (`ReferenceBuilding.population`, set by the

@@ -1585,3 +1585,48 @@ PNGs to re-check in `drawings-z4`: `tower/png/Menara Contoh 30-plan-5-Lantai 5-d
 | Obs 9 / T7 coarse windows (part 4, optional tags) | PASS | tower M-505 Detail B (drawings-z4): every CW run tagged, bottom-right fixture reads UR; page counts unchanged |
 | Key 7 off its own run (part 4) | PASS | tower M-512 Detail C (drawings-z4): circle 7 sits beside the DN150 run, leader only |
 
+## Round O - generated backgrounds (2026-11-28)
+
+Two exports of the five reference buildings from the same tree: the bare
+baseline (`REF_EXPORT_BACKGROUND=0`) and the default (every sheet over its
+generated background). Pre-check run on both.
+
+| Building | Pages (base / bg) | Detail files (base / bg) | Pre-check PASS / FAIL / N-A, baseline | with background | BG2 PASS / FAIL |
+|---|---|---|---|---|---|
+| House | 15 / 15 | 1 / 1 | 190 / 0 / 30 | 203 / 0 / 26 | 10 / 0 |
+| Shophouse | 31 / 31 | 3 / 3 | 345 / 0 / 48 | 377 / 0 / 39 | 24 / 0 |
+| Office | 34 / 34 | 4 / 4 | 401 / 0 / 48 | 442 / 0 / 35 | 29 / 0 |
+| Apartment | 76 / 76 | 6 / 6 | 828 / 0 / 97 | 916 / 0 / 75 | 67 / 0 |
+| Tower | 156 / 156 | 12 / 12 | 1694 / 0 / 180 | 1885 / 0 / 137 | 147 / 0 |
+
+Scale per sheet (title-block SCALE, baseline -> background):
+
+| Building | Mechanical plans | Electrical layouts |
+|---|---|---|
+| House | Lantai 1 1:100 = ; Lantai 2 1:50 = | none issued |
+| Shophouse | all three 1:100 = | Lantai 1, 3: 1:50 -> 1:100 |
+| Office | Lantai 1, 3 1:100 = ; Lantai 4 1:200 = ; **Lantai 2 1:100 -> 1:200** | Lantai 1 1:100 = ; **Lantai 2 1:50 -> 1:200 (2 rungs)** |
+| Apartment | typical floors 1:100 = ; Lantai 1, 6, 12 1:200 = | Lantai 1 1:100 -> 1:200 ; **Lantai 6, 12 1:50 -> 1:200 (2 rungs)** |
+| Tower | 28 floors 1:100 = ; Lantai 16 1:250 = ; Lantai 30 1:200 = | Lantai 1 1:100 = ; Lantai 15 1:50 -> 1:100 ; **Lantai 16 1:100 -> 1:250 (2 rungs)** ; **Lantai 30 1:50 -> 1:200 (2 rungs)** |
+
+Tuning history (the first export snapped the window to whole bays): 28
+mechanical plans dropped a rung, the tower issued 18 detail files (12 at
+baseline) and, drawn whole at 1 : 500, the tower's Lantai 16 failed class L1
+(no supply-air run long enough for an inline code). Cutting the window to
+the content (0.4 m round the drawn points, a fixture-drawn room cut by the
+window) returned every mechanical plan but office Lantai 2 to its baseline
+scale and the detail counts to baseline.
+
+Gate verdict: mechanical plans, stamps, pre-check classes, BG2 a-e and the
+detail-sheet counts hold. **Not met: five electrical layouts are two rungs
+coarser** (the gate allows one). Open owner decision (see
+`docs/PROJECT-HISTORY.md`, round O residual 3).
+
+Visual notes (rasterised sheets looked at: house M-101, shophouse M-101,
+apartment M-101, tower M-103 and M-116, office E-102): the background prints
+as faint grey walls, columns, a door or two and room names beneath the
+services; mechanical tags knock it out, so a room name under a dense cluster
+is partly cut; break lines read as thin grey lines with one small zigzag;
+on E-102 the single FCU sits on a 31 m part plan at 1 : 200. BG2-f (INFO):
+0-17 background strokes cross a word per electrical layout.
+

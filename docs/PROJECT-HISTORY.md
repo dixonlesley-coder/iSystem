@@ -3,6 +3,27 @@
 Moved out of `CLAUDE.md` (2026-11-09) so agents do not load it on every turn. Read the part you need; `CLAUDE.md` keeps the guardrails and conventions.
 
 
+- **Consultant-draft round O — reference backgrounds (2026-11-28) — recorded residuals**: (1) TEXT /
+  MTEXT in an imported DXF is dropped by `parseDxf`, so a real architect's room names never print on an
+  issued plan; the generated backgrounds stroke their names as LINEs instead. The durable fix is
+  parseDxf TEXT support (its own product round); `ArchLabel` (text kept apart from its strokes) is the
+  switch point for the generator. (2) Electrical layouts print the background WITHOUT knockouts
+  (mechanical plans cut them): a wall or a room name can print through a panel / load tag on E-1nn.
+  Pre-check BG2-f counts it (0-17 strokes per layout on the reference set); the cure is a product round
+  adding the plan's knockouts to `electrical_plan_export.dart`. (3) Scale of electrical layouts: the
+  layout fit unions the background's drawn extent, so a layout that used to fit its few devices at
+  1 : 50 issues at the floor window's scale — five reference layouts are two ladder rungs coarser
+  (office E-102, apartment Lantai 6 / 12, tower Lantai 16 / 30). OPEN OWNER DECISION: fit an electrical
+  layout to its devices and clip the background, or accept the floor-wide layout. (4) The stroke
+  alphabet `kArchStrokeFont` is a second stroke font beside the product's `kSymbolStrokeFont` (test
+  support only). (5) Fixture facts the background cannot repair (only a fixture redraw can): 17 of the
+  20 outdoor nodes (water meters, drain / rainwater outfalls) lie inside the footprint the other nodes
+  need; each shophouse unit's kitchen sink stands 0.15 m past the unit pitch (a fourth bay, the sink
+  beyond its party wall); the tower's exhaust fan and first grille stand 0.10 m inside the drawn Toilet
+  room's walls (three wall gaps). (6) The electrical placements the app derives after load (MEP sync)
+  are not in the generator's clearance set — the fixtures carry no `layoutPos` / `loadPos`; they sit
+  on equipment nodes, which are. (7) Door leaves: a room too small for a clear swing gets an opening
+  without a leaf (shophouse 18, apartment 25 over all sheets).
 - **Round L — straighten runs (2026-11-28, in progress) — recorded residuals**: (1) a
   LEVELLED bend (`bendNodeBetween`, between two below-ceiling ends) stores its level as an
   ordinary mounting height; it does not follow a later edit of the ends' mounting heights, so a

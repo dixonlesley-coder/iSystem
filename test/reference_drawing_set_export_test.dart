@@ -19,7 +19,13 @@
 //   REF_EXPORT=1 REF_EXPORT_DIR=/abs/out flutter test \
 //       test/reference_drawing_set_export_test.dart
 // Output: $REF_EXPORT_DIR/<building>/ (default build/ref_drawings).
-import 'dart:convert' show latin1;
+//
+// Consultant-draft round O — every building is issued over its generated
+// architectural background (`REF_EXPORT_BACKGROUND=0` exports the bare
+// baseline the round's acceptance gate compares against) and a
+// `BACKGROUND.json` manifest is written beside the set for the pre-check
+// class BG2.
+import 'dart:convert' show JsonEncoder, latin1;
 import 'dart:io';
 
 // ignore: implementation_imports
@@ -37,11 +43,17 @@ import 'package:mechx/ui/inspector/project_panel.dart'
     show writeSubmittalPackageToDir;
 import 'package:mechx_engine/report/file_names.dart' show safeFileStem;
 
+import '../packages/mechx_engine/test/reference/arch_background.dart'
+    show ArchRect;
 import 'reference_drawing_loader.dart';
 
 final bool _enabled = Platform.environment['REF_EXPORT'] == '1';
 final String _outRoot =
     Platform.environment['REF_EXPORT_DIR'] ?? 'build/ref_drawings';
+final bool _background = Platform.environment['REF_EXPORT_BACKGROUND'] != '0';
+
+const String _greyPen = '0.75 0.75 0.75 RG\n0.37 w\n';
+const String _underlayLayer = '\n8\nG-ANNO-UNDR\n';
 
 void main() {
   for (final spec in kRefDrawingSpecs) {
@@ -49,9 +61,10 @@ void main() {
       final c = ProviderContainer();
       addTearDown(c.dispose);
       // Consultant-draft presentation round — the office is the showcase
-      // (owner / consultant / address / status + revisions).
-      await tester.runAsync(
-          () => loadRefDrawingSpec(c, spec, showcase: spec.key == 'office'));
+      // (owner / consultant / address / status + revisions); round O —
+      // every building carries its architectural background.
+      await tester.runAsync(() => loadRefDrawingSpec(c, spec,
+          showcase: spec.key == 'office', background: _background));
       late WidgetRef ref;
       await tester.pumpWidget(UncontrolledProviderScope(
         container: c,
@@ -92,24 +105,76 @@ void main() {
       }
       final files = dir.listSync().whereType<File>().toList();
       expect(files, isNotEmpty);
-      // Consultant-draft round D — the showcase office's plans (mechanical
-      // and electrical layout) print the architectural background in BOTH
+      if (!_background) return;
+      // Consultant-draft rounds D / O — every plan (mechanical and
+      // electrical layout) prints the architectural background in BOTH
       // formats: the 0.75-grey 0.37 pt strokes in the PDF, G-ANNO-UNDR
-      // entities in the DXF twin. The M-5nn detail sheets carry none.
-      if (spec.key == 'office') {
-        final plans = files.where((f) =>
-            RegExp(r'-plan-\d+-[^/]*\.pdf$').hasMatch(f.path) &&
-            !f.path.contains('-detail'));
-        expect(plans, isNotEmpty);
-        for (final pdf in plans) {
-          final dxf = File(pdf.path.replaceFirst(RegExp(r'\.pdf$'), '.dxf'));
-          expect(latin1.decode(pdf.readAsBytesSync()),
-              contains('0.75 0.75 0.75 RG\n0.37 w\n'),
-              reason: pdf.path);
-          expect(dxf.readAsStringSync(), contains('\n8\nG-ANNO-UNDR\n'),
-              reason: dxf.path);
-        }
+      // entities in the DXF twin.
+      bool pdfHas(File f) => latin1.decode(f.readAsBytesSync()).contains(_greyPen);
+      bool dxfHas(File f) => f.readAsStringSync().contains(_underlayLayer);
+      File twin(File pdf) =>
+          File(pdf.path.replaceFirst(RegExp(r'\.pdf$'), '.dxf'));
+      final plans = files.where((f) =>
+          RegExp(r'-plan-\d+-[^/]*\.pdf$').hasMatch(f.path) &&
+          !f.path.contains('-detail'));
+      expect(plans, isNotEmpty);
+      for (final pdf in plans) {
+        expect(pdfHas(pdf), isTrue, reason: pdf.path);
+        expect(dxfHas(twin(pdf)), isTrue, reason: twin(pdf).path);
       }
+      // Round H — an M-5nn detail sheet carries the background clipped to
+      // each window, in both formats or (a window that holds no background
+      // stroke) in neither; a building with detail sheets shows it on at
+      // least one.
+      final details = files
+          .where((f) => RegExp(r'-detail(-\d+)?\.pdf$').hasMatch(f.path))
+          .toList();
+      var dressed = 0;
+      for (final pdf in details) {
+        expect(pdfHas(pdf), dxfHas(twin(pdf)), reason: pdf.path);
+        if (pdfHas(pdf)) dressed++;
+      }
+      if (details.isNotEmpty) expect(dressed, greaterThan(0));
+
+      // The manifest the pre-check class BG2 reads.
+      final set = referenceArchPlans(spec);
+      final texts = referenceBackgroundTexts(spec);
+      final sheets = spec.build().sheets;
+      List<double> rect(ArchRect r) => [r.x0, r.y0, r.x1, r.y1];
+      File('${dir.path}/BACKGROUND.json')
+          .writeAsStringSync(const JsonEncoder.withIndent(' ').convert({
+        'building': spec.key,
+        'project': spec.projectName,
+        'metersPerPixel': set.building.metersPerPixel,
+        'outline': rect(set.building.outline),
+        'gridX': set.building.grid.xs,
+        'gridY': set.building.grid.ys,
+        'skippedColumns': set.building.skippedColumns,
+        'sheets': [
+          for (final (i, s) in sheets.indexed)
+            {
+              'index': i + 1,
+              'sheetId': s.id,
+              'name': s.name,
+              'file': referenceBackgroundFileName(texts[s.id]!),
+              'entities': set.bySheet[s.id]!.entityCount,
+              'bytes': texts[s.id]!.length,
+              'view': rect(set.bySheet[s.id]!.view),
+              'wholeBuilding': set.bySheet[s.id]!.wholeBuilding,
+              'labelCapM': set.bySheet[s.id]!.labelCapM,
+              'labels': [for (final l in set.bySheet[s.id]!.labels) l.text],
+              'rooms': [
+                for (final r in set.bySheet[s.id]!.rooms)
+                  {'kind': r.kind, 'name': r.name, 'rect': rect(r.rect)},
+              ],
+              'wallGaps': set.bySheet[s.id]!.wallGaps.length,
+              'outdoor': [
+                for (final o in set.bySheet[s.id]!.outdoor)
+                  {'x': o.x, 'y': o.y, 'state': o.state.name},
+              ],
+            },
+        ],
+      }));
     }, skip: !_enabled);
   }
 }

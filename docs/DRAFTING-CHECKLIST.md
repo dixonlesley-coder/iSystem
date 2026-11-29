@@ -38,6 +38,14 @@ judgement about engineering content (the fixtures cover that).
 15. Gridlines / setting-out ties present when the project defines them.
 16. Underlay (architectural background) prints lighter than the services.
 
+- Generated reference backgrounds (round O): with a `BACKGROUND.json`
+  beside the set, the pre-check class BG2 holds for every listed sheet that
+  its plan (and electrical layout) prints the background in the PDF and the
+  DXF twin, with at least half the generated entities, nothing outside the
+  viewport, and room names at least 1.5 mm high. It reports as INFO how
+  many background strokes cross a word on an electrical layout (that sheet
+  cuts no knockouts). Visual part: walls read as walls, no wall through a
+  symbol, break lines only where the part plan cuts the building.
 - Runs are drawn square (round L): every run lies on an axis or a
   45-degree diagonal; a pipe that must turn has a drawn bend. In the app the
   Review issue "Runs drawn off square" lists a sheet that is not, and
