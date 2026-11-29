@@ -2819,18 +2819,20 @@ Future<bool> writeSubmittalPackageToDir(
       ),
     );
   }
-  drawingList.add(
-    DrawingListEntry(
-      number: sheetDrawingNumber(
-        base: doc.documentNumber,
-        series: DrawingSeries.mechanicalRiser,
+  // Consultant-draft round M — one row per DRAWN riser system, on its fixed
+  // number (M-201 clean water .. M-205 HVAC; an undrawn system leaves a
+  // gap). The combined riser is an on-demand overview, never issued.
+  final riserHeaders = issuedMechanicalRiserHeaders(ref);
+  for (final h in riserHeaders) {
+    drawingList.add(
+      DrawingListEntry(
+        number: h.number,
+        title: h.title,
+        revision: rev,
+        date: today,
       ),
-      title: drawingSeriesTitle(DrawingSeries.mechanicalRiser,
-            language: ref.read(documentControlProvider).drawingLanguage),
-      revision: rev,
-      date: today,
-    ),
-  );
+    );
+  }
   // I2 — the electrical DRAWINGS bundled below each get their own Daftar Gambar
   // row (one row per DRAWING, not per format: a sheet issued as PDF + DXF is one
   // entry, exactly like the per-sheet plans above). The power one-line is listed
@@ -3145,23 +3147,22 @@ Future<bool> writeSubmittalPackageToDir(
     ),
   );
 
-  // ── Mechanical riser single-line (PDF + DXF) ────────────────────────────────
-  // I2 — the DXF rides along: the riser is the one drawing a contractor most
-  // often re-uses in CAD, and issuing it PDF-only forced a separate menu trip +
-  // dialog every revision. One sheet build, both formats, one heading source
-  // (`riserDiagramTitle`) so PDF and DXF can never disagree; the DXF lands on
-  // the M-* layer namespace (N15).
+  // ── Mechanical riser schematics (PDF + DXF), one per drawn system ───────────
+  // Consultant-draft round M — `<stem>-m201-CW-riser-sld.pdf/.dxf` ..
+  // `-m205-HVAC-...`: each system's schematic built ONCE by the shared
+  // issued-drawing builder the standalone riser exports use too (drawing
+  // backlog I-1: the same pages, numbers and marks), both formats from that
+  // one build (drawing-review D6: the DXF carries the PDF's pages, one
+  // model-space frame each). The combined riser is not issued; no drawn
+  // system ⇒ no riser file.
   //
   // N2 — the title-block PROJECT row carries the LIVE name (null when the
-  // project is genuinely unnamed, so nothing is fabricated), matching the
-  // standalone riser exports rather than stamping 'Untitled project'.
-  // Drawing backlog I-1 — built once by the shared issued-drawing builder
-  // the standalone riser exports use too: the same pages, numbers and marks.
-  final riserSld = issuedMechanicalRiser(ref, null);
-  await File(out('riser-sld.pdf')).writeAsBytes(riserSld.toPdf());
-  // Drawing-review D6 — the DXF carries the SAME pages as the PDF (one
-  // model-space frame per page, `SHEET i of n`, the LANJUT KE marks).
-  await File(out('riser-sld.dxf')).writeAsString(riserSld.toDxf());
+  // project is genuinely unnamed, so nothing is fabricated).
+  for (final h in riserHeaders) {
+    final riserSld = issuedMechanicalRiserOf(ref, h.system);
+    await File(out('${h.fileSuffix}.pdf')).writeAsBytes(riserSld.toPdf());
+    await File(out('${h.fileSuffix}.dxf')).writeAsString(riserSld.toDxf());
+  }
 
   // ── Every sheet's annotated plan (PDF + DXF) — J2: the whole rail, not just
   // whichever sheet happened to be active, so a multi-floor tender folder is
@@ -3357,6 +3358,10 @@ final RegExp _submittalSuffix = RegExp(
   r'|equipment-schedule\.(md|csv|pdf)'
   r'|bom\.csv'
   r'|quotation\.md'
+  // Consultant-draft round M — the per-system riser files; the old combined
+  // `riser-sld.*` stays listed so a re-issue into an existing folder removes
+  // the superseded combined riser.
+  r'|m20[1-5]-[A-Z]+-riser-sld\.(pdf|dxf)'
   r'|riser-sld\.(pdf|dxf)'
   r'|(elec-)?plan-\d+-.+\.(pdf|dxf)'
   r'|electrical-sld\.(pdf|dxf)'

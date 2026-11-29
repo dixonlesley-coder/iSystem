@@ -416,6 +416,11 @@ class DrawingChrome {
   DrawingChrome withSheet(int? index, int? total) =>
       _copy(sheetIndex: index ?? sheetIndex, sheetTotal: total ?? sheetTotal);
 
+  /// Consultant-draft round M — a copy whose STATUS row reads [status]
+  /// (the riser overview is stamped not-issued whatever the project's issue
+  /// status); every other field kept.
+  DrawingChrome withIssueStatus(String status) => _copy(issueStatus: status);
+
   /// Consultant-draft round A — a copy stamping the project identity rows
   /// (OWNER / CONSULTANT / ADDRESS / STATUS) and the revision table (every
   /// other field kept). A blank string is stored as null (no row).

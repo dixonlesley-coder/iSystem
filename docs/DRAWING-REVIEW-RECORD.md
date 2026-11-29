@@ -1683,3 +1683,13 @@ instead of two windows on one. The 2 pt clip stays (recorded).
 Sheets looked at (rasterised): shophouse M-101, office M-102 and E-102,
 apartment E-101, tower M-108 and M-130.
 
+## Round M - per-system riser schematics (2026-11-28)
+
+Stage M-2: the package issues one riser schematic per drawn system instead
+of the combined riser. Pre-check classes added: RS1 (services on their
+system's schematic, no foreign service code) and RS2 (register rows = riser
+files = title blocks; no combined riser). TX1 reads a title wrapped over the
+title-block cell as one line (the waste / vent title wraps to five lines).
+
+Sheets looked at (rasterised): house M-202, shophouse M-205 (two cassette
+units on Lantai 1, nothing else on the sheet).

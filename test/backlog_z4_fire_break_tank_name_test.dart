@@ -23,6 +23,7 @@ import 'package:mechx_engine/report/plan_symbols.dart' show equipmentNodeTags;
 import 'package:mechx_engine/report/sld_sheet.dart';
 
 import 'reference_drawing_loader.dart';
+import 'package:mechx_engine/report/riser_tags.dart' show RiserSystem;
 
 void main() {
   testWidgets('tower: BT is a "Fire break tank" on the schedule and riser',
@@ -59,7 +60,8 @@ void main() {
     // Issued riser: 'TK-04 Fire break tank · 90 m3' (was 'TK-04 Roof tank ·
     // 90 m3' on the Lantai 15 - PLANT page).
     final texts = [
-      for (final p in buildLiveRiserPages(ref, null))
+      // Consultant-draft round M — the fire system's schematic (M-204).
+      for (final p in buildLiveRiserPages(ref, RiserSystem.fire))
         for (final x in p.prims)
           if (x is SldLabel) x.text,
     ];

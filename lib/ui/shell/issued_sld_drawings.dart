@@ -21,10 +21,13 @@ import 'package:mechx_engine/report/electrical_pdf_export.dart'
 import 'package:mechx_engine/report/electrical_sld_drawing.dart'
     show buildPowerOneLineSheet;
 import 'package:mechx_engine/report/issued_sld_drawing.dart';
+import 'package:mechx_engine/report/riser_tags.dart'
+    show RiserSystem, riserSystemsPresent;
 
 import '../../store/document_control_store.dart';
 import '../../store/electrical_store.dart';
 import '../../store/project_store.dart';
+import '../../store/network_store.dart' show sizingNetworkProvider;
 import '../electrical/electrical_export.dart'
     show
         adsFailedCircuitIds,
@@ -32,8 +35,7 @@ import '../electrical/electrical_export.dart'
         breakerKaByCircuit,
         containmentByCircuit,
         electricalSheetProjectName;
-import '../schematic/schematic_export.dart'
-    show buildLiveRiserPages, riserDiagramTitle;
+import '../schematic/schematic_export.dart' show buildLiveRiserPages;
 
 export 'package:mechx_engine/report/issued_sld_drawing.dart'
     show IssuedSldDrawing;
@@ -64,31 +66,109 @@ DrawingChrome issuedSldChrome(
       doc);
 }
 
-/// The mechanical riser single-line for [focus] (null = all systems, the
-/// package's M-201) as issued pages. The combined riser stamps the register
-/// title; a focused one its own system heading. [index] numbers a sheet of
-/// the riser drawing SET (M-20[index]).
-IssuedSldDrawing issuedMechanicalRiser(
-  WidgetRef ref,
-  ServiceType? focus, {
-  int index = 1,
-}) {
+/// Consultant-draft round M — one row of the issued riser set: the system,
+/// its fixed drawing number (`M-20<slot>`), its register / title-block title
+/// and its file suffix (`m201-CW-riser-sld`).
+typedef IssuedRiserHeader = ({
+  RiserSystem system,
+  String number,
+  String title,
+  String fileSuffix,
+});
+
+/// Consultant-draft round M — the riser schematics the project ISSUES: one
+/// per drawn system ([riserSystemsPresent]) in slot order, each on its fixed
+/// number, so an undrawn system leaves a number gap and a number never
+/// changes between revisions. Builds no page: the Daftar Gambar, the file
+/// names and the title blocks all read these rows.
+List<IssuedRiserHeader> issuedMechanicalRiserHeaders(WidgetRef ref) {
+  final doc = ref.read(documentControlProvider);
+  final net = ref.read(sizingNetworkProvider);
+  final hasHotWater = net.edges.any((e) => e.service == ServiceType.hotWater);
+  return [
+    for (final s in riserSystemsPresent(net))
+      (
+        system: s,
+        number: sheetDrawingNumber(
+            base: doc.documentNumber,
+            series: DrawingSeries.mechanicalRiser,
+            index: s.slot),
+        title: riserSystemTitle(s,
+            hasHotWater: hasHotWater, language: doc.drawingLanguage),
+        fileSuffix: 'm20${s.slot}-${s.fileCode}-riser-sld',
+      ),
+  ];
+}
+
+/// Consultant-draft round M — the issued riser schematic of [system]: the
+/// ONE builder the submittal package, the riser set export and the
+/// current-view export call, so the three are the same bytes (I-1).
+IssuedSldDrawing issuedMechanicalRiserOf(WidgetRef ref, RiserSystem system) {
   final name = ref.read(projectControllerProvider).name.trim();
   final projectName = name.isEmpty ? null : name;
-  final heading = focus == null
-      ? drawingSeriesTitle(DrawingSeries.mechanicalRiser,
-            language: ref.read(documentControlProvider).drawingLanguage)
-      : riserDiagramTitle(focus);
+  final doc = ref.read(documentControlProvider);
+  final heading = riserSystemTitle(system,
+      hasHotWater: ref
+          .read(sizingNetworkProvider)
+          .edges
+          .any((e) => e.service == ServiceType.hotWater),
+      language: doc.drawingLanguage);
   final chrome =
-      issuedSldChrome(ref, DrawingSeries.mechanicalRiser, index: index);
+      issuedSldChrome(ref, DrawingSeries.mechanicalRiser, index: system.slot);
   return IssuedSldDrawing(
-    pages: buildLiveRiserPages(ref, focus,
+    pages: buildLiveRiserPages(ref, system,
         diagramTitle: heading, chrome: chrome, projectName: projectName),
-    title: 'iSystem mechanical single-line',
+    title: 'iSystem mechanical riser schematic',
     diagramTitle: heading,
     chrome: chrome,
     projectName: projectName,
-    layers: SldDxfLayers.forRiser(focus),
+    layers: SldDxfLayers.forRiserSystem(system),
+  );
+}
+
+/// The title of the combined riser OVERVIEW.
+String riserOverviewTitle(WidgetRef ref) =>
+    DrawingStrings(ref.read(documentControlProvider).drawingLanguage)
+        .header(DwgText.titleRiserOverview);
+
+/// The chrome of the riser OVERVIEW: the issued identity with NO drawing
+/// number (the row is omitted) and the issue status forced to
+/// `IKHTISAR - TIDAK DITERBITKAN` / `OVERVIEW - NOT ISSUED`.
+DrawingChrome issuedRiserOverviewChrome(WidgetRef ref) {
+  final doc = ref.read(documentControlProvider);
+  return applyDocumentIdentity(
+          DrawingChrome(
+            sheetIndex: 1,
+            sheetTotal: 1,
+            revisionNumber: doc.revisionTag,
+            clientName: doc.clientName,
+            drawnBy: doc.preparedBy,
+            checkedBy: doc.checkedBy,
+            approvedBy: doc.approvedBy,
+            dateString: DateTime.now().toIso8601String().split('T').first,
+          ),
+          doc)
+      .withIssueStatus(DrawingStrings(doc.drawingLanguage)
+          .callout(DwgText.statusOverviewNotIssued));
+}
+
+/// Consultant-draft round M — the combined riser of every system as an
+/// on-demand OVERVIEW (the Riser view's 'All' export): not an issued
+/// drawing, so it carries no drawing number, is stamped not-issued and is
+/// never on the Daftar Gambar or in the submittal package.
+IssuedSldDrawing issuedMechanicalRiserOverview(WidgetRef ref) {
+  final name = ref.read(projectControllerProvider).name.trim();
+  final projectName = name.isEmpty ? null : name;
+  final heading = riserOverviewTitle(ref);
+  final chrome = issuedRiserOverviewChrome(ref);
+  return IssuedSldDrawing(
+    pages: buildLiveRiserPages(ref, null,
+        diagramTitle: heading, chrome: chrome, projectName: projectName),
+    title: 'iSystem mechanical riser overview',
+    diagramTitle: heading,
+    chrome: chrome,
+    projectName: projectName,
+    layers: SldDxfLayers.mechanical,
   );
 }
 

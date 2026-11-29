@@ -13,21 +13,24 @@ library;
 import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:mechx_engine/geometry/building.dart' show BuildingLevels;
 import 'package:mechx_engine/network/network.dart';
 import 'package:mechx_engine/report/drawing_chrome.dart';
-import 'package:mechx_engine/report/electrical_pdf_export.dart'
-    show electricalSldSheetsToPdf;
 import 'package:mechx_engine/report/mechanical_sld_drawing.dart';
 import 'package:mechx_engine/report/plan_symbols.dart' show equipmentNodeTags;
 import 'package:mechx_engine/report/riser_pagination.dart'
     show paginatedRiserSheets;
 import 'package:mechx_engine/report/riser_tags.dart'
     show
+        RiserSystem,
         drawnWaterFeedEquipment,
         equipmentDetail,
         riserFeedNote,
-        riserServiceCode;
+        riserSystemOf;
+import 'package:mechx_engine/report/issued_sld_drawing.dart'
+    show IssuedSldDrawing;
 import 'package:mechx_engine/report/sld_sheet.dart';
+import 'package:mechx_engine/sizing/network_sizing.dart' show EdgeSizing;
 import 'package:mechx_engine/units.dart' show Length;
 
 import '../../store/app_state.dart';
@@ -39,39 +42,18 @@ import '../../store/project_store.dart';
 import '../../store/network_store.dart';
 import '../../store/sizing_store.dart';
 import '../../store/solve_store.dart';
-import '../inspector/project_panel.dart'
-    show kDrawServices, pickExportSave, runExportGuarded;
-import '../shell/issued_sld_drawings.dart' show issuedMechanicalRiser;
+import '../inspector/project_panel.dart' show pickExportSave, runExportGuarded;
+import '../shell/issued_sld_drawings.dart'
+    show
+        IssuedRiserHeader,
+        issuedMechanicalRiserHeaders,
+        issuedMechanicalRiserOf,
+        issuedMechanicalRiserOverview,
+        issuedRiserOverviewChrome,
+        issuedSldChrome,
+        riserOverviewTitle;
 import '../strings/app_strings.dart';
 import '../strings/occupancy_label.dart';
-
-/// The title-block heading for the active system [focus] — a per-service riser
-/// title (Indonesian air-bersih convention) when one system is filtered, else
-/// the generic mechanical single-line heading. ASCII-only (renders in PDF/DXF).
-///
-/// I2 — PUBLIC so the one-folder submittal package renders its bundled riser
-/// PDF **and** DXF under the exact heading the standalone riser exports use
-/// (one title source: the two formats can never disagree).
-String riserDiagramTitle(ServiceType? focus) {
-  if (focus == null) return 'MECHANICAL SINGLE-LINE DIAGRAM';
-  return switch (focus) {
-    ServiceType.coldWater => 'DIAGRAM SISTEM AIR BERSIH',
-    ServiceType.hotWater => 'HOT WATER RISER DIAGRAM',
-    // B2: drainage / vent / storm carry the same Indonesian sheet language as
-    // the air-bersih deliverable.
-    ServiceType.drainage => 'DIAGRAM SISTEM AIR KOTOR & BEKAS',
-    ServiceType.vent => 'DIAGRAM SISTEM VEN',
-    ServiceType.rainwater => 'DIAGRAM SISTEM AIR HUJAN',
-    // Round 34 (fire-hvac-drawings-no-discipline-split) — one DISTINCT
-    // register title per system (two riser sheets never share a title),
-    // in the same Indonesian sheet language as plumbing.
-    ServiceType.duct => 'DIAGRAM DUCTING SUPPLY',
-    ServiceType.returnAir => 'DIAGRAM DUCTING RETURN',
-    ServiceType.exhaust => 'DIAGRAM DUCTING EXHAUST',
-    ServiceType.fireSprinkler => 'DIAGRAM SISTEM SPRINKLER',
-    ServiceType.fireHydrant => 'DIAGRAM SISTEM HIDRAN',
-  };
-}
 
 /// A short title-block supply note from the live feed strategy + the tanks
 /// actually present (honest — only mentions a tank/pump the network has).
@@ -179,63 +161,81 @@ List<String> _systemNotes(WidgetRef ref, Network net) {
   return lines;
 }
 
-/// Build the live mechanical riser [SldSheet] for [focus] from the current
-/// project providers (the SAME §10 geometry the working canvas reads), with
-/// the B1 export-parity extras the on-screen Auto view already draws: per-node
-/// equipment detail suffixes (tank m3 / pump-fan kW), the KETERANGAN system
-/// notes, and the H101 detail callouts — so the issued sheet is always >= the
-/// preview. Public for the export wiring test.
-///
-/// Round 21 (riser-drafting-2-2) — [floorRange] builds one PAGE of a
-/// paginated riser ([buildLiveRiserPages]).
-SldSheet buildLiveRiserSheet(
-  WidgetRef ref,
-  ServiceType? focus, {
-  ({int lo, int hi})? floorRange,
-  MechRiserExtras extras = MechRiserExtras.auto,
-  int? columnPart,
-  MechRiserPlant plant = MechRiserPlant.auto,
-}) {
+/// Consultant-draft round M — the live inputs of every riser sheet of ONE
+/// export call, read once ([liveRiserInputs]) and shared by all its pages and
+/// systems. Everything is computed on the FULL effective network, so an
+/// equipment tag, a duty or a break-tank name is the same on every system
+/// sheet.
+class LiveRiserInputs {
+  const LiveRiserInputs({
+    required this.network,
+    required this.sizing,
+    required this.building,
+    required this.downfeed,
+    required this.supplyNote,
+    required this.detailByNode,
+    required this.edgeLengths,
+    required this.notes,
+    required this.nodeTags,
+    required this.transferPumpNodeIds,
+    required this.fireBreakTankIds,
+    required this.hotWaterRecirc,
+    required this.language,
+  });
+
+  final Network network;
+  final Map<String, EdgeSizing> sizing;
+  final BuildingLevels building;
+  final bool downfeed;
+  final String supplyNote;
+  final Map<String, String> detailByNode;
+  final Map<String, Length> edgeLengths;
+  final List<String> notes;
+  final Map<String, String> nodeTags;
+  final Set<String> transferPumpNodeIds;
+  final Set<String> fireBreakTankIds;
+  final bool hotWaterRecirc;
+  final DrawingLanguage language;
+}
+
+/// The live riser inputs from the current project providers (the SAME §10
+/// geometry the working canvas reads), with the B1 export-parity extras the
+/// on-screen Auto view already draws: per-node equipment detail suffixes
+/// (tank m3 / pump-fan kW), the KETERANGAN system notes, the stable
+/// equipment tags.
+LiveRiserInputs liveRiserInputs(WidgetRef ref) {
   final project = ref.read(projectControllerProvider);
   // Backlog T-2 — the effective network (an auto tank capacity injected,
   // W-5), the SAME nodes the sizing read; at rest it is the live network.
   final network = ref.read(sizingNetworkProvider);
-  final sizing = ref.read(sizingProvider);
   final building = project.building;
   final feed = ref.read(feedStrategyProvider);
-  // Per-node capacity/duty suffixes — the same provider-fed resolution the
-  // canvas uses (`equipmentDetail` returns null when no datum exists).
-  // Round 12 — each node's OWN duty (fire pump / booster / per-root fan).
-  // Fix round 3 (O2) — the issued sheet's plant items carry their duty.
-  final detailByNode = ref.read(issuedRiserEquipmentDetailsProvider);
-  // N6: the same §10 length-per-edge map the plan export builds — a run via the
-  // sheet calibration, a riser via the true elevation delta — so every pipe
-  // run/riser tag carries its take-off / prefab length on the issued sheet.
-  final edgeLengths = <String, Length>{
-    for (final e in network.edges)
-      e.id: edgeLength(
-        e,
-        network,
-        calibrationBySheet: project.calibrations,
-        building: building,
-        mounting: project.mounting,
-      ),
-  };
-  return buildMechanicalRiserSld(
+  final language = ref.read(documentControlProvider).drawingLanguage;
+  return LiveRiserInputs(
     network: network,
-    sizing: sizing,
+    sizing: ref.read(sizingProvider),
     building: building,
-    focus: focus,
     downfeed: feed == FeedStrategy.downfeed,
-    supplyNote: _supplyNote(
-      network,
-      feed,
-      ref.read(documentControlProvider).drawingLanguage,
-    ),
-    equipmentDetailByNodeId: detailByNode,
-    edgeLengths: edgeLengths,
+    supplyNote: _supplyNote(network, feed, language),
+    // Per-node capacity/duty suffixes — the same provider-fed resolution the
+    // canvas uses (`equipmentDetail` returns null when no datum exists).
+    // Round 12 — each node's OWN duty (fire pump / booster / per-root fan).
+    // Fix round 3 (O2) — the issued sheet's plant items carry their duty.
+    detailByNode: ref.read(issuedRiserEquipmentDetailsProvider),
+    // N6: the same §10 length-per-edge map the plan export builds — a run
+    // via the sheet calibration, a riser via the true elevation delta — so
+    // every pipe run/riser tag carries its take-off / prefab length.
+    edgeLengths: <String, Length>{
+      for (final e in network.edges)
+        e.id: edgeLength(
+          e,
+          network,
+          calibrationBySheet: project.calibrations,
+          building: building,
+          mounting: project.mounting,
+        ),
+    },
     notes: _systemNotes(ref, network),
-    detailCallouts: true,
     // drafting-7: the riser's equipment carries the SAME stable tag as the
     // plan + the equipment schedule (P-08 · 2.2 kW).
     nodeTags: equipmentNodeTags(network),
@@ -246,69 +246,115 @@ SldSheet buildLiveRiserSheet(
     // Round 21 (riser-drafting-2-1) — the HWR recirculation return leg the
     // canvas draws rides the issued sheet too (issued >= preview).
     hotWaterRecirc: ref.read(hotWaterAssumedReturnProvider),
+    language: language,
+  );
+}
+
+/// Build the live mechanical riser [SldSheet] of [system] — null = the
+/// combined OVERVIEW of every system (the report figure; not an issued
+/// drawing) — from the current project providers. Public for the export
+/// wiring test.
+///
+/// Consultant-draft round M — a system sheet is the SAME builder on the
+/// system's sub-network (`services`): the builder is handed the full network
+/// and filters it once. The feed notes, the supply note and the hot-water
+/// return ride the clean-water sheet (and the overview) only.
+///
+/// Round 21 (riser-drafting-2-2) — [floorRange] builds one PAGE of a
+/// paginated riser ([buildLiveRiserPages]). [inputs] shares one
+/// [liveRiserInputs] read between the pages of one export.
+SldSheet buildLiveRiserSheet(
+  WidgetRef ref,
+  RiserSystem? system, {
+  ({int lo, int hi})? floorRange,
+  MechRiserExtras extras = MechRiserExtras.auto,
+  int? columnPart,
+  MechRiserPlant plant = MechRiserPlant.auto,
+  LiveRiserInputs? inputs,
+}) {
+  final i = inputs ?? liveRiserInputs(ref);
+  final water = system == null || system == RiserSystem.cleanWater;
+  return buildMechanicalRiserSld(
+    network: i.network,
+    sizing: i.sizing,
+    building: i.building,
+    services: system?.services,
+    downfeed: i.downfeed,
+    supplyNote: water ? i.supplyNote : '',
+    equipmentDetailByNodeId: i.detailByNode,
+    edgeLengths: i.edgeLengths,
+    notes: water ? i.notes : const [],
+    detailCallouts: true,
+    nodeTags: i.nodeTags,
+    transferPumpNodeIds: i.transferPumpNodeIds,
+    fireBreakTankIds: i.fireBreakTankIds,
+    hotWaterRecirc: water && i.hotWaterRecirc,
     floorRange: floorRange,
     extras: extras,
     columnPart: columnPart,
     plant: plant,
-    language: ref.read(documentControlProvider).drawingLanguage,
+    language: i.language,
   );
 }
 
-/// Round 21 (riser-drafting-2-2) — the riser for [focus] as issuable PDF
-/// PAGES: one sheet when it prints at the 7 pt legibility floor, else the
-/// fewest floor-range pages that print as large as the sheet allows
-/// ([paginatedRiserSheets]; `LANJUT KE <floor>` match stubs at each break,
-/// the extras on the lowest-floor page). The DXF stays one sheet (CAD zooms).
+/// Round 21 (riser-drafting-2-2) — the riser of [system] (null = the
+/// overview) as issuable PDF PAGES: one sheet when it prints at the 7 pt
+/// legibility floor, else the fewest floor-range pages that print as large
+/// as the sheet allows ([paginatedRiserSheets]; `LANJUT KE <floor>` match
+/// stubs at each break, the extras on the lowest-floor page).
 ///
 /// Drawing-review D4 — [diagramTitle] must be the title the issuing PDF
-/// stamps (the submittal uses the register title, which wraps to a taller
-/// title block): measured with a shorter one, a page passed the 7 pt check
-/// here and printed at 6.86 pt on the issued sheet.
+/// stamps (the register title, which may wrap to a taller title block):
+/// measured with a shorter one, a page passed the 7 pt check here and
+/// printed at 6.86 pt on the issued sheet. Omitted ⇒ the system's own
+/// issued title, chrome and project name.
 List<SldSheet> buildLiveRiserPages(
   WidgetRef ref,
-  ServiceType? focus, {
+  RiserSystem? system, {
   String? diagramTitle,
   DrawingChrome? chrome,
   String? projectName,
 }) {
   final project = ref.read(projectControllerProvider);
+  final inputs = liveRiserInputs(ref);
+  SldSheet sheet({
+    ({int lo, int hi})? floorRange,
+    MechRiserExtras extras = MechRiserExtras.auto,
+    int? columnPart,
+    MechRiserPlant plant = MechRiserPlant.auto,
+  }) =>
+      buildLiveRiserSheet(
+        ref,
+        system,
+        floorRange: floorRange,
+        extras: extras,
+        columnPart: columnPart,
+        plant: plant,
+        inputs: inputs,
+      );
   return paginatedRiserSheets(
-    build: (r) => buildLiveRiserSheet(ref, focus, floorRange: r),
+    build: (r) => sheet(floorRange: r),
     // Drawing review R2 — the exact 7 pt floor: the lowest-floor page may
     // shed its extras to a continuation sheet.
-    buildWithoutExtras: (r) => buildLiveRiserSheet(
-      ref,
-      focus,
-      floorRange: r,
-      extras: MechRiserExtras.none,
-    ),
-    buildExtrasOnly: () => buildLiveRiserSheet(
-      ref,
-      focus,
-      floorRange: (lo: 0, hi: 0),
-      extras: MechRiserExtras.only,
-    ),
+    buildWithoutExtras: (r) =>
+        sheet(floorRange: r, extras: MechRiserExtras.none),
+    buildExtrasOnly: () =>
+        sheet(floorRange: (lo: 0, hi: 0), extras: MechRiserExtras.only),
     // Drawing review S4 — a width-bound lone floor splits its fixture
     // columns over two pages.
-    buildColumnPart: (r, part, bare) => buildLiveRiserSheet(
-      ref,
-      focus,
+    buildColumnPart: (r, part, bare) => sheet(
       floorRange: r,
       columnPart: part,
       extras: bare ? MechRiserExtras.none : MechRiserExtras.auto,
     ),
     // Drawing backlog I-2 — a plant-level floor's plant group in its own
     // row, else on its own '<floor> - PLANT' page.
-    buildPlantRow: (r, bare) => buildLiveRiserSheet(
-      ref,
-      focus,
+    buildPlantRow: (r, bare) => sheet(
       floorRange: r,
       plant: MechRiserPlant.row,
       extras: bare ? MechRiserExtras.none : MechRiserExtras.auto,
     ),
-    buildPlantPart: (r, part, bare) => buildLiveRiserSheet(
-      ref,
-      focus,
+    buildPlantPart: (r, part, bare) => sheet(
       floorRange: r,
       columnPart: part,
       plant: MechRiserPlant.split,
@@ -318,69 +364,81 @@ List<SldSheet> buildLiveRiserPages(
     // Drawing review R2 — measured with the chrome + project name the sheet
     // is ISSUED with (a taller issued title block printed a page the
     // paginator passed at 7 pt at 6.78 pt): the 7 pt floor is exact.
-    chrome: chrome ?? _riserChrome(ref, index: 1, total: 1),
+    chrome: chrome ??
+        (system == null
+            ? issuedRiserOverviewChrome(ref)
+            : issuedSldChrome(
+                ref,
+                DrawingSeries.mechanicalRiser,
+                index: system.slot,
+              )),
     projectName:
         projectName ??
         (project.name.isEmpty ? 'Untitled project' : project.name),
-    diagramTitle: diagramTitle ?? riserDiagramTitle(focus),
+    diagramTitle: diagramTitle ??
+        (system == null
+            ? riserOverviewTitle(ref)
+            : riserSystemTitle(
+                system,
+                hasHotWater: inputs.network.edges
+                    .any((e) => e.service == ServiceType.hotWater),
+                language: inputs.language,
+              )),
   );
 }
 
-/// The document-control (D3) chrome for riser sheet [index] of [total]: the
-/// drawing number / revision tag / client / DRAWN-CHECKED-APPROVED identity
-/// from [documentControlProvider] (unset fields stay null so their title-block
-/// rows are omitted) plus today's date — the app formats the clock, the engine
-/// never reads it. N19: the drawing NUMBER is derived per sheet (mechanical
-/// riser band `M-2xx`, running by [index]) so a set never stamps one number on
-/// every sheet; a manual `documentNumber` becomes the PREFIX
-/// (`<documentNumber>-<series><index>`, e.g. `BRI-MEP-01-M-201`) — only the
-/// cover keeps the bare base.
-DrawingChrome _riserChrome(
-  WidgetRef ref, {
-  required int index,
-  required int total,
-}) {
-  final doc = ref.read(documentControlProvider);
-  return applyDocumentIdentity(
-      DrawingChrome(
-    sheetIndex: index,
-    sheetTotal: total,
-    drawingNumber: sheetDrawingNumber(
-      base: doc.documentNumber,
-      series: DrawingSeries.mechanicalRiser,
-      index: index,
-    ),
-    revisionNumber: doc.revisionTag,
-    clientName: doc.clientName,
-    drawnBy: doc.preparedBy,
-    checkedBy: doc.checkedBy,
-    approvedBy: doc.approvedBy,
-    dateString: DateTime.now().toIso8601String().split('T').first,
-  ),
-      doc);
+/// The file stem a riser export defaults to.
+String _exportBase(WidgetRef ref) {
+  final name = ref.read(projectControllerProvider).name;
+  return name.isEmpty ? 'mechanical' : name;
 }
 
-/// Export the mechanical riser single-line as a native (vector) PDF. Routed
-/// through the shared export guard (H3) like its sibling set exports below:
-/// zero-length gate + try/catch + the "Exported ..." pill + Report-stage
-/// credit — never a silent bare write.
+/// Consultant-draft round M — the drawing the Riser view's current [focus]
+/// exports: no focus = the unnumbered OVERVIEW; a focused service = its
+/// SYSTEM's issued schematic (the package's own file, byte for byte); null
+/// when that system is not drawn (a sticky focus after its last pipe was
+/// deleted) — nothing to export.
+({IssuedSldDrawing drawing, String fileSuffix})? _riserOfFocus(
+    WidgetRef ref, ServiceType? focus) {
+  if (focus == null) {
+    return (
+      drawing: issuedMechanicalRiserOverview(ref),
+      fileSuffix: 'riser-overview',
+    );
+  }
+  final system = riserSystemOf(focus);
+  for (final h in issuedMechanicalRiserHeaders(ref)) {
+    if (h.system == system) {
+      return (
+        drawing: issuedMechanicalRiserOf(ref, system),
+        fileSuffix: h.fileSuffix,
+      );
+    }
+  }
+  return null;
+}
+
+/// Export the Riser view's current drawing as a native (vector) PDF: the
+/// overview with no focus, else the focused service's SYSTEM schematic
+/// ([_riserOfFocus]). Routed through the shared export guard (H3): zero-length
+/// gate + try/catch + the "Exported ..." pill + Report-stage credit; an
+/// undrawn system reports "nothing to export" and writes no file.
 Future<void> exportMechanicalRiserPdf(WidgetRef ref, ServiceType? focus) =>
     runExportGuarded(
       ref,
       name: 'riser single-line (PDF)',
       write: () async {
-        // Drawing backlog I-1 — the package's own page list (the combined
-        // riser IS the package's M-201): legible floor-range pages, LANJUT
-        // KE marks, `SHEET i of n`.
-        final bytes = issuedMechanicalRiser(ref, focus).toPdf();
-        final project = ref.read(projectControllerProvider);
-        final base = project.name.isEmpty ? 'mechanical' : project.name;
+        // Drawing backlog I-1 — the package's own page list: legible
+        // floor-range pages, LANJUT KE marks, `SHEET i of n`.
+        final d = _riserOfFocus(ref, focus);
+        if (d == null) return null;
+        final bytes = d.drawing.toPdf();
         final full = await pickExportSave(
           ref,
           dialogTitle: MechXStringsData(ref.read(localeProvider))(
             StringKey.exportTitleSldPdf,
           ),
-          fileName: '$base-riser-sld.pdf',
+          fileName: '${_exportBase(ref)}-${d.fileSuffix}.pdf',
           ext: 'pdf',
         );
         if (full == null) return false;
@@ -389,24 +447,23 @@ Future<void> exportMechanicalRiserPdf(WidgetRef ref, ServiceType? focus) =>
       },
     );
 
-/// Export the mechanical riser single-line as a DXF (R12) drawing file. Routed
-/// through the shared export guard (H3) — see [exportMechanicalRiserPdf].
+/// Export the Riser view's current drawing as a DXF (R12) drawing file — see
+/// [exportMechanicalRiserPdf].
 Future<void> exportMechanicalRiserDxf(WidgetRef ref, ServiceType? focus) =>
     runExportGuarded(
       ref,
       name: 'riser single-line (DXF)',
       write: () async {
-        // Drawing backlog I-1 — the PDF's pages, one model-space frame each
-        // (was one unpaginated sheet).
-        final dxf = issuedMechanicalRiser(ref, focus).toDxf();
-        final project = ref.read(projectControllerProvider);
-        final base = project.name.isEmpty ? 'mechanical' : project.name;
+        // Drawing backlog I-1 — the PDF's pages, one model-space frame each.
+        final d = _riserOfFocus(ref, focus);
+        if (d == null) return null;
+        final dxf = d.drawing.toDxf();
         final full = await pickExportSave(
           ref,
           dialogTitle: MechXStringsData(ref.read(localeProvider))(
             StringKey.exportTitleSldDxf,
           ),
-          fileName: '$base-riser-sld.dxf',
+          fileName: '${_exportBase(ref)}-${d.fileSuffix}.dxf',
           ext: 'dxf',
         );
         if (full == null) return false;
@@ -415,100 +472,68 @@ Future<void> exportMechanicalRiserDxf(WidgetRef ref, ServiceType? focus) =>
       },
     );
 
-// ── B3: the numbered riser drawing SET (all systems) ─────────────────────────
+// ── The riser drawing SET: one file per drawn system ─────────────────────────
 
-/// The services that get their own sheet in the riser drawing SET — those with
-/// at least one drawn edge, in the canonical draw order. Public for the export
-/// wiring test.
-List<ServiceType> riserSetServices(Network net) => [
-  for (final s in kDrawServices)
-    if (net.edges.any((e) => e.service == s)) s,
-];
+/// Consultant-draft round M — write the riser SET as a file SERIES beside
+/// the picked base path: each drawn system's issued schematic as
+/// `<stem>-m20k-<code>-riser-sld.<ext>`, the same suffixes and the same
+/// bytes the submittal package writes. No drawn system ⇒ null (nothing to
+/// export), no dialog.
+Future<bool?> _writeRiserSet(
+  WidgetRef ref, {
+  required String ext,
+  required StringKey dialogTitle,
+  required Future<void> Function(File file, IssuedSldDrawing d) write,
+}) async {
+  final List<IssuedRiserHeader> headers = issuedMechanicalRiserHeaders(ref);
+  if (headers.isEmpty) return null;
+  final path = await pickExportSave(
+    ref,
+    dialogTitle: MechXStringsData(ref.read(localeProvider))(dialogTitle),
+    fileName: '${_exportBase(ref)}.$ext',
+    ext: ext,
+  );
+  if (path == null) return false;
+  // The picked path is the SERIES base name; each system writes beside it
+  // with its own suffix, so strip the normalized extension back off.
+  final stem = path.endsWith('.$ext')
+      ? path.substring(0, path.length - ext.length - 1)
+      : path;
+  for (final h in headers) {
+    await write(
+      File('$stem-${h.fileSuffix}.$ext'),
+      issuedMechanicalRiserOf(ref, h.system),
+    );
+  }
+  return true;
+}
 
-/// The set's sheet sequence: the combined all-systems sheet first, then one
-/// focused sheet per service actually drawn.
-List<ServiceType?> _riserSetFoci(WidgetRef ref) => [
-  null,
-  ...riserSetServices(ref.read(networkControllerProvider).network),
-];
-
-/// Export the riser drawing SET as ONE multi-page vector PDF: the combined
-/// sheet, then one sheet per drawn system, each page stamped with its own
-/// heading and a real `Sheet i of t` counter (the multi-page engine re-stamps
-/// the counter per page) over the shared document-control chrome. [focus] is
-/// accepted for menu-signature parity but ignored — the set always covers all
-/// systems. Routed through the shared export guard + "Exported ..." feedback.
+/// Export the riser drawing SET as one vector PDF per drawn system
+/// ([_writeRiserSet]). [focus] is accepted for menu-signature parity but
+/// ignored — the set always covers every drawn system.
 Future<void> exportMechanicalRiserSetPdf(WidgetRef ref, ServiceType? focus) =>
     runExportGuarded(
       ref,
       name: 'riser drawing set',
-      write: () async {
-        final foci = _riserSetFoci(ref);
-        final project = ref.read(projectControllerProvider);
-        // Round 21 — each system's riser paginated to legible pages;
-        // drawing backlog I-1 — by the shared issued-drawing builder.
-        final paged = [
-          for (final f in foci)
-            for (final d in [issuedMechanicalRiser(ref, f)])
-              for (final page in d.pages) (d.diagramTitle, page),
-        ];
-        final bytes = electricalSldSheetsToPdf(
-          sheets: [for (final p in paged) p.$2],
-          title: 'iSystem mechanical riser drawing set',
-          diagramTitles: [for (final p in paged) p.$1],
-          chrome: _riserChrome(ref, index: 1, total: paged.length),
-          projectName: project.name.isEmpty ? 'Untitled project' : project.name,
-        );
-        final base = project.name.isEmpty ? 'mechanical' : project.name;
-        final full = await pickExportSave(
-          ref,
-          dialogTitle: MechXStringsData(ref.read(localeProvider))(
-            StringKey.exportTitleRiserSetPdf,
-          ),
-          fileName: '$base-riser-set.pdf',
-          ext: 'pdf',
-        );
-        if (full == null) return false;
-        await File(full).writeAsBytes(bytes);
-        return true;
-      },
+      write: () => _writeRiserSet(
+        ref,
+        ext: 'pdf',
+        dialogTitle: StringKey.exportTitleRiserSetPdf,
+        write: (file, d) => file.writeAsBytes(d.toPdf()),
+      ),
     );
 
-/// Export the riser drawing SET as a numbered DXF file series: the user picks
-/// ONE base name and each sheet writes beside it with its system suffix —
-/// `base-ALL.dxf` (combined) then `base-CW.dxf`, `base-D.dxf`, ... — each file
-/// carrying its own `Sheet i of t` document-control chrome. [focus] is accepted
-/// for menu-signature parity but ignored.
+/// Export the riser drawing SET as one DXF per drawn system
+/// ([_writeRiserSet]). [focus] is accepted for menu-signature parity but
+/// ignored.
 Future<void> exportMechanicalRiserSetDxf(WidgetRef ref, ServiceType? focus) =>
     runExportGuarded(
       ref,
       name: 'riser drawing set',
-      write: () async {
-        final foci = _riserSetFoci(ref);
-        final project = ref.read(projectControllerProvider);
-        final base = project.name.isEmpty ? 'mechanical' : project.name;
-        final path = await pickExportSave(
-          ref,
-          dialogTitle: MechXStringsData(ref.read(localeProvider))(
-            StringKey.exportTitleRiserSetDxf,
-          ),
-          fileName: '$base-riser-set.dxf',
-          ext: 'dxf',
-        );
-        if (path == null) return false;
-        // The picked path is the SERIES base name; each sheet writes beside it
-        // with its system suffix, so strip the normalized extension back off.
-        final stem = path.endsWith('.dxf')
-            ? path.substring(0, path.length - 4)
-            : path;
-        for (var i = 0; i < foci.length; i++) {
-          final f = foci[i];
-          final code = f == null ? 'ALL' : riserServiceCode(f);
-          // Drawing backlog I-1 — each system's file carries its PDF pages
-          // (one frame per page), numbered M-20i by its place in the set.
-          final dxf = issuedMechanicalRiser(ref, f, index: i + 1).toDxf();
-          await File('$stem-$code.dxf').writeAsString(dxf);
-        }
-        return true;
-      },
+      write: () => _writeRiserSet(
+        ref,
+        ext: 'dxf',
+        dialogTitle: StringKey.exportTitleRiserSetDxf,
+        write: (file, d) => file.writeAsString(d.toDxf()),
+      ),
     );

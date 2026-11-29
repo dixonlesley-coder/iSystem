@@ -1150,7 +1150,8 @@ final riserEquipmentDetailsProvider = Provider<Map<String, String>>((ref) {
 });
 
 /// Fix round 3 (O2, 2026-11-13) — the ISSUED riser sheet's equipment detail
-/// (M-201 PDF / DXF): [riserEquipmentDetailsProvider] with every PLANT item
+/// (the M-201..M-205 riser schematics, PDF / DXF):
+/// [riserEquipmentDetailsProvider] with every PLANT item
 /// carrying its duty, as the equipment schedule prints it under the same tag
 /// — a pump its duty point beside the motor (`Q 10.8 L/s · H 122.1 m ·
 /// 18.5 kW`, the schedule's own [PumpDuty]), a tank with no capacity set the

@@ -14,6 +14,7 @@ import 'package:mechx_engine/report/equipment_schedule.dart';
 import 'package:mechx_engine/report/sld_sheet.dart';
 
 import 'reference_drawing_loader.dart';
+import 'package:mechx_engine/report/riser_tags.dart' show RiserSystem;
 
 Future<(ProviderContainer, WidgetRef)> _load(
     WidgetTester tester, String key) async {
@@ -37,7 +38,8 @@ Future<(ProviderContainer, WidgetRef)> _load(
 }
 
 List<String> _riserTexts(WidgetRef ref) => [
-      for (final p in buildLiveRiserPages(ref, null))
+      // Consultant-draft round M — the clean-water schematic (M-201).
+      for (final p in buildLiveRiserPages(ref, RiserSystem.cleanWater))
         for (final x in p.prims)
           if (x is SldLabel) x.text,
     ];

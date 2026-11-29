@@ -1,6 +1,6 @@
 // Drawing backlog I-1 (2026-11-13) — a standalone drawing export is the
 // submittal package's drawing: for every single-line-family drawing kind
-// (mechanical riser M-201, electrical SLD E-201, building single-line E-301,
+// (mechanical riser schematics M-201..M-205, electrical SLD E-201, building single-line E-301,
 // electrical riser E-401, power one-line E-501, panel schedules E-601) the
 // standalone PDF and DXF are byte-identical to the package's files — so the
 // page count, the per-page text, `SHEET i of n`, the LANJUT marks and the
@@ -33,7 +33,13 @@ import 'package:mechx/ui/inspector/project_panel.dart'
         issuedPlanDetailPath,
         writeSubmittalPackageToDir;
 import 'package:mechx/ui/schematic/schematic_export.dart'
-    show exportMechanicalRiserDxf, exportMechanicalRiserPdf;
+    show
+        exportMechanicalRiserDxf,
+        exportMechanicalRiserPdf,
+        exportMechanicalRiserSetDxf,
+        exportMechanicalRiserSetPdf;
+import 'package:mechx/ui/shell/issued_sld_drawings.dart'
+    show issuedMechanicalRiserHeaders;
 import 'package:mechx_engine/geometry/structural_grid.dart';
 import 'package:mechx_engine/report/file_names.dart' show safeFileStem;
 
@@ -83,9 +89,29 @@ void main() {
 
       final previous = FilePickerPlatform.instance;
       addTearDown(() => FilePickerPlatform.instance = previous);
+      // Consultant-draft round M — one riser schematic per drawn system:
+      // the current-view export of a service IS its system's package file.
+      final risers = issuedMechanicalRiserHeaders(ref);
+      expect(risers, isNotEmpty);
+      for (final h in risers) {
+        for (final ext in ['pdf', 'dxf']) {
+          expect(File('${pkg.path}/$stem-${h.fileSuffix}.$ext').existsSync(),
+              isTrue,
+              reason: '${h.fileSuffix}.$ext');
+        }
+      }
+      expect(File('${pkg.path}/$stem-riser-sld.pdf').existsSync(), isFalse);
       final kinds = <(String, Future<void> Function(WidgetRef))>[
-        ('riser-sld.pdf', (r) => exportMechanicalRiserPdf(r, null)),
-        ('riser-sld.dxf', (r) => exportMechanicalRiserDxf(r, null)),
+        for (final h in risers) ...[
+          (
+            '${h.fileSuffix}.pdf',
+            (r) => exportMechanicalRiserPdf(r, h.system.services.first)
+          ),
+          (
+            '${h.fileSuffix}.dxf',
+            (r) => exportMechanicalRiserDxf(r, h.system.services.first)
+          ),
+        ],
         ('electrical-sld.pdf', exportElectricalSldPdf),
         ('electrical-sld.dxf', exportElectricalSldDxf),
         ('electrical-overview-sld.pdf', exportElectricalOverviewPdf),
@@ -124,6 +150,26 @@ void main() {
         // check above exercised multi-page drawings.
         expect(multiPage, greaterThanOrEqualTo(2));
       }
+      // Consultant-draft round M — the riser SET export writes the package's
+      // riser files, one per drawn system, beside the picked base name.
+      final setDir = Directory('${tmp.path}/set')..createSync();
+      for (final ext in ['pdf', 'dxf']) {
+        FilePickerPlatform.instance = FakeSavePicker('${setDir.path}/$stem.$ext');
+        await tester.runAsync(() => ext == 'pdf'
+            ? exportMechanicalRiserSetPdf(ref, null)
+            : exportMechanicalRiserSetDxf(ref, null));
+        for (final h in risers) {
+          final name = '$stem-${h.fileSuffix}.$ext';
+          final got = File('${setDir.path}/$name');
+          expect(got.existsSync(), isTrue, reason: 'set: $name');
+          expect(got.readAsBytesSync(),
+              equals(File('${pkg.path}/$name').readAsBytesSync()),
+              reason: 'set $name != package');
+        }
+      }
+      expect(
+          setDir.listSync().length, risers.length * 2,
+          reason: 'the set writes the system files only');
     });
   }
 

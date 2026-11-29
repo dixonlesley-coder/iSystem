@@ -503,12 +503,30 @@ void main() {
         Sheet(id: 's1', name: 'Ground', sizePx: Size(1000, 800)),
         Sheet(id: 's2', name: 'Level 1', sizePx: Size(1000, 800)),
       ]);
+      // Consultant-draft round M — a riser schematic per drawn system on
+      // its fixed slot: drainage is M-202 whether or not M-201 is drawn.
+      ref.read(networkControllerProvider.notifier).loadNetwork(const Network(
+        nodes: [
+          NetNode(id: 'a', sheetId: 's1', x: 0, y: 0, floorIndex: 0),
+          NetNode(id: 'b', sheetId: 's1', x: 100, y: 0, floorIndex: 0),
+        ],
+        edges: [
+          NetEdge(
+              id: 'e', fromId: 'a', toId: 'b', service: ServiceType.drainage),
+        ],
+      ));
+      await tester.pump();
       await tester.runAsync(() => writeSubmittalPackageToDir(ref, dir.path));
       String read(String n) =>
           File('${dir.path}${Platform.pathSeparator}$n').readAsStringSync();
       expect(read('Tower-plan-1-Ground.dxf'), contains('BRI-MEP-01-M-101'));
       expect(read('Tower-plan-2-Level 1.dxf'), contains('BRI-MEP-01-M-102'));
-      expect(read('Tower-riser-sld.dxf'), contains('BRI-MEP-01-M-201'));
+      expect(read('Tower-m202-DWV-riser-sld.dxf'),
+          contains('BRI-MEP-01-M-202'));
+      expect(
+          File('${dir.path}${Platform.pathSeparator}Tower-riser-sld.dxf')
+              .existsSync(),
+          isFalse);
     });
   });
 }

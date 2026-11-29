@@ -75,6 +75,12 @@ judgement about engineering content (the fixtures cover that).
     tagged once and continuous across page breaks (continuation marks match).
 18. Every plant item shows its tag and duty; the diagram agrees with the
     plan (same sizes, same tags, same counts).
+    Round M — one schematic per system (M-201 clean water, M-202 soil /
+    waste / vent, M-203 rainwater, M-204 fire, M-205 HVAC). Pre-check RS1:
+    every service a plan legend keys is on its system's schematic and no
+    schematic prints another system's service code. RS2: the Daftar Gambar
+    M-20n rows, the riser files and their title blocks agree; no combined
+    riser sheet is in the package.
 
 ## F. Electrical single-line, schedules, layout
 19. Every board shows name, incomer rating/poles/kA, busbar, and demand;

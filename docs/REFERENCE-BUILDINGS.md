@@ -496,6 +496,19 @@ the plan where the building fills the viewport (it is wider than the
 right-hand strip); it then takes a spot clear of the background's strokes,
 inside the frame, and the grid lines under it are cut away.
 
+## Issued riser schematics (consultant-draft round M, 2026-11-28)
+
+One schematic per drawn system on its fixed number (an undrawn system leaves
+a gap); the combined riser is not issued. No reference pin moved.
+
+| Building | M-201 clean water | M-202 soil / waste / vent | M-203 rainwater | M-204 fire | M-205 HVAC |
+|---|---|---|---|---|---|
+| House | yes | yes | yes | - | - |
+| Shophouse | yes | yes | yes | - | yes (two cassettes, no duct) |
+| Office | yes | yes | yes | yes | yes |
+| Apartment | yes | yes | yes | yes | yes |
+| Tower | yes (titled with hot water) | yes | yes | yes | yes |
+
 ## Daily water demand and water reserve (backlog W-4, 2026-11-14)
 
 Each fixture carries a population (`ReferenceBuilding.population`, set by the

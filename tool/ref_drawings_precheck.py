@@ -73,10 +73,38 @@ SERVICE_NAMES = {
 TX1_HEADERS = [
     ('LEGENDA', 'LEGEND'), ('KETERANGAN PIPA', 'PIPE KEY'),
     ('SKALA', 'SCALE'), ('DAFTAR GAMBAR', 'DRAWING LIST'),
-    ('DIAGRAM RISER MEKANIKAL', 'MECHANICAL RISER SLD'),
+    # Consultant-draft round M — the per-system riser schematics (the
+    # combined riser is no longer issued; its overview title is kept for an
+    # overview exported on demand).
+    ('DIAGRAM SISTEM AIR BERSIH & AIR PANAS', 'CLEAN & HOT WATER SCHEMATIC'),
+    ('DIAGRAM SISTEM AIR BERSIH', 'CLEAN WATER SCHEMATIC'),
+    ('DIAGRAM SISTEM AIR KOTOR, AIR BEKAS & VEN',
+     'SOIL, WASTE & VENT SCHEMATIC'),
+    ('DIAGRAM SISTEM AIR HUJAN', 'RAINWATER SCHEMATIC'),
+    ('DIAGRAM SISTEM PEMADAM KEBAKARAN', 'FIRE FIGHTING SCHEMATIC'),
+    ('DIAGRAM SISTEM TATA UDARA', 'HVAC AIR SCHEMATIC'),
+    ('DIAGRAM RISER MEKANIKAL - IKHTISAR', 'MECHANICAL RISER - OVERVIEW'),
     ('DENAH INSTALASI LISTRIK', 'ELECTRICAL LAYOUT'),
     ('JADWAL PERALATAN', 'EQUIPMENT SCHEDULE'),
 ]
+# Consultant-draft round M — the riser SYSTEMS: slot -> (file code, the
+# service codes the system's schematic may print, its title pairs).
+RISER_SYSTEMS = {
+    1: ('CW', {'CW', 'HW'},
+        [('DIAGRAM SISTEM AIR BERSIH', 'CLEAN WATER SCHEMATIC'),
+         ('DIAGRAM SISTEM AIR BERSIH & AIR PANAS',
+          'CLEAN & HOT WATER SCHEMATIC')]),
+    2: ('DWV', {'D', 'V'},
+        [('DIAGRAM SISTEM AIR KOTOR, AIR BEKAS & VEN',
+          'SOIL, WASTE & VENT SCHEMATIC')]),
+    3: ('RW', {'RW'}, [('DIAGRAM SISTEM AIR HUJAN', 'RAINWATER SCHEMATIC')]),
+    4: ('FP', {'SP', 'FH'},
+        [('DIAGRAM SISTEM PEMADAM KEBAKARAN', 'FIRE FIGHTING SCHEMATIC')]),
+    5: ('HVAC', {'SA', 'RA', 'EA'},
+        [('DIAGRAM SISTEM TATA UDARA', 'HVAC AIR SCHEMATIC')]),
+}
+RISER_FILE_RE = re.compile(r'-m20([1-5])-([A-Z]+)-riser-sld$')
+
 # Round G — callout / note phrases (Indonesian, English): a bilingual set
 # prints the Indonesian side only.
 TX1_CALLOUTS = [
@@ -409,12 +437,19 @@ def figures(bdir, project, drawing_pdfs):
     p = lambda s: os.path.join(bdir, f'{project}-{s}')
     bom = open(p('bom.csv'), encoding='utf-8-sig').read() \
         if os.path.exists(p('bom.csv')) else ''
-    riser = pdftext(p('riser-sld.pdf')) if os.path.exists(p('riser-sld.pdf')) \
-        else ''
+    # Consultant-draft round M — each service's sizes are read from ITS
+    # system's schematic only (CW on M-201, D on M-202): a fire or HVAC
+    # size can never satisfy a cold-water check.
+    def riser_of(slot):
+        code = RISER_SYSTEMS[slot][0]
+        f = p(f'm20{slot}-{code}-riser-sld.pdf')
+        return pdftext(f) if os.path.exists(f) else ''
     plans = ''.join(pdftext(f) for f in drawing_pdfs
                     if re.search(r'-plan-\d+-', f))
-    for svc, bomname, code in [('cold-water riser', 'Cold water', 'CW'),
-                               ('drainage stack', 'Drainage', 'D')]:
+    for svc, bomname, code, slot in [
+            ('cold-water riser', 'Cold water', 'CW', 1),
+            ('drainage stack', 'Drainage', 'D', 2)]:
+        riser = riser_of(slot)
         b = sizes(rf'{bomname} pipe riser DN(\d+)', bom)
         pl = sizes(rf'(?<![A-Z]){code}-R\d+\s*·\s*DN(\d+)', plans)
         r = sizes(rf'(?<![A-Z0-9])(\d+)-{code}-', riser)
@@ -3359,6 +3394,12 @@ def run_building(root, b):
         # A header wrapped after its ' / ' (a long title in the title-block
         # cell) reads as one line.
         t = '\n'.join(sheet_text[st])
+        # Consultant-draft round M — a long title wrapped over several lines
+        # of the title-block cell (between the TITLE and DWG NO labels) reads
+        # as one line.
+        t = re.sub(r'(?m)^TITLE\n((?:.+\n){2,}?)(?=DWG NO\b)',
+                   lambda m: 'TITLE\n' + ' '.join(m.group(1).split()) + '\n',
+                   t)
         t = re.sub(r'\s*\n\s*(?=[/&] )', ' ', t)
         t = re.sub(r'(?<=[/&])\s*\n\s*', ' ', t)
         bad = []
@@ -3510,6 +3551,95 @@ def run_building(root, b):
                  ' + '.join(hits))
         else:
             emit('U1', 'PASS', lab, 'no unplaced list')
+
+    # RS1 / RS2 (consultant-draft round M) — one riser schematic per drawn
+    # SYSTEM. RS1: every service a plan legend keys is on its system's
+    # schematic, and no schematic prints a service code of another system.
+    # RS2: the Daftar Gambar's M-2nn rows, the riser files and their title
+    # blocks agree, each on its fixed slot with its system title, and no
+    # combined 'DIAGRAM RISER MEKANIKAL' sheet is in the package.
+    lines += ['', '## RS1 / RS2 - one riser schematic per system']
+    riser_files = {}
+    for st in sorted({pg['stem'] for pg in pages}):
+        m = RISER_FILE_RE.search(st)
+        if m:
+            riser_files[int(m.group(1))] = (st, m.group(2))
+    code_slot = {c: k for k, (_, cs, _) in RISER_SYSTEMS.items() for c in cs}
+    riser_codes = {}
+    for slot, (st, fcode) in sorted(riser_files.items()):
+        txt = ''.join(pg['text'] for pg in pages if pg['stem'] == st)
+        codes = set(re.findall(r'(?<![A-Z0-9])\d+-([A-Z]{1,2})-[A-Za-z]', txt))
+        codes |= set(re.findall(r'(?<![A-Z0-9-])([A-Z]{1,2})-R\d+', txt))
+        codes &= set(code_slot)
+        riser_codes[slot] = codes
+        want_code, allowed, _ = RISER_SYSTEMS[slot]
+        foreign = sorted(codes - allowed)
+        lab = short(st, project)
+        if fcode != want_code:
+            emit('RS1', 'FAIL', lab, f'file code {fcode}, slot {slot} is '
+                 f'{want_code}')
+        elif foreign:
+            emit('RS1', 'FAIL', lab, 'prints foreign service code(s) ' +
+                 ', '.join(foreign))
+        else:
+            emit('RS1', 'PASS', lab, 'service codes printed: ' +
+                 (', '.join(sorted(codes)) or 'none (ducts / units)'))
+    for code in sorted(keyed):
+        slot = code_slot.get(code)
+        if slot is None:
+            continue
+        if slot not in riser_files:
+            emit('RS1', 'FAIL', code, 'keyed in a plan legend but '
+                 f'M-20{slot} is not issued')
+        elif slot != 5 and code not in riser_codes[slot]:
+            # An air duct tag (O300 / 400x300) carries no service code.
+            emit('RS1', 'FAIL', code, f'keyed in a plan legend but not on '
+                 f'{short(riser_files[slot][0], project)}')
+        else:
+            emit('RS1', 'PASS', code, 'on ' +
+                 short(riser_files[slot][0], project))
+    listed_m2 = sorted(nr for nr in listed
+                       if re.search(r'(^|-)M-20\d$', nr))
+    file_nums = []
+    for slot, (st, _) in sorted(riser_files.items()):
+        lab = short(st, project)
+        tbs = [pg['tb'] or {} for pg in pages if pg['stem'] == st]
+        nums = {tb.get('DWG NO') for tb in tbs}
+        titles = {norm_title(tb.get('TITLE')) for tb in tbs}
+        ok_titles = set()
+        for idn, en in RISER_SYSTEMS[slot][2]:
+            ok_titles |= {norm_title(f'{idn} / {en}'), norm_title(idn),
+                          norm_title(en)}
+        ev = []
+        if len(nums) != 1 or not re.search(rf'(^|-)M-20{slot}$',
+                                            next(iter(nums)) or ''):
+            ev.append(f'title-block number(s) {sorted(str(n) for n in nums)}'
+                      f', want M-20{slot}')
+        else:
+            file_nums.append(next(iter(nums)))
+        if not titles <= ok_titles:
+            ev.append(f'title(s) {sorted(str(t) for t in titles)} not the '
+                      "system's")
+        emit('RS2', 'FAIL' if ev else 'PASS', lab,
+             '; '.join(ev) or f'{next(iter(nums))}, system title on '
+             f'{len(tbs)} page(s)')
+    if sorted(file_nums) != listed_m2:
+        emit('RS2', 'FAIL', 'register', f'Daftar Gambar M-20n rows '
+             f'{listed_m2} vs riser files {sorted(file_nums)}')
+    else:
+        emit('RS2', 'PASS' if listed_m2 else 'N-A', 'register',
+             f'M-20n rows = riser files: {listed_m2}')
+    combined = [short(pg['stem'], project) for pg in pages
+                if (pg['stem'].endswith('-riser-sld')
+                    and not RISER_FILE_RE.search(pg['stem']))
+                or 'DIAGRAM RISER MEKANIKAL' in pg['text']
+                or 'MECHANICAL RISER' in pg['text']]
+    if combined:
+        emit('RS2', 'FAIL', 'combined riser', 'a combined mechanical riser '
+             'is in the package: ' + ', '.join(sorted(set(combined))))
+    else:
+        emit('RS2', 'PASS', 'combined riser', 'no combined mechanical riser '
+             'sheet in the package')
 
     # SY1 (consultant-draft round I) — every symbol kind a plan / detail /
     # electrical layout draws (its DXF's `999 SYMBOL <key> <code>` comments,
