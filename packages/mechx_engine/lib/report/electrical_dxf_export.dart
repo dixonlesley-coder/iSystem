@@ -364,13 +364,18 @@ String electricalSldToDxf({
   ElectricalProject? project,
   ElectricalSystemResult? result,
   SldSheet? sheet,
-  String diagramTitle = 'ELECTRICAL SINGLE-LINE DIAGRAM',
+  String? diagramTitle,
   bool overview = false,
   bool sourceChain = false,
   DrawingChrome? chrome,
   String? projectName,
   SldDxfLayers layers = SldDxfLayers.electrical,
 }) {
+  // Consultant-draft round N-2 — the fallbacks print in the sheet's
+  // drawing language (the chrome's); a chrome-less (legacy, non-issued)
+  // export keeps its English placeholder.
+  final fallbackStrings = _fallbackStrings(chrome);
+  diagramTitle ??= fallbackStrings.header(DwgText.titleElectricalSingleLine);
   assert(sheet != null || (project != null && result != null),
       'electricalSldToDxf needs either a prebuilt sheet or project+result');
   final d = _Dxf()..begin();
@@ -384,7 +389,10 @@ String electricalSldToDxf({
               result: result!,
               sourceChain: sourceChain,
               language: chrome?.language ?? kDefaultDrawingLanguage)
-          : buildElectricalSld(project: project!, result: result!));
+          : buildElectricalSld(
+              project: project!,
+              result: result!,
+              language: chrome?.language ?? kDefaultDrawingLanguage));
   // [projectName] overrides the derived name — a prebuilt sheet (mechanical
   // riser) carries no [project], so the app passes the live name to avoid the
   // `Untitled project` placeholder (N2). Null / empty ⇒ the derived name.
@@ -392,7 +400,7 @@ String electricalSldToDxf({
       ? projectName
       : (project?.name.isNotEmpty ?? false)
           ? project!.name
-          : 'Untitled project';
+          : _fallbackStrings(chrome).note(DwgText.untitledProject);
   final sheetResolved = _emitSldPage(d, built,
       diagramTitle: diagramTitle, chrome: chrome, pname: pname, layers: layers);
   d.end();
@@ -407,11 +415,16 @@ String electricalSldToDxf({
 /// single-sheet [electricalSldToDxf] output.
 String sldSheetsToDxfSet(
   List<SldSheet> sheets, {
-  String diagramTitle = 'SINGLE-LINE DIAGRAM',
+  String? diagramTitle,
   DrawingChrome? chrome,
   String? projectName,
   SldDxfLayers layers = SldDxfLayers.electrical,
 }) {
+  // Consultant-draft round N-2 — the fallbacks print in the sheet's
+  // drawing language (the chrome's); a chrome-less (legacy, non-issued)
+  // export keeps its English placeholder.
+  final fallbackStrings = _fallbackStrings(chrome);
+  diagramTitle ??= fallbackStrings.header(DwgText.titleSingleLine);
   if (sheets.length <= 1) {
     return electricalSldToDxf(
         sheet: sheets.isEmpty
@@ -432,7 +445,7 @@ String sldSheetsToDxfSet(
   final d = _Dxf()..begin();
   final pname = (projectName != null && projectName.isNotEmpty)
       ? projectName
-      : 'Untitled project';
+      : _fallbackStrings(chrome).note(DwgText.untitledProject);
   final resolved = <SldSheet>[];
   var x = 0.0;
   for (var i = 0; i < sheets.length; i++) {
@@ -850,3 +863,10 @@ String powerOneLineToDxf(PowerOneLine oneLine) {
   d.end();
   return d.toString();
 }
+
+
+/// Consultant-draft round N-2 — the strings a title / project-name FALLBACK
+/// prints in: the chrome's drawing language; no chrome (a legacy, non-issued
+/// export) ⇒ English, so those exports keep their placeholder.
+DrawingStrings _fallbackStrings(DrawingChrome? chrome) =>
+    DrawingStrings(chrome?.language ?? DrawingLanguage.english);

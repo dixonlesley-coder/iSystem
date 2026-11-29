@@ -31,6 +31,7 @@ import '../standards/sni.dart'
 import '../units.dart' show Length;
 import 'electrical_sld_drawing.dart' show cableRunLabel;
 import 'plan_symbols.dart' show planLengthLabel;
+import 'power_oneline_text.dart';
 import 'report_blocks.dart';
 import 'report_strings.dart';
 
@@ -798,24 +799,8 @@ String buildElectricalCalcReport(ElectricalCalcReportData data,
 // leaves anything else (a user-named node, a numeric sub) verbatim. The
 // interlock sentences stay EN but carry the explicit English-note lead in ID,
 // like the warnings section.
-const Map<String, RptStringKey> _oneLineLabelKeys = {
-  'Main LV bus': RptStringKey.olMainLvBus,
-  'Main panel': RptStringKey.olMainPanel,
-  'PLN utility': RptStringKey.olPlnUtility,
-  'Generator': RptStringKey.olGenerator,
-  'Essential bus': RptStringKey.olEssentialBus,
-  'Hybrid inverter': RptStringKey.olHybridInverter,
-  'Solar array': RptStringKey.olSolarArray,
-  'Battery': RptStringKey.olBattery,
-  'PV inverter': RptStringKey.olPvInverter,
-  'Battery inverter': RptStringKey.olBatteryInverter,
-  'UPS / critical bus': RptStringKey.olUpsCriticalBus,
-};
-
-String _oneLineLabel(String label, ReportStrings strings) {
-  final key = _oneLineLabelKeys[label];
-  return key == null ? label : strings(key);
-}
+String _oneLineLabel(String label, ReportStrings strings) =>
+    powerOneLineLabelText(label, strings);
 
 /// A MANUAL changeover node is drawn 'COS' with the ATS kind — its tag must
 /// read (COS), never (ATS).
@@ -824,30 +809,8 @@ String _oneLineKindLabel(PowerNode node, ReportStrings strings) =>
         ? strings(RptStringKey.pnCos)
         : powerNodeKindLabel(node.kind, strings);
 
-final RegExp _voltsLv = RegExp(r'^([0-9.,]+) V LV$');
-
-String _oneLineSub(String sub, ReportStrings strings) {
-  if (sub == 'manual changeover') {
-    return strings(RptStringKey.olManualChangeover);
-  }
-  if (sub == 'transfer switch') return strings(RptStringKey.olTransferSwitch);
-  // Round 30 (report-parity-2-5) — the genset caption's mode word.
-  for (final (word, key) in [
-    (' kVA Prime (continuous)', RptStringKey.olGenPrime),
-    (' kVA Standby', RptStringKey.olGenStandby),
-  ]) {
-    final i = sub.indexOf(word);
-    if (i >= 0) {
-      return '${sub.substring(0, i)} kVA ${strings(key)}'
-          '${sub.substring(i + word.length)}';
-    }
-  }
-  final m = _voltsLv.firstMatch(sub);
-  if (m != null) {
-    return strings.format(RptStringKey.olVoltsLv, {'v': m.group(1)});
-  }
-  return sub;
-}
+String _oneLineSub(String sub, ReportStrings strings) =>
+    powerOneLineSubText(sub, strings);
 
 
 /// Round 39 (elec-reports-parity-4) — the report's cable cell: the board

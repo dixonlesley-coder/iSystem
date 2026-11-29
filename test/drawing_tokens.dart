@@ -19,6 +19,8 @@ import 'package:mechx_engine/network/network.dart' show NodeComponent;
 import 'package:mechx_engine/report/drawing_strings.dart';
 import 'package:mechx_engine/report/plan_annotation_layout.dart'
     show planOverlapWarning;
+import 'package:mechx_engine/report/report_strings.dart'
+    show ReportStrings, RptStringKey;
 import 'package:mechx_engine/report/sld_sheet.dart' show sldLegibilityWarning;
 
 /// The part of a bilingual stamp a reader of [language] sees first (the
@@ -70,10 +72,19 @@ Map<String, Object?> drawingTokensFor(DrawingLanguage language,
     ],
     // `DrawingChrome.sheetCounter` (a literal until round N-4).
     'sheetCounter': '{i} of {n}',
-    // The E-201 incomer line (a literal until round N-2).
-    'incomer': 'Incomer',
-    // The genset's backed share (a literal until round N-2).
-    'backs': 'backs {a} of {b} kW ({p}%)',
+    // Round N-2 — the E-201 incomer line's lead word, the genset's backed
+    // share and the SLD-family words the pre-check matches, all from the
+    // drawing string table.
+    'incomer': t.note(DwgText.elIncomerLine).split(' ').first,
+    'backs': t.note(DwgText.elBacks),
+    'legendEssential': t.note(DwgText.elCodeEssential),
+    'totalWord': t.note(DwgText.elTotal),
+    'connected': t.header(DwgText.elConnected),
+    'sheets': t.header(DwgText.elSheets),
+    'essentialBus': ReportStrings.forDrawing(language)(
+        RptStringKey.olEssentialBus),
+    'demandWord': t.note(DwgText.p1PhDemand),
+    'gensetBasis': t.note(DwgText.p1PhGensetBasis),
     'branches': t.callout(DwgText.branchesHeader),
     'roof': t.callout(DwgText.levelRoof),
     'pipeKeyTitle': t.header(DwgText.pipeKeyTitle),

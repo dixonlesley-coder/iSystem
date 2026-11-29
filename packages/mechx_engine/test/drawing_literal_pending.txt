@@ -92,17 +92,7 @@ drawing_chrome | Solid line
 drawing_chrome | Sprinkler
 drawing_chrome | Supply air
 drawing_chrome | Vent
-electrical_dxf_export | ELECTRICAL SINGLE-LINE DIAGRAM
-electrical_dxf_export | SINGLE-LINE DIAGRAM
-electrical_dxf_export | Untitled project
-electrical_pagination | ELECTRICAL SINGLE-LINE DIAGRAM
-electrical_pagination | TANPA PANEL, DI ATAS:\t{}
-electrical_pagination | TANPA PANEL, DI BAWAH:\t{}
-electrical_pagination | Untitled project
-electrical_pdf_export | ELECTRICAL SINGLE-LINE DIAGRAM
-electrical_pdf_export | SINGLE-LINE DIAGRAM
 electrical_pdf_export | Sheet {} of {}
-electrical_pdf_export | Untitled project
 electrical_plan_export | Cable
 electrical_plan_export | Feeder {} (lembar lain)
 electrical_plan_export | Kabel
@@ -111,120 +101,6 @@ electrical_plan_export | Untitled project
 electrical_plan_export | dari
 electrical_plan_export | {} beban belum ditempatkan (panel di lembar ini)
 electrical_plan_export | {} beban belum ditempatkan (panel tanpa lembar)
-electrical_sld_drawing |   ·  imbalance {}%
-electrical_sld_drawing |  · LANJUTAN W{}-W{}
-electrical_sld_drawing |  · W1-W{} (LANJUT)
-electrical_sld_drawing |  · clipped
-electrical_sld_drawing |  · no-OL trip (fire)
-electrical_sld_drawing | (LANJUTAN / CONTINUED)
-electrical_sld_drawing | +{} more
-electrical_sld_drawing | Air circuit breaker
-electrical_sld_drawing | Automatic transfer switch
-electrical_sld_drawing | Automatic transfer switch (mains / genset)
-electrical_sld_drawing | BATTERY
-electrical_sld_drawing | BATTERY {} kWh
-electrical_sld_drawing | Board
-electrical_sld_drawing | Board on the genset-backed (essential) supply
-electrical_sld_drawing | Breaker In above the cable Iz - conductor unprotected
-electrical_sld_drawing | Breaking capacity Icu
-electrical_sld_drawing | Bus coupler, normally open (sections never paralleled)
-electrical_sld_drawing | CADANGAN (spare)
-electrical_sld_drawing | Capacitor bank (LV bus)
-electrical_sld_drawing | Capacitor-bank current (excluded from the TOTAL balance)
-electrical_sld_drawing | Curve {}
-electrical_sld_drawing | DAYA
-electrical_sld_drawing | DEMAND {} kVA > DECLARED {} kVA
-electrical_sld_drawing | DEVICE
-electrical_sld_drawing | Demand current with / without the board diversity factor
-electrical_sld_drawing | Direct-on-line starter
-electrical_sld_drawing | Distribution board / bus
-electrical_sld_drawing | Earth
-electrical_sld_drawing | Earth-fault loop too high - no disconnection in time (ADS)
-electrical_sld_drawing | Essential
-electrical_sld_drawing | Essential / emergency supply
-electrical_sld_drawing | FEEDER (KABEL · PENGAMAN · PANJANG)
-electrical_sld_drawing | Finished floor level (m)
-electrical_sld_drawing | GENSET SUPPLY{}
-electrical_sld_drawing | GENSET {} kVA
-electrical_sld_drawing | GENSET{}
-electrical_sld_drawing | GRUP
-electrical_sld_drawing | General / mixed trip
-electrical_sld_drawing | Icu below the bus fault: back-up (cascade) protection by the upstream device required
-electrical_sld_drawing | Incomer {}{}{}  {}  {}V  Cu bus {}{}  demand {}
-electrical_sld_drawing | KETERANGAN
-electrical_sld_drawing | LV SECTION {}
-electrical_sld_drawing | LV main
-electrical_sld_drawing | LV main section
-electrical_sld_drawing | MV main
-electrical_sld_drawing | Manual changeover switch (mains / genset)
-electrical_sld_drawing | Metering current transformer (x/5A)
-electrical_sld_drawing | Miniature circuit breaker
-electrical_sld_drawing | Motor / high-inrush trip
-electrical_sld_drawing | Moulded-case circuit breaker
-electrical_sld_drawing | Normal
-electrical_sld_drawing | Normal supply
-electrical_sld_drawing | PANEL
-electrical_sld_drawing | PANEL UTAMA TEGANGAN MENENGAH
-electrical_sld_drawing | PANEL UTAMA TEGANGAN RENDAH
-electrical_sld_drawing | PENGHANTAR
-electrical_sld_drawing | PLN MV STATION {} kV{}
-electrical_sld_drawing | PLN utility
-electrical_sld_drawing | PVC conduit, outer diameter mm
-electrical_sld_drawing | Panel metering instruments
-electrical_sld_drawing | Power one-line - {}
-electrical_sld_drawing | Pump control panel
-electrical_sld_drawing | Residual current device (rated mA, RCD type)
-electrical_sld_drawing | Resistive / lighting trip
-electrical_sld_drawing | Reversing starter
-electrical_sld_drawing | Run on cable tray / ladder
-electrical_sld_drawing | SOLAR PV SUPPLY{}
-electrical_sld_drawing | SOLAR PV {} kWp
-electrical_sld_drawing | Service transformer (MV / LV)
-electrical_sld_drawing | Soft starter
-electrical_sld_drawing | Source
-electrical_sld_drawing | Specify a 100 % Ics device (service capacity below the bus fault)
-electrical_sld_drawing | Standby generator (genset)
-electrical_sld_drawing | Standby way (DF 0) - excluded from the demand
-electrical_sld_drawing | Star-delta starter
-electrical_sld_drawing | Supply source / equipment
-electrical_sld_drawing | System earthing point
-electrical_sld_drawing | TABEL {} - FEEDER PER PANEL
-electrical_sld_drawing | TERPASANG / KEBUTUHAN
-electrical_sld_drawing | TOTAL: connected = sum of the DAYA rows; demand = DAYA x DF x board div, standby ways excluded
-electrical_sld_drawing | TOTAL{}  TERPASANG / CONNECTED {}  ·  KEBUTUHAN / DEMAND{} {} / {}{}
-electrical_sld_drawing | TRAFO
-electrical_sld_drawing | TRAFO {} kVA
-electrical_sld_drawing | TRANSFORMER
-electrical_sld_drawing | Tenant kWh meter, whole-current (sub-metered board)
-electrical_sld_drawing | Tier {}
-electrical_sld_drawing | Time-delayed RCD (selective)
-electrical_sld_drawing | Utility / MV supply chain
-electrical_sld_drawing | Utility supply chain
-electrical_sld_drawing | Variable-frequency drive
-electrical_sld_drawing | Voltage drop over limit
-electrical_sld_drawing | WORST PHASE ABOVE DECLARED {} kVA
-electrical_sld_drawing | Way demand factor (rows without DF count at 1)
-electrical_sld_drawing | \bundiv\b
-electrical_sld_drawing | ^TOTAL.* TERPASANG / CONNECTED 
-electrical_sld_drawing | ^kWh direct$
-electrical_sld_drawing | backs {} of {} kW ({}%)
-electrical_sld_drawing | battery
-electrical_sld_drawing | feeds {}
-electrical_sld_drawing | from
-electrical_sld_drawing | genset
-electrical_sld_drawing | kWh direct
-electrical_sld_drawing | leads {}{}{}
-electrical_sld_drawing | range
-electrical_sld_drawing | service-capacity-below-demand
-electrical_sld_drawing | supply
-electrical_sld_drawing | transformer
-electrical_sld_drawing | {}  {}V  demand {} kW / {} kVA
-electrical_sld_drawing | {} (TIPIKAL x{})
-electrical_sld_drawing | {} WATT
-electrical_sld_drawing | {} kvar
-electrical_sld_drawing | {} · {} h autonomy
-electrical_sld_drawing | {} · {} kvar
-electrical_sld_drawing | {}\nRAISE THE SUBSCRIBED DAYA
 equipment_schedule | Air-handling (AHU / FCU / AC)
 equipment_schedule | Battery, PV & inverters
 equipment_schedule | Capacitor bank
@@ -236,7 +112,6 @@ equipment_schedule | Tanks
 equipment_schedule | Transformer
 equipment_schedule | Water heaters
 equipment_schedule | {} APFC, {} steps{}
-equipment_schedule | {} kvar
 general_notes | AIR BERSIH & AIR PANAS
 general_notes | AIR KOTOR, AIR BEKAS & AIR HUJAN
 general_notes | All sizes shown are calculated to the standards listed in the calculation report.

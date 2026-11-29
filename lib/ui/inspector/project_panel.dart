@@ -893,6 +893,14 @@ ReportStrings reportStringsFor(WidgetRef ref) =>
     ? const ReportStrings.id()
     : const ReportStrings.en();
 
+/// Consultant-draft round N-2 — the drawing language of a single-line drawn
+/// as a FIGURE inside a report: the report's own language (the app locale),
+/// never the document's set language.
+DrawingLanguage _reportFigureLanguage(WidgetRef ref) =>
+    reportStringsFor(ref).locale == ReportLocale.en
+        ? DrawingLanguage.english
+        : DrawingLanguage.indonesian;
+
 /// Gather the live design results into a calc report and write it to a Markdown
 /// file chosen by the user.
 Future<void> exportCalcReport(WidgetRef ref) => runExportGuarded(
@@ -1049,6 +1057,8 @@ Future<void> exportMepUnifiedReportPdf(WidgetRef ref) => runExportGuarded(
           breakerKaByCircuitId: breakerKaByCircuit(ref),
           adsFailedCircuitIds: adsFailedCircuitIds(ref),
           containmentByCircuitId: containmentByCircuit(ref),
+          // Round N-2 — a figure in the report prints the report's language.
+          language: _reportFigureLanguage(ref),
         ),
         caption: reportStringsFor(ref)(RptStringKey.capElecSld),
       ),
@@ -3081,6 +3091,7 @@ Future<bool> writeSubmittalPackageToDir(
             breakerKaByCircuitId: breakerKaByCircuit(ref),
             adsFailedCircuitIds: adsFailedCircuitIds(ref),
             containmentByCircuitId: containmentByCircuit(ref),
+            language: _reportFigureLanguage(ref),
           ),
           caption: reportStringsFor(ref)(RptStringKey.capElecSld),
         ),

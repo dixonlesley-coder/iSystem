@@ -87,6 +87,30 @@ TX1_HEADERS = [
     ('DENAH INSTALASI LISTRIK', 'ELECTRICAL LAYOUT'),
     ('JADWAL PERALATAN', 'EQUIPMENT SCHEDULE'),
 ]
+# Consultant-draft round N-2 — TX2: words the electrical single-line
+# family printed in English before round N-2 (must not print on a bilingual
+# / Indonesian set) and the Indonesian words of the N-2 table (must not print
+# on an English set). Grown by each language stage.
+TX2_ENGLISH = [
+    'Incomer', 'Cu bus', 'demand', 'imbalance', 'clipped', 'leads',
+    'no-OL', 'backs', 'autonomy', 'CADANGAN (spare)', 'Utility supply',
+    'earthing point', 'Normal supply', 'emergency supply', 'Finished floor',
+    'circuit breaker', 'Breaking capacity', 'Voltage drop',
+    'Residual current', 'outer diameter', 'cable tray', 'Panel metering',
+    'Tier', 'more', 'TYPICAL', 'MV STATION', 'GENSET SUPPLY', 'SOLAR PV',
+    'BATTERY', 'TRANSFORMER', 'LV main', 'MV main', 'LV SECTION', 'feeds',
+    'Power one-line', 'Standby', 'NO BOARDS', 'Main LV bus',
+    'Essential bus', 'genset basis', 'start dip', 'transfer switch',
+    'manual changeover',
+]
+TX2_INDONESIAN = [
+    'Incoming', 'Busbar Cu', 'kebutuhan', 'selisih fasa', 'klem',
+    'kabel motor', 'mem-backup', 'otonomi', 'CADANGAN', 'Esensial',
+    'Sumber', 'Pembumian', 'Kurva', 'Tingkat', 'lagi', 'TIPIKAL', 'GARDU',
+    'SUPLAI', 'PLTS', 'BATERAI', 'panel utama', 'SEKSI', 'memasok',
+    'Diagram daya', 'Siaga', 'TANPA PANEL', 'GRUP', 'PENGHANTAR', 'LANJUT',
+]
+
 # Consultant-draft round M — the riser SYSTEMS: slot -> (file code, the
 # service codes the system's schematic may print, its title pairs).
 RISER_SYSTEMS = {
@@ -142,8 +166,17 @@ TOK_DEFAULTS = {
     'titleBlock': {k: k for k in TB_LABELS + TB_OPTIONAL},
     'revTable': ['REV', 'DATE', 'DESCRIPTION'],
     'sheetCounter': '{i} of {n}',
-    'incomer': 'Incomer',
-    'backs': 'backs {a} of {b} kW ({p}%)',
+    # Round N-2 - the electrical single-line family prints in the set's
+    # language (bilingual: Indonesian body text, ID / EN headers).
+    'incomer': 'Incoming',
+    'backs': 'mem-backup {a} dari {b} kW ({p}%)',
+    'legendEssential': 'Esensial',
+    'totalWord': 'TOTAL',
+    'connected': 'TERPASANG / CONNECTED',
+    'sheets': 'LEMBAR / SHEETS',
+    'essentialBus': 'Busbar esensial',
+    'demandWord': 'kebutuhan',
+    'gensetBasis': 'basis genset',
     'branches': 'CABANG',
     'roof': 'ATAP',
     'pipeKeyTitle': 'KETERANGAN PIPA / PIPE KEY',
@@ -2465,7 +2498,10 @@ def run_building(root, b):
     # colour and gated in the engine; multi-word codes are skipped.
     lines += ['', '## Item 9 - every legend code is printed on its sheet '
               '(scripted part)']
-    style = {'Normal', 'Essential', 'Source', 'Earth', 'Board'}
+    # Round N-2 - the codes print in the set's language (Indonesian on a
+    # bilingual set).
+    style = {'Normal', 'Essential', 'Source', 'Earth', 'Board',
+             'Esensial', 'Sumber', 'Pembumian', 'Panel'}
     for pg in pages:
         tl = pg['text'].splitlines()
         idx, on = [], False
@@ -2752,7 +2788,8 @@ def run_building(root, b):
             for n, pgp in enumerate(doc.pages, 1):
                 lab = f'{short(st, project)} p{n}'
                 txt = pdftext(pdf, n)
-                keyed = re.search(r'^\s*Essential - ', txt, re.M) is not None
+                keyed = re.search(r'^\s*' + re.escape(TOK['legendEssential'])
+                                  + ' - ', txt, re.M) is not None
                 drawn = bool(red_strokes(pgp))
                 if keyed and not drawn:
                     emit(9, 'FAIL', lab, 'legend keys "Essential" but no '
@@ -2769,7 +2806,8 @@ def run_building(root, b):
     ov = [f for f in pdfs if stem_of(f).endswith('-electrical-overview-sld')]
     if pol and ov:
         t5 = pdftext(pol[0]).replace('\n', ' ')
-        m = re.search(r'Essential bus\s+(?:demand\s+)?([\d.]+) kVA', t5)
+        m = re.search(re.escape(TOK['essentialBus']) + r'\s+(?:'
+                      + re.escape(TOK['demandWord']) + r'\s+)?([\d.]+) kVA', t5)
         if not m:
             emit(24, 'N-A', 'E-501', 'no essential bus on the power one-line')
         else:
@@ -2780,7 +2818,8 @@ def run_building(root, b):
             want = float(m.group(1))
             ok = any(abs(k - want) < 1e-6 for k in kvas) or \
                 (kvas and abs(sum(kvas) - want) < 0.051)
-            basis = re.search(r'genset basis ([\d.]+) kVA', t5)
+            basis = re.search(re.escape(TOK['gensetBasis'])
+                              + r' ([\d.]+) kVA', t5)
             emit(24, 'PASS' if ok else 'FAIL', 'E-501 vs E-301',
                  f'E-501 essential bus demand {want:g} kVA; E-301 essential '
                  f'board(s) {kvas}'
@@ -2918,7 +2957,8 @@ def run_building(root, b):
                 ls = [l.strip() for l in t.splitlines()]
                 return (sum(1 for l in ls if re.match(r'^\d+A \dP · ', l))
                         + sum(int(m.group(1)) - 1 for l in ls for m in
-                              [re.match(r'^\S+\.\.\S+ \(TIPIKAL x(\d+)\)$',
+                              [re.match(r'^\S+\.\.\S+ \((?:TIPIKAL|TYPICAL) '
+                                        r'x(\d+)\)$',
                                         l)] if m))
             cnt = [nboards(q['text']) for q in chunk]
             full = max(cnt)
@@ -2926,7 +2966,7 @@ def run_building(root, b):
             # genset) is width-bound by the spine: it is filled first-fit and
             # judged on the pages without it.
             def spine(q):
-                return re.search(r'\b(PLN|GENSET|TRANSFORMER)\b',
+                return re.search(r'\b(PLN|GENSET|TRANSFORMER|TRAFO)\b',
                                  q['text']) is not None
             free = [c for q, c in zip(chunk, cnt) if not spine(q)]
             full = max(free) if free else full
@@ -2966,9 +3006,11 @@ def run_building(root, b):
     lines += ['', '## Item 21 - panel-schedule TOTAL = sum of the DAYA rows '
               '(E-201 / E-601)']
     row_re = re.compile(r'^W(\d+)\s.*?\s(\d{1,3}(?:\.\d{3})*) WATT\b')
-    tot_re = re.compile(r'^TOTAL(?: \(W1-W(\d+)(?:, LEMBAR / SHEETS '
-                        r'(\d+)-(\d+))?\))?\s+(.*)$')
-    con_re = re.compile(r'TERPASANG / CONNECTED (\d{1,3}(?:\.\d{3})*) WATT')
+    tot_re = re.compile('^' + re.escape(TOK['totalWord'])
+                        + r'(?: \(W1-W(\d+)(?:, ' + re.escape(TOK['sheets'])
+                        + r' (\d+)-(\d+))?\))?\s+(.*)$')
+    con_re = re.compile(re.escape(TOK['connected'])
+                        + r' (\d{1,3}(?:\.\d{3})*) WATT')
     for pdf in pdfs:
         st = stem_of(pdf)
         if not (st.endswith('-electrical-sld') or
@@ -3605,6 +3647,40 @@ def run_building(root, b):
             emit('TX1', 'FAIL', lab, '; '.join(sorted(set(bad))[:4]))
         else:
             emit('TX1', 'PASS', lab, f'{lang}; titles upper-case')
+
+    # TX2 (consultant-draft round N-2) — no residual word of the OTHER
+    # language on the electrical single-line family (E-201 detail, E-301
+    # overview, E-401 riser, E-501 power one-line, E-601 panel schedules):
+    # their body text prints one language (Indonesian on a bilingual set),
+    # so an English phrase the builders composed before round N-2 must not
+    # appear on a bilingual / Indonesian set, nor an Indonesian one on an
+    # English set. The lexicon grows with each language stage; title-block
+    # rows (project data) are skipped.
+    lines += ['', '## TX2 - no residual word of the other language '
+              '(electrical single-line family)']
+    tx2_stems = ('-electrical-sld', '-electrical-overview-sld',
+                 '-electrical-riser', '-electrical-power-one-line',
+                 '-panel-schedules')
+    tb_keys = tuple(tb_label(k) for k in TB_LABELS + TB_OPTIONAL)
+    for st in sorted(sheet_text):
+        if not st.endswith(tx2_stems):
+            continue
+        lab = short(st, project)
+        lex = TX2_ENGLISH if lang in ('bilingual', 'id') else TX2_INDONESIAN
+        hits = []
+        for ln in '\n'.join(sheet_text[st]).splitlines():
+            if ln.strip().startswith(tb_keys):
+                continue
+            for w in lex:
+                if re.search(r'(?<![A-Za-z])' + re.escape(w) +
+                             r'(?![A-Za-z])', ln):
+                    hits.append(f'"{w}" in "{ln.strip()[:60]}"')
+        if hits:
+            emit('TX2', 'FAIL', lab, '; '.join(sorted(set(hits))[:4]))
+        else:
+            emit('TX2', 'PASS', lab, f'{lang}: no residual '
+                 f'{"English" if lang != "en" else "Indonesian"} word '
+                 f'({len(lex)} checked)')
 
     # SF1 (consultant-draft round H) — sheet fill: on every issued plan and
     # electrical layout the drawing's stroked extent fills at least

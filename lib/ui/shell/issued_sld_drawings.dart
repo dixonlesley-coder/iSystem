@@ -253,7 +253,10 @@ IssuedSldDrawing? issuedPowerOneLine(WidgetRef ref) {
   final heading = drawingSeriesTitle(DrawingSeries.electricalPowerOneLine,
             language: ref.read(documentControlProvider).drawingLanguage);
   return IssuedSldDrawing(
-    pages: [buildPowerOneLineSheet(oneLine)],
+    pages: [
+      buildPowerOneLineSheet(oneLine,
+          language: ref.read(documentControlProvider).drawingLanguage),
+    ],
     title: 'iSystem power one-line',
     diagramTitle: heading,
     chrome: issuedSldChrome(ref, DrawingSeries.electricalPowerOneLine),

@@ -7,6 +7,8 @@
 /// Zero Flutter imports.
 library;
 
+import '../report/drawing_strings.dart'
+    show DrawingLanguage, DrawingStrings, DwgText;
 import '../units.dart';
 import 'earthing.dart' show EarthingResult, GroundingResult, RcdSpec;
 import 'load_kind.dart' show LoadKind;
@@ -284,11 +286,20 @@ const String kIncomerOverRangeToken = 'OVER RANGE';
 /// canvas card): `' OVER RANGE (needs 4330A)'` for a saturated incomer
 /// ([IncomerResult.overRange]), `''` otherwise. [withNeeds] false drops the
 /// needed-current figure for space-limited labels.
-String incomerOverRangeSuffix(IncomerResult incomer, {bool withNeeds = true}) {
+///
+/// Consultant-draft round N-2 — an issued drawing passes its [language]: the
+/// mark and the needed-current note then come from the drawing string table
+/// (`DI ATAS RENTANG (perlu 4330A)` on an Indonesian / bilingual sheet).
+/// Null (every non-drawing surface) ⇒ the English token, byte-identical.
+String incomerOverRangeSuffix(IncomerResult incomer,
+    {bool withNeeds = true, DrawingLanguage? language}) {
   if (!incomer.overRange) return '';
-  if (!withNeeds) return ' $kIncomerOverRangeToken';
+  final t = language == null ? null : DrawingStrings(language);
+  final mark = t?.note(DwgText.elOverRange) ?? kIncomerOverRangeToken;
+  if (!withNeeds) return ' $mark';
   final a = incomer.sizingCurrent!.amperes;
   final needs = a == a.roundToDouble() ? a.toInt().toString() : a.toStringAsFixed(1);
+  if (t != null) return ' $mark (${t.note(DwgText.elNeeds, {'a': needs})})';
   return ' $kIncomerOverRangeToken (needs ${needs}A)';
 }
 

@@ -46,7 +46,7 @@ void main() {
 
   group('S1 power one-line captions never run into the next symbol', () {
     test('the MV utility caption wraps inside its column', () {
-      final sheet = buildPowerOneLineSheet(twAdv.powerOneLine!);
+      final sheet = buildPowerOneLineSheet(twAdv.powerOneLine!, language: DrawingLanguage.english);
       final gen = sheet.prims.whereType<SldCircle>().toList();
       expect(gen, isNotEmpty);
       final texts = _labels(sheet).map((l) => l.text).toList();
@@ -133,7 +133,7 @@ void main() {
 
     test('tower: an essential board keys Essential', () {
       final ov = buildElectricalOverview(
-          project: tw.electrical, result: twSys, sourceChain: true);
+          project: tw.electrical, result: twSys, sourceChain: true, language: DrawingLanguage.english);
       expect(ov.legend.map((e) => e.code), contains('Essential'));
     });
   });

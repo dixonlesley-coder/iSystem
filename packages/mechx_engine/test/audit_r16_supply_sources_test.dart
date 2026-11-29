@@ -23,6 +23,7 @@ import 'package:mechx_engine/electrical/panel_results.dart'
 import 'package:mechx_engine/electrical/power_factor.dart';
 import 'package:mechx_engine/electrical/sources.dart';
 import 'package:mechx_engine/electrical/supply_design.dart';
+import 'package:mechx_engine/report/drawing_strings.dart';
 import 'package:mechx_engine/report/electrical_sld_drawing.dart';
 import 'package:mechx_engine/report/equipment_schedule.dart';
 import 'package:mechx_engine/standards/puil.dart';
@@ -101,7 +102,7 @@ void main() {
       final need = math.max(kva, kw / kGeneratorPf);
       final rung = kGeneratorKva.firstWhere((k) => k >= need);
       final spine =
-          _labels(buildElectricalSourceSpine(project: p, result: sys).prims);
+          _labels(buildElectricalSourceSpine(project: p, result: sys, language: DrawingLanguage.english).prims);
       expect(spine, contains('GENSET ${rung.toInt()} kVA'));
       // Fix round 6 (C8) — the label is the backed share, not the rating.
       expect(spine, contains(_c8Share(p, sys)));
@@ -139,7 +140,7 @@ void main() {
               ? installed.toInt().toString()
               : installed.toString()));
       final spine =
-          _labels(buildElectricalSourceSpine(project: p, result: sys).prims);
+          _labels(buildElectricalSourceSpine(project: p, result: sys, language: DrawingLanguage.english).prims);
       expect(spine, contains('BATTERY'));
     });
   });
@@ -286,12 +287,12 @@ void main() {
       expect(adv.supply.transformerKva, unit);
       expect(adv.supply.units, 2);
       final spine =
-          _labels(buildElectricalSourceSpine(project: p, result: sys).prims);
+          _labels(buildElectricalSourceSpine(project: p, result: sys, language: DrawingLanguage.english).prims);
       // Round 65 r2 — one transformer per SECTION (never a paralleled pair).
       expect(spine, contains('TX-1 ${unit.toInt()} kVA'));
       expect(spine, contains('TX-2 ${unit.toInt()} kVA'));
       final h = _labels(
-          buildElectricalSourceSpine(project: p, result: sys, horizontal: true)
+          buildElectricalSourceSpine(project: p, result: sys, horizontal: true, language: DrawingLanguage.english)
               .prims);
       expect(h, contains('TRAFO-1 ${unit.toInt()} kVA'));
       expect(h, contains('TRAFO-2 ${unit.toInt()} kVA'));

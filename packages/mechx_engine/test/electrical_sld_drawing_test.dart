@@ -16,6 +16,8 @@ import 'package:mechx_engine/electrical/results.dart' show BreakerResult;
 import 'package:mechx_engine/electrical/sources.dart';
 import 'package:mechx_engine/electrical/supply_design.dart'
     show transformerKvaLadder;
+import 'package:mechx_engine/report/drawing_chrome.dart' show DrawingChrome;
+import 'package:mechx_engine/report/drawing_strings.dart';
 import 'package:mechx_engine/report/electrical_dxf_export.dart';
 import 'package:mechx_engine/report/electrical_pdf_export.dart';
 import 'package:mechx_engine/report/electrical_sld_drawing.dart';
@@ -78,7 +80,7 @@ void main() {
   );
 
   final result = computeSystem(profile, project);
-  final sheet = buildElectricalSld(project: project, result: result);
+  final sheet = buildElectricalSld(project: project, result: result, language: DrawingLanguage.english);
 
   test('emits a non-empty drawing with finite bounds', () {
     expect(sheet.isEmpty, isFalse);
@@ -110,7 +112,7 @@ void main() {
     //     land on 748 / 812 / 876. (Was 748 / 794 / 840, which left the T cell
     //     100 wide against R and S at 46 — the band read as mis-set.)
     final detail = buildElectricalSld(
-        project: project, result: result, onlyPanelId: 'MDP');
+        project: project, result: result, onlyPanelId: 'MDP', language: DrawingLanguage.english);
     final lines = detail.prims.whereType<SldLine>().toList();
     const busTop = 46.0; // _headerH
     const busBot = busTop + 3 * 20.0 + 6; // (1 header + 2 way rows) · _rowH + 6
@@ -138,11 +140,17 @@ void main() {
     final joined = texts.join('\n');
     expect(joined, contains('Incomer'));
     expect(joined, contains('MCB'));
-    // The aligned-table column headers (BRI DIAGRAM PANEL).
-    expect(joined, contains('GRUP'));
-    expect(joined, contains('PENGHANTAR'));
-    expect(joined, contains('DAYA'));
-    expect(joined, contains('KETERANGAN'));
+    // The aligned-table column headers (BRI DIAGRAM PANEL): Indonesian on
+    // the default (bilingual) set — round N-2 prints one language per cell.
+    final joinedId = buildElectricalSld(project: project, result: result)
+        .prims
+        .whereType<SldLabel>()
+        .map((t) => t.text)
+        .join('\n');
+    expect(joinedId, contains('GRUP'));
+    expect(joinedId, contains('PENGHANTAR'));
+    expect(joinedId, contains('DAYA'));
+    expect(joinedId, contains('KETERANGAN'));
     // The two cable families used appear verbatim.
     expect(joined, contains('NYM'));
     expect(joined, contains('NYY'));
@@ -204,7 +212,7 @@ void main() {
       ],
     );
     final r = computeSystem(profile, big);
-    final s = buildElectricalSld(project: big, result: r);
+    final s = buildElectricalSld(project: big, result: r, language: DrawingLanguage.english);
     final joined = s.prims.whereType<SldLabel>().map((t) => t.text).join('\n');
     expect(joined, contains('tray'), reason: 'large feeder states its route');
     expect(joined, contains('PVC'), reason: 'small ways keep conduit');
@@ -231,6 +239,7 @@ void main() {
     );
     final hpResult = computeSystem(profile, hp,
         originFaultLevel: const Current(16000), busbarClearingTimeS: 0.1);
+    // Round N-2 — the default (bilingual) set prints the Indonesian spare.
     final hpSheet = buildElectricalSld(project: hp, result: hpResult);
     final joined =
         hpSheet.prims.whereType<SldLabel>().map((t) => t.text).join('\n');
@@ -279,7 +288,7 @@ void main() {
     const empty = ElectricalProject(id: 'e', name: 'Empty');
     final emptyResult = computeSystem(profile, empty);
     final emptySheet =
-        buildElectricalSld(project: empty, result: emptyResult);
+        buildElectricalSld(project: empty, result: emptyResult, language: DrawingLanguage.english);
     expect(emptySheet.prims.whereType<SldRect>(), isEmpty);
   });
 
@@ -288,7 +297,7 @@ void main() {
     test('emits ONE block at origin with only that panel\'s ways', () {
       final detail =
           buildElectricalPanelDetail(project: project, result: result,
-              panelId: 'LP1');
+              panelId: 'LP1', language: DrawingLanguage.english);
       final joined =
           detail.prims.whereType<SldLabel>().map((t) => t.text).join('\n');
       // The filtered panel's own content is present.
@@ -304,14 +313,14 @@ void main() {
 
     test('an unknown panel id yields an empty sheet', () {
       final none = buildElectricalSld(
-          project: project, result: result, onlyPanelId: 'NOPE');
+          project: project, result: result, onlyPanelId: 'NOPE', language: DrawingLanguage.english);
       expect(none.prims.whereType<SldRect>(), isEmpty);
     });
 
     test('onlyPanelId=null is byte-identical to the default full sheet', () {
-      final a = buildElectricalSld(project: project, result: result);
+      final a = buildElectricalSld(project: project, result: result, language: DrawingLanguage.english);
       final b =
-          buildElectricalSld(project: project, result: result, onlyPanelId: null);
+          buildElectricalSld(project: project, result: result, onlyPanelId: null, language: DrawingLanguage.english);
       expect(b.prims.length, a.prims.length);
       expect(b.minX, a.minX);
       expect(b.maxX, a.maxX);
@@ -321,11 +330,11 @@ void main() {
 
   group('C5 — breaker breaking capacity (Icu kA) in the device notation', () {
     test('an omitted / empty map is byte-identical to the default sheet', () {
-      final a = buildElectricalSld(project: project, result: result);
+      final a = buildElectricalSld(project: project, result: result, language: DrawingLanguage.english);
       final b = buildElectricalSld(
-          project: project, result: result, breakerIcuKaByPanelId: null);
+          project: project, result: result, breakerIcuKaByPanelId: null, language: DrawingLanguage.english);
       final c = buildElectricalSld(
-          project: project, result: result, breakerIcuKaByPanelId: const {});
+          project: project, result: result, breakerIcuKaByPanelId: const {}, language: DrawingLanguage.english);
       String labels(SldSheet s) =>
           s.prims.whereType<SldLabel>().map((t) => t.text).join('\n');
       expect(b.prims.length, a.prims.length);
@@ -341,10 +350,10 @@ void main() {
       const map = {'MDP': 25.0};
       final mdp = buildElectricalPanelDetail(
           project: project, result: result, panelId: 'MDP',
-          breakerIcuKaByPanelId: map);
+          breakerIcuKaByPanelId: map, language: DrawingLanguage.english);
       final lp1 = buildElectricalPanelDetail(
           project: project, result: result, panelId: 'LP1',
-          breakerIcuKaByPanelId: map);
+          breakerIcuKaByPanelId: map, language: DrawingLanguage.english);
       final mdpLabels =
           mdp.prims.whereType<SldLabel>().map((t) => t.text).toList();
       // The incomer sub-line carries the kA.
@@ -367,7 +376,7 @@ void main() {
     test('a fractional Icu renders to one decimal (ASCII kA)', () {
       final d = buildElectricalPanelDetail(
           project: project, result: result, panelId: 'MDP',
-          breakerIcuKaByPanelId: const {'MDP': 15.5});
+          breakerIcuKaByPanelId: const {'MDP': 15.5}, language: DrawingLanguage.english);
       final joined =
           d.prims.whereType<SldLabel>().map((t) => t.text).join('\n');
       expect(joined, contains('15.5kA'));
@@ -433,9 +442,9 @@ void main() {
     test('a 3-phase board emits metering circles; a 1-phase board emits none',
         () {
       final mdp = buildElectricalPanelDetail(
-          project: dp, result: dpResult, panelId: 'MDP');
+          project: dp, result: dpResult, panelId: 'MDP', language: DrawingLanguage.english);
       final sp1 = buildElectricalPanelDetail(
-          project: dp, result: dpResult, panelId: 'SP1');
+          project: dp, result: dpResult, panelId: 'SP1', language: DrawingLanguage.english);
       // V / A / Hz meters → at least three circles on the 3-phase MDP.
       expect(mdp.prims.whereType<SldCircle>().length, greaterThanOrEqualTo(3));
       // The single-phase board carries no metering cluster.
@@ -445,7 +454,7 @@ void main() {
     test('a motor way with a starterType shows its ASCII control token (DOL)',
         () {
       final joined = buildElectricalPanelDetail(
-              project: dp, result: dpResult, panelId: 'MDP')
+              project: dp, result: dpResult, panelId: 'MDP', language: DrawingLanguage.english)
           .prims
           .whereType<SldLabel>()
           .map((t) => t.text)
@@ -460,7 +469,7 @@ void main() {
     test('DAYA cells read integer WATT with the dot thousands separator', () {
       final joined = dpResult.panels.keys
           .map((id) =>
-              buildElectricalPanelDetail(project: dp, result: dpResult, panelId: id)
+              buildElectricalPanelDetail(project: dp, result: dpResult, panelId: id, language: DrawingLanguage.english)
                   .prims
                   .whereType<SldLabel>()
                   .map((t) => t.text)
@@ -496,7 +505,7 @@ void main() {
       );
       final r = computeSystem(profile, withTx);
       final s =
-          buildElectricalOverview(project: withTx, result: r, sourceChain: true);
+          buildElectricalOverview(project: withTx, result: r, sourceChain: true, language: DrawingLanguage.english);
       final joined = s.prims.whereType<SldLabel>().map((t) => t.text).join('\n');
       expect(joined, contains('TRANSFORMER 630 kVA'));
     });
@@ -509,7 +518,7 @@ void main() {
       );
       final r = computeSystem(profile, withCap);
       final s =
-          buildElectricalOverview(project: withCap, result: r, sourceChain: true);
+          buildElectricalOverview(project: withCap, result: r, sourceChain: true, language: DrawingLanguage.english);
       final joined = s.prims.whereType<SldLabel>().map((t) => t.text).join('\n');
       expect(joined, contains('CAPACITOR BANK'));
       expect(joined, contains('50 kvar'));
@@ -523,13 +532,13 @@ void main() {
       const bare = ElectricalProject(id: 'b', name: 'Bare');
       final br = computeSystem(profile, bare);
       expect(
-          buildElectricalSourceSpine(project: bare, result: br).isEmpty, isTrue);
+          buildElectricalSourceSpine(project: bare, result: br, language: DrawingLanguage.english).isEmpty, isTrue);
 
       // A capacitor field alone is enough to draw the spine.
       const withCap = ElectricalProject(
         id: 's', name: 'Sources', capacitorBankKvar: 50, panels: basePanels);
       final r = computeSystem(profile, withCap);
-      final spine = buildElectricalSourceSpine(project: withCap, result: r);
+      final spine = buildElectricalSourceSpine(project: withCap, result: r, language: DrawingLanguage.english);
       expect(spine.isEmpty, isFalse);
       final joined =
           spine.prims.whereType<SldLabel>().map((t) => t.text).join('\n');
@@ -538,6 +547,7 @@ void main() {
       expect(joined, contains('PLN'));
       expect(joined, contains('CAPACITOR BANK'));
       expect(joined, isNot(contains('PANEL UTAMA')));
+      expect(joined, isNot(contains('MAIN PANEL')));
       expect(joined, isNot(contains('TRANSFORMER')));
       // It carries the Source legend entry.
       expect(spine.legend.map((e) => e.code), contains('Source'));
@@ -556,7 +566,7 @@ void main() {
       final r = computeSystem(profile, lv);
       for (final horizontal in [false, true]) {
         final spine = buildElectricalSourceSpine(
-            project: lv, result: r, horizontal: horizontal);
+            project: lv, result: r, horizontal: horizontal, language: DrawingLanguage.english);
         expect(spine.isEmpty, isFalse);
         final joined =
             spine.prims.whereType<SldLabel>().map((t) => t.text).join('\n');
@@ -569,6 +579,7 @@ void main() {
         expect(joined, isNot(contains('MVMDP')));
         expect(joined, isNot(contains('LVMDP')));
         expect(joined, isNot(contains('PANEL UTAMA')));
+        expect(joined, isNot(contains('MAIN PANEL')));
         // The earthing designation still marks the service entrance.
         expect(joined, contains(lv.earthingSystem.label));
       }
@@ -589,7 +600,7 @@ void main() {
       final kvaText = kva == kva.roundToDouble()
           ? '${kva.toInt()}'
           : kva.toStringAsFixed(1);
-      final joined = buildElectricalSourceSpine(project: dual, result: r)
+      final joined = buildElectricalSourceSpine(project: dual, result: r, language: DrawingLanguage.english)
           .prims
           .whereType<SldLabel>()
           .map((t) => t.text)
@@ -598,7 +609,14 @@ void main() {
       // Round 15 (drafting-visual-2-7) — the long MV board name wraps onto
       // two centred lines inside its box (it ran into the right border once
       // the plot fit grew it to the minimum plotted size).
-      expect(joined, contains('PANEL UTAMA\nTEGANGAN MENENGAH'));
+      // (The Indonesian board name: the default, bilingual set.)
+      expect(
+          buildElectricalSourceSpine(project: dual, result: r)
+              .prims
+              .whereType<SldLabel>()
+              .map((t) => t.text)
+              .join('\n'),
+          contains('PANEL UTAMA\nTEGANGAN MENENGAH'));
       // Round 65 r2 — a sectioned (dual) service: one transformer + one LV
       // section per section, a normally-open coupler between them.
       expect(joined, contains('TX-1 $kvaText kVA'));
@@ -637,11 +655,11 @@ void main() {
           id: 's', name: 'S', capacitorBankKvar: 50, panels: basePanels);
       final r = computeSystem(profile, p);
       final v = labels(
-          buildElectricalOverview(project: p, result: r, sourceChain: true));
+          buildElectricalOverview(project: p, result: r, sourceChain: true, language: DrawingLanguage.english));
       expect(v, contains('PLN'));
       expect(v, isNot(contains('MV STATION'))); // LV: no fabricated MV head
       final h = labels(buildElectricalSourceSpine(
-          project: p, result: r, horizontal: true));
+          project: p, result: r, horizontal: true, language: DrawingLanguage.english));
       expect(h, contains('PLN'));
       for (final j in [v, h]) {
         expect(j, isNot(contains('BATTERY')));
@@ -656,7 +674,7 @@ void main() {
       final mr = computeSystem(profile, mv);
       expect(
         labels(
-            buildElectricalOverview(project: mv, result: mr, sourceChain: true)),
+            buildElectricalOverview(project: mv, result: mr, sourceChain: true, language: DrawingLanguage.english)),
         contains('PLN MV STATION'),
       );
     });
@@ -670,10 +688,10 @@ void main() {
       );
       final r = computeSystem(profile, p);
       final v = labels(
-          buildElectricalOverview(project: p, result: r, sourceChain: true));
+          buildElectricalOverview(project: p, result: r, sourceChain: true, language: DrawingLanguage.english));
       expect(v, contains('GENSET SUPPLY 250 kVA'));
       final h = labels(buildElectricalSourceSpine(
-          project: p, result: r, horizontal: true));
+          project: p, result: r, horizontal: true, language: DrawingLanguage.english));
       expect(h, contains('GENSET 250 kVA'));
 
       const sol = ElectricalProject(
@@ -684,7 +702,7 @@ void main() {
       final sr = computeSystem(profile, sol);
       expect(
         labels(buildElectricalOverview(
-            project: sol, result: sr, sourceChain: true)),
+            project: sol, result: sr, sourceChain: true, language: DrawingLanguage.english)),
         contains('SOLAR PV SUPPLY'),
       );
     });
@@ -705,10 +723,10 @@ void main() {
       // here: the whole demand), never the rating ratio; an undersized set
       // is the genset judges' finding, not this label's.
       final v = labels(
-          buildElectricalOverview(project: small, result: r, sourceChain: true));
+          buildElectricalOverview(project: small, result: r, sourceChain: true, language: DrawingLanguage.english));
       expect(v, contains(_c8Share(small, r)));
       final h = labels(buildElectricalSourceSpine(
-          project: small, result: r, horizontal: true));
+          project: small, result: r, horizontal: true, language: DrawingLanguage.english));
       expect(h, contains(_c8Share(small, r)));
 
       // An oversized set backs the whole load — never "250% of load".
@@ -721,7 +739,7 @@ void main() {
       final br = computeSystem(profile, big);
       expect(
         labels(buildElectricalOverview(
-            project: big, result: br, sourceChain: true)),
+            project: big, result: br, sourceChain: true, language: DrawingLanguage.english)),
         contains(_c8Share(big, br)),
       );
     });
@@ -745,11 +763,11 @@ void main() {
       final expected =
           'BATTERY ${num_(sized.installedKwh.inKilowattHours)} kWh';
       final v = labels(
-          buildElectricalOverview(project: p, result: r, sourceChain: true));
+          buildElectricalOverview(project: p, result: r, sourceChain: true, language: DrawingLanguage.english));
       expect(v, contains(expected));
       expect(v, contains('LiFePO4 · 2 h autonomy'));
       final h = labels(buildElectricalSourceSpine(
-          project: p, result: r, horizontal: true));
+          project: p, result: r, horizontal: true, language: DrawingLanguage.english));
       expect(h, contains(expected));
     });
 
@@ -761,11 +779,11 @@ void main() {
       );
       final r = computeSystem(profile, p);
       final v = labels(
-          buildElectricalOverview(project: p, result: r, sourceChain: true));
+          buildElectricalOverview(project: p, result: r, sourceChain: true, language: DrawingLanguage.english));
       expect(v, contains('SOLAR PV 11 kWp')); // 20 x 550 Wp = 11 kWp
       expect(v, contains('20 x 550 Wp'));
       final h = labels(buildElectricalSourceSpine(
-          project: p, result: r, horizontal: true));
+          project: p, result: r, horizontal: true, language: DrawingLanguage.english));
       expect(h, contains('SOLAR PV 11 kWp'));
     });
 
@@ -843,7 +861,7 @@ void main() {
     );
 
     final ovResult = computeSystem(profile, ov);
-    final sheet = buildElectricalOverview(project: ov, result: ovResult);
+    final sheet = buildElectricalOverview(project: ov, result: ovResult, language: DrawingLanguage.english);
 
     test('draws one compact node (rect) per panel', () {
       expect(sheet.prims.whereType<SldRect>().length, 4);
@@ -921,7 +939,7 @@ void main() {
     test('overview PDF colours the essential branch red, normal byte-stable',
         () {
       final s = latin1.decode(electricalSldToPdf(
-          project: ov, result: ovResult, overview: true));
+          project: ov, result: ovResult, overview: true, chrome: const DrawingChrome(language: DrawingLanguage.english)));
       expect(s.startsWith('%PDF-1.4'), isTrue);
       expect(s, contains('0.80 0.13 0.13 RG')); // essential red stroke
       expect(s, contains('MDP EMERGENCY'));
@@ -929,16 +947,16 @@ void main() {
 
     test('overview DXF tags the essential branch ACI red (62 / 1)', () {
       final dxf = electricalSldToDxf(
-          project: ov, result: ovResult, overview: true);
+          project: ov, result: ovResult, overview: true, chrome: const DrawingChrome(language: DrawingLanguage.english));
       expect(dxf, contains('PP FIRE STAIRS'));
       // group code 62 with value 1 (red) appears for essential entities.
       expect(dxf, contains('62\n1\n'));
     });
 
     test('sourceChain=false is byte-identical to the default overview', () {
-      final a = buildElectricalOverview(project: ov, result: ovResult);
+      final a = buildElectricalOverview(project: ov, result: ovResult, language: DrawingLanguage.english);
       final b = buildElectricalOverview(
-          project: ov, result: ovResult, sourceChain: false);
+          project: ov, result: ovResult, sourceChain: false, language: DrawingLanguage.english);
       // Same prim count, same first/last label text, same bounds + legend.
       expect(b.prims.length, a.prims.length);
       expect(b.minX, a.minX);
@@ -946,22 +964,23 @@ void main() {
       expect(b.legend.length, a.legend.length);
       // And the PDF bytes are byte-identical (default off ⇒ no spine).
       final pa = electricalSldToPdf(
-          project: ov, result: ovResult, overview: true);
+          project: ov, result: ovResult, overview: true, chrome: const DrawingChrome(language: DrawingLanguage.english));
       final pb = electricalSldToPdf(
-          project: ov, result: ovResult, overview: true, sourceChain: false);
+          project: ov, result: ovResult, overview: true, sourceChain: false, chrome: const DrawingChrome(language: DrawingLanguage.english));
       expect(pb, equals(pa));
     });
 
     test('sourceChain=true on an UNDECLARED (LV) service prepends only the '
         'honest supply head — no fabricated TRAFO / TEGANGAN chain', () {
       final src = buildElectricalOverview(
-          project: ov, result: ovResult, sourceChain: true);
+          project: ov, result: ovResult, sourceChain: true, language: DrawingLanguage.english);
       final joined =
           src.prims.whereType<SldLabel>().map((t) => t.text).join('\n');
       expect(joined, contains('PLN'));
       expect(joined, isNot(contains('MV STATION')));
       expect(joined, isNot(contains('TRANSFORMER')));
       expect(joined, isNot(contains('TEGANGAN')));
+      expect(joined, isNot(contains('MEDIUM-VOLTAGE')));
       // No transformer winding circles: the LV head is a bowtie + earth,
       // all pure lines — no source-role circles at all.
       expect(
@@ -971,7 +990,7 @@ void main() {
           isEmpty);
       // The legend still gains the Source entry, and the head added prims.
       expect(src.legend.map((e) => e.code), contains('Source'));
-      final base = buildElectricalOverview(project: ov, result: ovResult);
+      final base = buildElectricalOverview(project: ov, result: ovResult, language: DrawingLanguage.english);
       expect(src.prims.length, greaterThan(base.prims.length));
     });
 
@@ -984,7 +1003,7 @@ void main() {
       );
       final mr = computeSystem(profile, mv);
       final src = buildElectricalOverview(
-          project: mv, result: mr, sourceChain: true);
+          project: mv, result: mr, sourceChain: true, language: DrawingLanguage.english);
       // The spine draws real single-line SYMBOLS, not boxes: the
       // transformer's TWO winding circles ⇒ ≥ 2 source circles.
       final sourceCircles = src.prims
@@ -994,8 +1013,15 @@ void main() {
       final joined =
           src.prims.whereType<SldLabel>().map((t) => t.text).join('\n');
       expect(joined, contains('PLN MV STATION'));
-      expect(joined, contains('TEGANGAN MENENGAH'));
-      expect(joined, contains('TEGANGAN RENDAH'));
+      // (The Indonesian board names: the default, bilingual set.)
+      final joinedId = buildElectricalOverview(
+              project: mv, result: mr, sourceChain: true)
+          .prims
+          .whereType<SldLabel>()
+          .map((t) => t.text)
+          .join('\n');
+      expect(joinedId, contains('TEGANGAN MENENGAH'));
+      expect(joinedId, contains('TEGANGAN RENDAH'));
       expect(joined, contains('TRANSFORMER 630 kVA'));
     });
 
@@ -1020,7 +1046,7 @@ void main() {
       );
       final gr = computeSystem(profile, withGen);
       final s = buildElectricalOverview(
-          project: withGen, result: gr, sourceChain: true);
+          project: withGen, result: gr, sourceChain: true, language: DrawingLanguage.english);
       final joined =
           s.prims.whereType<SldLabel>().map((t) => t.text).join('\n');
       expect(joined, contains('GENSET'));
@@ -1031,6 +1057,7 @@ void main() {
       // Distributed sources do NOT declare an MV service: no fabricated MV
       // main / transformer — the genset hangs off the LV head.
       expect(joined, isNot(contains('TEGANGAN MENENGAH')));
+      expect(joined, isNot(contains('MEDIUM-VOLTAGE')));
       expect(joined, isNot(contains('TRANSFORMER')));
     });
   });
@@ -1066,7 +1093,7 @@ void main() {
 
     test('sourceChain off ⇒ no earth mark, no Earth legend (byte-identical)',
         () {
-      final s = buildElectricalOverview(project: ep, result: epResult);
+      final s = buildElectricalOverview(project: ep, result: epResult, language: DrawingLanguage.english);
       expect(earthBottomBars(s), isEmpty);
       expect(s.legend.map((e) => e.code), isNot(contains('Earth')));
     });
@@ -1074,7 +1101,7 @@ void main() {
     test('sourceChain on ⇒ earth bars + Earth legend + the designation label',
         () {
       final s = buildElectricalOverview(
-          project: ep, result: epResult, sourceChain: true);
+          project: ep, result: epResult, sourceChain: true, language: DrawingLanguage.english);
       expect(earthBottomBars(s), isNotEmpty);
       expect(s.legend.map((e) => e.code), contains('Earth'));
       // The installation earthing-system designation is drawn on the spine.
@@ -1082,9 +1109,9 @@ void main() {
     });
 
     test('the riser prepends the earth mark when sourceChain is on', () {
-      final off = buildElectricalRiser(project: ep, result: epResult);
+      final off = buildElectricalRiser(project: ep, result: epResult, language: DrawingLanguage.english);
       final on = buildElectricalRiser(
-          project: ep, result: epResult, sourceChain: true);
+          project: ep, result: epResult, sourceChain: true, language: DrawingLanguage.english);
       expect(earthBottomBars(off), isEmpty);
       expect(off.legend.map((e) => e.code), isNot(contains('Earth')));
       expect(earthBottomBars(on), isNotEmpty);
@@ -1093,7 +1120,7 @@ void main() {
     });
 
     test('buildElectricalSourceSpine carries the earth mark + Earth legend', () {
-      final spine = buildElectricalSourceSpine(project: ep, result: epResult);
+      final spine = buildElectricalSourceSpine(project: ep, result: epResult, language: DrawingLanguage.english);
       expect(spine.isEmpty, isFalse);
       expect(earthBottomBars(spine), isNotEmpty);
       expect(spine.legend.map((e) => e.code), contains('Earth'));
@@ -1103,7 +1130,7 @@ void main() {
 
     test('the horizontal source spine also draws the earth mark', () {
       final spine = buildElectricalSourceSpine(
-          project: ep, result: epResult, horizontal: true);
+          project: ep, result: epResult, horizontal: true, language: DrawingLanguage.english);
       expect(earthBottomBars(spine), isNotEmpty);
       expect(
           spine.prims.whereType<SldLabel>().any((t) => t.text == 'TT'), isTrue);
@@ -1111,7 +1138,7 @@ void main() {
 
     test('the earth label is ASCII (no tofu glyphs)', () {
       final s = buildElectricalOverview(
-          project: ep, result: epResult, sourceChain: true);
+          project: ep, result: epResult, sourceChain: true, language: DrawingLanguage.english);
       for (final l in s.prims.whereType<SldLabel>()) {
         expect(l.text.contains('Ø'), isFalse, reason: l.text);
         expect(l.text.contains('²'), isFalse, reason: l.text);
@@ -1162,7 +1189,7 @@ void main() {
 
     String allLabels() => wpResult.panels.keys
         .map((id) => buildElectricalPanelDetail(
-                project: wp, result: wpResult, panelId: id)
+                project: wp, result: wpResult, panelId: id, language: DrawingLanguage.english)
             .prims
             .whereType<SldLabel>()
             .map((t) => t.text)
@@ -1186,7 +1213,7 @@ void main() {
     });
 
     test('N8 — the overview feeder label carries the feeder run length', () {
-      final ov = buildElectricalOverview(project: wp, result: wpResult);
+      final ov = buildElectricalOverview(project: wp, result: wpResult, language: DrawingLanguage.english);
       final feeder = ov.prims.whereType<SldLabel>().firstWhere(
           (l) => l.text.contains(' mm2 ') && l.text.contains('·'));
       // The LV feeder to LP-1 (24 m) reads on the feeder annotation.
@@ -1196,7 +1223,7 @@ void main() {
     test('N9 — the incomer + every DEVICE cell carry a kA from the withstand '
         'fallback (no fault-study map)', () {
       final mdp = buildElectricalPanelDetail(
-          project: wp, result: wpResult, panelId: 'MDP');
+          project: wp, result: wpResult, panelId: 'MDP', language: DrawingLanguage.english);
       final labels =
           mdp.prims.whereType<SldLabel>().map((t) => t.text).toList();
       // The incomer sub-line carries a kA.
@@ -1215,7 +1242,7 @@ void main() {
     test('N10 — the socket way carries its RCD token; the report + schedule use '
         'the same field', () {
       final lp1 = buildElectricalPanelDetail(
-          project: wp, result: wpResult, panelId: 'LP1');
+          project: wp, result: wpResult, panelId: 'LP1', language: DrawingLanguage.english);
       final joined =
           lp1.prims.whereType<SldLabel>().map((t) => t.text).join('\n');
       // The 30 mA Type A socket RCD reads on the DEVICE cell.
@@ -1228,7 +1255,7 @@ void main() {
     test('N11 — a 3-phase board prints the ADVANCED-STUDY metering spec '
         '(one CT ladder + class across both deliverables)', () {
       final mdp = buildElectricalPanelDetail(
-          project: wp, result: wpResult, panelId: 'MDP');
+          project: wp, result: wpResult, panelId: 'MDP', language: DrawingLanguage.english);
       final joined =
           mdp.prims.whereType<SldLabel>().map((t) => t.text).join('\n');
       // Round 15 (elec-props-3-ct-token-two-ladders) — the schedule token is
@@ -1261,7 +1288,7 @@ void main() {
       expect((b.ctRatio, b.ctClass), ('500/5', '0.5S'));
       // And the schedule's primary covers the board's metering current.
       final joined = buildElectricalPanelDetail(
-              project: wp, result: wpResult, panelId: 'MDP')
+              project: wp, result: wpResult, panelId: 'MDP', language: DrawingLanguage.english)
           .prims
           .whereType<SldLabel>()
           .map((t) => t.text)
@@ -1313,7 +1340,7 @@ void main() {
         ],
       );
       final r = computeSystem(profile, big);
-      final sheet = buildElectricalSld(project: big, result: r);
+      final sheet = buildElectricalSld(project: big, result: r, language: DrawingLanguage.english);
       // The incomer + both ways are MCCBs (large ratings), so no MCB curve is
       // printed and the legend seeds no "Curve X" entry from them.
       final joined =

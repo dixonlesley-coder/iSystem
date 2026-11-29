@@ -21,6 +21,7 @@ import 'package:mechx_engine/electrical/model.dart';
 import 'package:mechx_engine/electrical/panel_results.dart';
 import 'package:mechx_engine/electrical/results.dart';
 import 'package:mechx_engine/electrical/sources.dart';
+import 'package:mechx_engine/report/drawing_strings.dart';
 import 'package:mechx_engine/report/electrical_calc_report.dart';
 import 'package:mechx_engine/report/electrical_sld_drawing.dart';
 import 'package:mechx_engine/standards/puil.dart';
@@ -64,7 +65,7 @@ Part _mcb(String sku, double a, String curve, int poles,
 List<String> _labels(ElectricalProject p, ElectricalSystemResult r, String id) =>
     [
       for (final l in buildElectricalPanelDetail(
-              project: p, result: r, panelId: id)
+              project: p, result: r, panelId: id, language: DrawingLanguage.english)
           .prims
           .whereType<SldLabel>())
         l.text,

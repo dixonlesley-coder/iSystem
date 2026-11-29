@@ -46,6 +46,7 @@ import 'package:mechx_engine/units.dart';
 
 import '../../store/app_state.dart';
 import '../../store/command_store.dart' show ExportGroup, exportSheetProvider;
+import '../../store/document_control_store.dart';
 import '../../store/electrical_feed.dart';
 import '../../store/electrical_focus_store.dart';
 import '../../store/electrical_store.dart';
@@ -412,6 +413,10 @@ class _ElectricalViewState extends ConsumerState<ElectricalView> {
       building: building,
       // Round 17 — canvas/export parity: the live riser shows the supply.
       sourceChain: true,
+      // Consultant-draft round N-2 — the canvas IS the sheet: it prints in
+      // the document's drawing language (the app locale governs app chrome).
+      language: ref.watch(
+          documentControlProvider.select((d) => d.drawingLanguage)),
     );
     return _SldProjectionArea(
       sheetKey: _riserKey,

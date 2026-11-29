@@ -20,6 +20,7 @@ import 'package:mechx_engine/electrical/compute.dart';
 import 'package:mechx_engine/geometry/building.dart';
 import 'package:mechx_engine/network/network.dart';
 import 'package:mechx_engine/report/cover_sheet.dart' show buildGeneralNotesSheet;
+import 'package:mechx_engine/report/drawing_strings.dart';
 import 'package:mechx_engine/report/electrical_plan_export.dart';
 import 'package:mechx_engine/report/electrical_sld_drawing.dart';
 import 'package:mechx_engine/report/mechanical_sld_drawing.dart';
@@ -405,7 +406,9 @@ void main() {
         final reached = connectedToBox(s);
         final labels = s.prims.whereType<SldLabel>().toList();
         final gen = labels.firstWhere((l) => l.text.startsWith('GENSET'));
-        final cap = labels.firstWhere((l) => l.text == 'CAPACITOR BANK');
+        // Round N-2 — the bank's caption in the set's language (the table's).
+        final capText = const DrawingStrings().note(DwgText.elCapBank);
+        final cap = labels.firstWhere((l) => l.text == capText);
         // The genset tie: horizontal at the glyph's centre (label y + 2).
         expect(
             reached.any((l) =>

@@ -157,3 +157,20 @@ riser_tags | namedLevelCodes | data key
 riser_tags | roof | parser of user floor names
 sld_export | iSystem single-line | PDF /Title metadata (not printed)
 riser_tags | HVAC | riser-system file code (`<stem>-m205-HVAC-riser-sld`), the same in every language
+electrical_sld_drawing | breaker | placeholder name of a drawing-string entry (DwgText args map key)
+electrical_sld_drawing | chem | placeholder name of a drawing-string entry (DwgText args map key)
+electrical_sld_drawing | demand | placeholder name of a drawing-string entry (DwgText args map key)
+electrical_sld_drawing | inst | placeholder name of a drawing-string entry (DwgText args map key)
+electrical_sld_drawing | load | placeholder name of a drawing-string entry (DwgText args map key)
+electrical_sld_drawing | name | placeholder name of a drawing-string entry (DwgText args map key)
+electrical_sld_drawing | names | placeholder name of a drawing-string entry (DwgText args map key)
+electrical_sld_drawing | sources | placeholder name of a drawing-string entry (DwgText args map key)
+electrical_sld_drawing | system | placeholder name of a drawing-string entry (DwgText args map key)
+electrical_sld_drawing | range | placeholder name of a drawing-string entry (DwgText args map key)
+electrical_sld_drawing | from | placeholder name of a drawing-string entry (DwgText args map key)
+electrical_sld_drawing | mvMain | source-spine node kind (data key, not printed)
+electrical_sld_drawing | supply | source-spine node kind (data key, not printed)
+electrical_sld_drawing | transformer | source-spine node kind (data key, not printed)
+electrical_sld_drawing | service-capacity-below-demand | warning code the shortfall note gates on (not printed)
+electrical_sld_drawing | \bundiv\b | legend-trigger regex over the untranslated token undiv
+electrical_sld_drawing | TRAFO | equipment tag prefix of a section transformer (TRAFO-n, like TX-n), the same in every language

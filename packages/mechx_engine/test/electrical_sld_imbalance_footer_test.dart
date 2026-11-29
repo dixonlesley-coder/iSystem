@@ -5,6 +5,7 @@
 // stays byte-identical.
 import 'package:mechx_engine/electrical/compute.dart';
 import 'package:mechx_engine/electrical/model.dart' show ElectricalSystemInfo;
+import 'package:mechx_engine/report/drawing_strings.dart';
 import 'package:mechx_engine/report/electrical_sld_drawing.dart';
 import 'package:mechx_engine/standards/puil.dart';
 import 'package:test/test.dart';
@@ -69,7 +70,7 @@ void main() {
     expect(mdp.imbalancePercent, closeTo(25.2, 0.05));
 
     final sheet = buildElectricalPanelDetail(
-        project: project, result: result, panelId: 'MDP');
+        project: project, result: result, panelId: 'MDP', language: DrawingLanguage.english);
     final total = sheetLabels(sheet).firstWhere((t) => t.startsWith('TOTAL'));
     expect(total, contains('imbalance 25.2%'),
         reason: 'the printed TOTAL footer must carry the same imbalance % '

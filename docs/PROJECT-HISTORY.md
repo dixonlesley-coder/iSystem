@@ -3,6 +3,19 @@
 Moved out of `CLAUDE.md` (2026-11-09) so agents do not load it on every turn. Read the part you need; `CLAUDE.md` keeps the guardrails and conventions.
 
 
+- **Consultant-draft round N-2 — electrical single-line language (2026-11-28) — recorded residuals**:
+  (1) the tower's LVMDP schedule prints its 'GRUP' column head at 6.26 pt on one page (as it did
+  before round N), so it splits over two pages on a bilingual / Indonesian E-201 while the English
+  'WAY' reaches 7 pt (English E-201 32 pages vs 33); (2) E-501 localizes the model's composed
+  captions by whole-word FIXED phrases (`_kP1Phrases`, the English side the model's own phrase)
+  after the calc report's own label / sub map, not by a structured twin on `PowerOneLine`; a user
+  board name containing one of those phrases (e.g. a board named 'normal') would be translated on
+  E-501; (3) the source guard does not see a literal nested inside a string interpolation (`'${x ?
+  ' · ESSENTIAL' : ''}'`): N-2 keyed every such case in the electrical builders by hand, the scanner
+  limit stays; (4) a chrome-less (legacy, non-issued) electrical export keeps the English
+  title / project-name placeholders while its body follows the default (bilingual) language; (5) a
+  report FIGURE of the single-line follows the report locale (English / Indonesian), never the
+  bilingual set form.
 - **Consultant-draft round K — structural grid (2026-11-28) — recorded residuals**: (1) grids are
   axis-aligned to the sheet (no skewed / rotated / radial grid); (2) no bay-to-bay dimension chain
   along the bubbles; (3) a raster (PDF) sheet snaps the grid tool only to ink, not to a CAD line;

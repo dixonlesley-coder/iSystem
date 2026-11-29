@@ -67,7 +67,7 @@ void main() {
 
   test('emits a well-formed single-page PDF', () {
     final s = latin1.decode(
-        electricalSldToPdf(project: project, result: result, title: 'SLD'));
+        electricalSldToPdf(project: project, result: result, title: 'SLD', chrome: const DrawingChrome(language: DrawingLanguage.english)));
     expect(s.startsWith('%PDF-1.4'), isTrue);
     expect(s.trimRight().endsWith('%%EOF'), isTrue);
     expect(s, contains('/Type /Catalog'));
@@ -80,7 +80,7 @@ void main() {
 
   test('draws panel boxes (rect) + feeder line + labels', () {
     final s = latin1.decode(
-        electricalSldToPdf(project: project, result: result, title: 'SLD'));
+        electricalSldToPdf(project: project, result: result, title: 'SLD', chrome: const DrawingChrome(language: DrawingLanguage.english)));
     expect(s, contains(' re S')); // a stroked rectangle (panel box)
     expect(s, contains(' l S')); // the feeder line
     expect(s, contains('MDP')); // a panel label
@@ -89,7 +89,7 @@ void main() {
 
   test('renders the professional single-line content + sheet frame', () {
     final s = latin1.decode(
-        electricalSldToPdf(project: project, result: result, title: 'SLD'));
+        electricalSldToPdf(project: project, result: result, title: 'SLD', chrome: const DrawingChrome(language: DrawingLanguage.english)));
     // Title block frame text.
     expect(s, contains('ELECTRICAL SINGLE-LINE DIAGRAM'));
     expect(s, contains('Test building')); // project name in the title block
@@ -105,7 +105,7 @@ void main() {
   test('the 3-phase MDP incomer metering draws as stroked circles (beziers)',
       () {
     final s = latin1.decode(
-        electricalSldToPdf(project: project, result: result, title: 'SLD'));
+        electricalSldToPdf(project: project, result: result, title: 'SLD', chrome: const DrawingChrome(language: DrawingLanguage.english)));
     // A circle is 4 cubic-bezier ` c` ops then a stroke ` S`; the V/A/Hz
     // meters add at least three (12 bezier segments) on a 3-phase board.
     expect(' c\n'.allMatches(s).length, greaterThanOrEqualTo(12));
@@ -113,7 +113,7 @@ void main() {
 
   test('the cross-reference offsets actually point at their objects', () {
     final s = latin1.decode(
-        electricalSldToPdf(project: project, result: result));
+        electricalSldToPdf(project: project, result: result, chrome: const DrawingChrome(language: DrawingLanguage.english)));
     final sx = s.lastIndexOf('startxref');
     final xrefOffset = int.parse(
         s.substring(sx + 'startxref'.length, s.indexOf('%%EOF', sx)).trim());
@@ -127,7 +127,7 @@ void main() {
     const empty = ElectricalProject(id: 'e', name: 'Empty');
     final emptyResult = computeSystem(profile, empty);
     final s = latin1.decode(electricalSldToPdf(
-        project: empty, result: emptyResult, title: 'Empty SLD'));
+        project: empty, result: emptyResult, title: 'Empty SLD', chrome: const DrawingChrome(language: DrawingLanguage.english)));
     expect(s.startsWith('%PDF-1.4'), isTrue);
     expect(s, contains('(Empty SLD) Tj'));
     expect(s.trimRight().endsWith('%%EOF'), isTrue);
@@ -138,7 +138,7 @@ void main() {
     // pre-pagination object layout (Catalog 1, Pages 2 with one kid 3, Page 3,
     // Contents 4, Font 5).
     final s = latin1.decode(
-        electricalSldToPdf(project: project, result: result, title: 'SLD'));
+        electricalSldToPdf(project: project, result: result, title: 'SLD', chrome: const DrawingChrome(language: DrawingLanguage.english)));
     expect(s, contains('/Kids [3 0 R] /Count 1'));
     expect(s, contains('/Contents 4 0 R'));
     expect(s, contains('/F1 5 0 R'));
@@ -148,7 +148,7 @@ void main() {
 
   test('no chrome ⇒ none of the C3 title-block rows (byte-identity guard)', () {
     final s = latin1.decode(
-        electricalSldToPdf(project: project, result: result, title: 'SLD'));
+        electricalSldToPdf(project: project, result: result, title: 'SLD', chrome: const DrawingChrome(language: DrawingLanguage.english)));
     expect(s, isNot(contains('(CLIENT)')));
     expect(s, isNot(contains('(NTS @ A3)')));
     expect(s, isNot(contains('(DRAWN)')));
@@ -222,7 +222,7 @@ void main() {
       legend: [],
       supplyNote: '',
     );
-    final s = latin1.decode(electricalSldToPdf(sheet: dashedSheet));
+    final s = latin1.decode(electricalSldToPdf(sheet: dashedSheet, chrome: const DrawingChrome(language: DrawingLanguage.english)));
     // Exactly one dashed prim ⇒ one set + one reset of the dash pattern.
     expect('[4 3] 0 d'.allMatches(s).length, 1);
     expect('[] 0 d'.allMatches(s).length, 1);
@@ -235,7 +235,7 @@ void main() {
       // Without it the base-14 Helvetica falls back to StandardEncoding, where
       // byte 0xB7 is NOT the middle dot; the explicit /WinAnsiEncoding pins it.
       final s = latin1.decode(
-          electricalSldToPdf(project: project, result: result, title: 'SLD'));
+          electricalSldToPdf(project: project, result: result, title: 'SLD', chrome: const DrawingChrome(language: DrawingLanguage.english)));
       expect(s, contains('/Encoding /WinAnsiEncoding'));
     });
 
@@ -251,7 +251,7 @@ void main() {
         legend: [],
         supplyNote: '',
       );
-      final bytes = electricalSldToPdf(sheet: sheet);
+      final bytes = electricalSldToPdf(sheet: sheet, chrome: const DrawingChrome(language: DrawingLanguage.english));
       // The dot is written as the single WinAnsi byte 0xB7 (183)…
       expect(bytes, contains(0xB7));
       // …so under latin1 the literal reads back intact, NOT as 'NYY ... ? PVC'.
@@ -272,7 +272,7 @@ void main() {
         legend: [],
         supplyNote: '',
       );
-      final s = latin1.decode(electricalSldToPdf(sheet: sheet));
+      final s = latin1.decode(electricalSldToPdf(sheet: sheet, chrome: const DrawingChrome(language: DrawingLanguage.english)));
       expect(s, contains('A ? B'));
     });
 
@@ -281,7 +281,7 @@ void main() {
       // '? star-delta' or '? PVC 25'. The MDP→LP-1 detail is all ASCII + '·',
       // so no output byte is '?' (0x3f).
       final bytes =
-          electricalSldToPdfPaginated(project: project, result: result);
+          electricalSldToPdfPaginated(project: project, result: result, chrome: const DrawingChrome(language: DrawingLanguage.english));
       expect(bytes, isNot(contains(0x3f)));
     });
   });
@@ -360,7 +360,7 @@ void main() {
       expect(threeResult.order.first, 'MDP');
       expect(threeResult.order.toSet(), {'MDP', 'LP1', 'LP2'});
       final s = latin1.decode(electricalSldToPdfPaginated(
-          project: threePanels, result: threeResult));
+          project: threePanels, result: threeResult, chrome: const DrawingChrome(language: DrawingLanguage.english)));
       expect(s, contains('/Count 3'));
       expect(s, contains('/Kids [3 0 R 5 0 R 7 0 R]'));
       final pages = _pageStreams(s);
@@ -388,7 +388,7 @@ void main() {
       const empty = ElectricalProject(id: 'e', name: 'Empty');
       final emptyResult = computeSystem(profile, empty);
       final s = latin1.decode(electricalSldToPdfPaginated(
-          project: empty, result: emptyResult));
+          project: empty, result: emptyResult, chrome: const DrawingChrome(language: DrawingLanguage.english)));
       expect(s.startsWith('%PDF-1.4'), isTrue);
       expect(s, contains('/Count 1'));
       expect(s, contains('(Sheet 1 of 1)'));

@@ -23,6 +23,7 @@ import '../electrical/load_kind.dart';
 import '../electrical/power_oneline.dart';
 import '../sizing/bom.dart' show FittingType;
 import '../sizing/fire_sprinkler.dart' show FireHazardClass;
+import 'drawing_strings.dart' show DrawingLanguage;
 
 /// The two languages the reports render in. Engine-local (the app maps its own
 /// `AppLocale` onto this at the boundary when it wires the locale through).
@@ -1759,6 +1760,15 @@ class ReportStrings {
   const ReportStrings(this.locale);
   const ReportStrings.en() : locale = ReportLocale.en;
   const ReportStrings.id() : locale = ReportLocale.id;
+
+  /// Consultant-draft round N-2 — the report strings an issued DRAWING
+  /// prints in [language]: Indonesian for an Indonesian or bilingual set
+  /// (a drawing's single-language text is Indonesian when bilingual), else
+  /// English.
+  factory ReportStrings.forDrawing(DrawingLanguage language) =>
+      language == DrawingLanguage.english
+          ? const ReportStrings.en()
+          : const ReportStrings.id();
 
   Map<RptStringKey, String> get _map => switch (locale) {
         ReportLocale.en => kReportStringsEn,

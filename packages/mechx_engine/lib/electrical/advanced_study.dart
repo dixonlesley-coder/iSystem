@@ -2088,19 +2088,34 @@ Map<String, ConduitSpec> containmentByCircuitIdOf(AdvancedStudy study) => {
 /// topmost board(s) it transfers ([gensetBackedPanelIds]; empty = the whole
 /// building), on a utility service with a standby set; null otherwise. E-301
 /// / E-401 draw it on the genset tie and E-501 draws the same switch.
+///
+/// Consultant-draft round N-2 — additive structured twins for the issued
+/// sheets, which print in the drawing language: [transformerKva] is the
+/// transformer figure (`2 x 800`, null with no known rating) and the
+/// capacitor's [installed] / [recommended] the two kvar texts the English
+/// head / sub / compact strings are composed from (null when absent).
 ({
   String? transformer,
-  ({String head, String sub, String compact})? capacitor,
+  String? transformerKva,
+  ({
+    String head,
+    String sub,
+    String compact,
+    String? installed,
+    String? recommended,
+  })? capacitor,
   ({String label, List<String> boards})? transfer,
 }) serviceArrangementOf(ElectricalProject project, ElectricalSystemResult sys) {
   String n(double v) =>
       v == v.roundToDouble() ? v.toInt().toString() : v.toStringAsFixed(1);
   String? tx;
+  String? txKva;
   if (isDeclaredMvService(project) && serviceSections(project) <= 1) {
     final t = serviceTransformer(project, sys);
-    tx = (t != null && t.kva * t.units > 0)
-        ? 'TRANSFORMER ${t.units > 1 ? '${t.units} x ${n(t.kva)}' : n(t.kva)} kVA'
-        : 'TRANSFORMER';
+    txKva = (t != null && t.kva * t.units > 0)
+        ? (t.units > 1 ? '${t.units} x ${n(t.kva)}' : n(t.kva))
+        : null;
+    tx = txKva != null ? 'TRANSFORMER $txKva kVA' : 'TRANSFORMER';
   }
   final banks = installedCapacitorBanks(project);
   final installed = banks.length == 1 && banks.first.panelId == null;
@@ -2108,7 +2123,13 @@ Map<String, ConduitSpec> containmentByCircuitIdOf(AdvancedStudy study) => {
           sys.supply.demandW > 0 ? powerFactorCorrection(sys, project) : null)
       .where((b) => b.recommended)
       .firstOrNull;
-  ({String head, String sub, String compact})? cap;
+  ({
+    String head,
+    String sub,
+    String compact,
+    String? installed,
+    String? recommended,
+  })? cap;
   if (installed || rec != null) {
     final recText = rec == null
         ? null
@@ -2119,12 +2140,16 @@ Map<String, ConduitSpec> containmentByCircuitIdOf(AdvancedStudy study) => {
         head: 'CAPACITOR BANK',
         sub: recText == null ? inst : '$inst + $recText APFC rec.',
         compact: recText == null ? 'CAP $inst' : 'CAP $inst + $recText rec.',
+        installed: inst,
+        recommended: recText,
       );
     } else {
       cap = (
         head: 'APFC (RECOMMENDED)',
         sub: recText!,
         compact: 'APFC rec. $recText',
+        installed: null,
+        recommended: recText,
       );
     }
   }
@@ -2147,7 +2172,12 @@ Map<String, ConduitSpec> containmentByCircuitIdOf(AdvancedStudy study) => {
       ],
     );
   }
-  return (transformer: tx, capacitor: cap, transfer: transfer);
+  return (
+    transformer: tx,
+    transformerKva: txKva,
+    capacitor: cap,
+    transfer: transfer,
+  );
 }
 
 /// Round 23 (elec-drafting-2-2) — the power one-line's utility sub-label on a

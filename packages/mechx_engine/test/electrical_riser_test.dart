@@ -5,6 +5,7 @@ import 'package:mechx_engine/electrical/geo_length.dart' show LayoutPos;
 import 'package:mechx_engine/electrical/load_kind.dart';
 import 'package:mechx_engine/electrical/model.dart';
 import 'package:mechx_engine/geometry/building.dart';
+import 'package:mechx_engine/report/drawing_strings.dart';
 import 'package:mechx_engine/report/electrical_sld_drawing.dart';
 import 'package:mechx_engine/standards/puil.dart';
 import 'package:mechx_engine/units.dart';
@@ -107,7 +108,7 @@ void main() {
 
   test('emits one rect per panel + finite bounds', () {
     final sheet = buildElectricalRiser(
-        project: project, result: result, building: building);
+        project: project, result: result, building: building, language: DrawingLanguage.english);
     expect(sheet.isEmpty, isFalse);
     expect(sheet.prims.whereType<SldRect>().length, project.panels.length);
     expect(sheet.minX.isFinite && sheet.maxX.isFinite, isTrue);
@@ -117,7 +118,7 @@ void main() {
 
   test('panels stack by true elevation: higher floor => smaller y', () {
     final sheet = buildElectricalRiser(
-        project: project, result: result, building: building);
+        project: project, result: result, building: building, language: DrawingLanguage.english);
     double yOf(String name) => sheet.prims
         .whereType<SldLabel>()
         .firstWhere((l) => l.bold && l.text.contains(name))
@@ -129,7 +130,7 @@ void main() {
 
   test('the unplaced panel still renders (falls to a tier, no throw)', () {
     final sheet = buildElectricalRiser(
-        project: project, result: result, building: building);
+        project: project, result: result, building: building, language: DrawingLanguage.english);
     final joined =
         sheet.prims.whereType<SldLabel>().map((t) => t.text).join('\n');
     expect(joined, contains('PP UNPLACED'));
@@ -137,7 +138,7 @@ void main() {
 
   test('the gutter carries the floor names + FFL elevations', () {
     final sheet = buildElectricalRiser(
-        project: project, result: result, building: building);
+        project: project, result: result, building: building, language: DrawingLanguage.english);
     final joined =
         sheet.prims.whereType<SldLabel>().map((t) => t.text).join('\n');
     expect(joined, contains('Ground'));
@@ -151,8 +152,8 @@ void main() {
 
   test('essential propagation matches the overview', () {
     final riser = buildElectricalRiser(
-        project: project, result: result, building: building);
-    final overview = buildElectricalOverview(project: project, result: result);
+        project: project, result: result, building: building, language: DrawingLanguage.english);
+    final overview = buildElectricalOverview(project: project, result: result, language: DrawingLanguage.english);
     SldRole roleIn(SldSheet s, String name) => s.prims
         .whereType<SldLabel>()
         .firstWhere((l) => l.bold && l.text.contains(name))
@@ -173,7 +174,7 @@ void main() {
     // feeder made the whole LVMDP trunk red and the normal risers read as fed
     // from the essential cable.
     final riser = buildElectricalRiser(
-        project: project, result: result, building: building);
+        project: project, result: result, building: building, language: DrawingLanguage.english);
     final feederLines = _feederLines(riser);
     _expectNoRoleOverpaint(feederLines);
     // The LVMDP's own outgoing leg (from its box's right edge, at its centre
@@ -199,13 +200,13 @@ void main() {
   });
 
   test('drafting-3: the overview merges its shared sibling bus too', () {
-    final overview = buildElectricalOverview(project: project, result: result);
+    final overview = buildElectricalOverview(project: project, result: result, language: DrawingLanguage.english);
     _expectNoRoleOverpaint(_feederLines(overview));
   });
 
   test('building: null degrades to feeder-depth tiers (no throw, still rects)',
       () {
-    final sheet = buildElectricalRiser(project: project, result: result);
+    final sheet = buildElectricalRiser(project: project, result: result, language: DrawingLanguage.english);
     expect(sheet.prims.whereType<SldRect>().length, project.panels.length);
     final joined =
         sheet.prims.whereType<SldLabel>().map((t) => t.text).join('\n');
@@ -217,7 +218,7 @@ void main() {
   test('an empty building level list also degrades gracefully', () {
     const empty = BuildingLevels([]);
     final sheet = buildElectricalRiser(
-        project: project, result: result, building: empty);
+        project: project, result: result, building: empty, language: DrawingLanguage.english);
     expect(sheet.prims.whereType<SldRect>().length, project.panels.length);
   });
 
@@ -241,7 +242,7 @@ void main() {
     );
     final r = computeSystem(profile, oob);
     final sheet =
-        buildElectricalRiser(project: oob, result: r, building: building);
+        buildElectricalRiser(project: oob, result: r, building: building, language: DrawingLanguage.english);
     expect(sheet.prims.whereType<SldRect>().length, 1);
   });
 
@@ -251,7 +252,7 @@ void main() {
         project: project,
         result: result,
         building: building,
-        sourceChain: true);
+        sourceChain: true, language: DrawingLanguage.english);
     final joined =
         sheet.prims.whereType<SldLabel>().map((t) => t.text).join('\n');
     // An undeclared (LV) service draws the plain PLN head — never a
@@ -277,7 +278,7 @@ void main() {
     );
     final mr = computeSystem(profile, mv);
     final sheet = buildElectricalRiser(
-        project: mv, result: mr, building: building, sourceChain: true);
+        project: mv, result: mr, building: building, sourceChain: true, language: DrawingLanguage.english);
     // The spine draws single-line SYMBOLS: the two transformer winding
     // circles ⇒ at least 2 source circles (not boxes).
     final sourceCircles = sheet.prims
@@ -294,13 +295,13 @@ void main() {
     const e = ElectricalProject(id: 'e', name: 'Empty');
     final er = computeSystem(profile, e);
     final sheet =
-        buildElectricalRiser(project: e, result: er, building: building);
+        buildElectricalRiser(project: e, result: er, building: building, language: DrawingLanguage.english);
     expect(sheet.prims.whereType<SldRect>(), isEmpty);
   });
 
   test('feeder runs carry a cable + breaker annotation', () {
     final sheet = buildElectricalRiser(
-        project: project, result: result, building: building);
+        project: project, result: result, building: building, language: DrawingLanguage.english);
     // LVMDP feeds LPG / LP1 / EMG / UP — four resolvable feeder labels.
     final feederLabels = sheet.prims
         .whereType<SldLabel>()
@@ -316,7 +317,7 @@ void main() {
 
   test('per-floor branch fan-out: a board shows a labelled load-way stub', () {
     final sheet = buildElectricalRiser(
-        project: project, result: result, building: building);
+        project: project, result: result, building: building, language: DrawingLanguage.english);
     final joined =
         sheet.prims.whereType<SldLabel>().map((t) => t.text).join('\n');
     // LP-G distributes a 'Lighting' way; it hangs as a stub with its rating.
@@ -331,7 +332,7 @@ void main() {
 
   test('the compact node sub-line carries kW AND kVA demand', () {
     final sheet = buildElectricalRiser(
-        project: project, result: result, building: building);
+        project: project, result: result, building: building, language: DrawingLanguage.english);
     final sub = sheet.prims.whereType<SldLabel>().where(
         (l) => !l.bold && l.text.contains('kW') && l.text.contains('kVA'));
     expect(sub, isNotEmpty);
@@ -340,7 +341,7 @@ void main() {
 
   test('no riser label contains a non-ASCII tofu glyph', () {
     final sheet = buildElectricalRiser(
-        project: project, result: result, building: building);
+        project: project, result: result, building: building, language: DrawingLanguage.english);
     for (final l in sheet.prims.whereType<SldLabel>()) {
       expect(l.text.contains('Ø'), isFalse, reason: l.text);
       expect(l.text.contains('²'), isFalse, reason: l.text);
@@ -384,7 +385,7 @@ void main() {
     );
     final r = computeSystem(profile, longNameProject);
     final sheet = buildElectricalRiser(
-        project: longNameProject, result: r, building: building);
+        project: longNameProject, result: r, building: building, language: DrawingLanguage.english);
     final stub = sheet.prims
         .whereType<SldLabel>()
         .where((l) => l.size == 6 && l.text.contains('A'))
@@ -478,7 +479,7 @@ void main() {
     );
     final denseResult = computeSystem(profile, dense);
     final sheet = buildElectricalRiser(
-        project: dense, result: denseResult, building: building);
+        project: dense, result: denseResult, building: building, language: DrawingLanguage.english);
 
     // A feeder annotation is the only label carrying both a cable size and the
     // ` mm2 · ` separator (see `_feederConnLabel`).
@@ -622,7 +623,7 @@ void main() {
       );
       final r = computeSystem(profile, chain);
       final s = buildElectricalRiser(
-          project: chain, result: r, building: building);
+          project: chain, result: r, building: building, language: DrawingLanguage.english);
       final labels = feederLabels(s);
       expect(labels.length, chain.panels.length - 1);
       for (final l in labels) {

@@ -20,6 +20,7 @@ import 'package:mechx_engine/electrical/model.dart';
 import 'package:mechx_engine/electrical/panel_results.dart';
 import 'package:mechx_engine/electrical/power_factor.dart';
 import 'package:mechx_engine/electrical/results.dart';
+import 'package:mechx_engine/report/drawing_strings.dart';
 import 'package:mechx_engine/report/electrical_sld_drawing.dart';
 import 'package:mechx_engine/report/equipment_schedule.dart';
 import 'package:mechx_engine/standards/puil.dart';
@@ -379,7 +380,7 @@ void main() {
     });
 
     test('the schedule PENGHANTAR prints the leads token', () {
-      final sheet = buildElectricalSld(project: project, result: sys);
+      final sheet = buildElectricalSld(project: project, result: sys, language: DrawingLanguage.english);
       final texts = sheet.prims.whereType<SldLabel>().map((l) => l.text);
       expect(texts.any((t) => t.contains('leads 2x(NYY')), isTrue);
     });
@@ -629,7 +630,7 @@ void main() {
       expect(cb.duty, startsWith('$k kvar APFC'));
       expect(cb.qty, rec.units);
 
-      final spine = buildElectricalSourceSpine(project: project, result: sys);
+      final spine = buildElectricalSourceSpine(project: project, result: sys, language: DrawingLanguage.english);
       final texts =
           spine.prims.whereType<SldLabel>().map((l) => l.text).toList();
       expect(texts, contains('APFC (RECOMMENDED)'));
@@ -650,7 +651,7 @@ void main() {
       final a = computeAdvancedStudy(_p, ok, s);
       expect(a.powerFactor.needed, isFalse);
       expect(capacitorBanksToProcure(ok, a.powerFactor), isEmpty);
-      final spine = buildElectricalSourceSpine(project: ok, result: s);
+      final spine = buildElectricalSourceSpine(project: ok, result: s, language: DrawingLanguage.english);
       expect(
           spine.prims
               .whereType<SldLabel>()

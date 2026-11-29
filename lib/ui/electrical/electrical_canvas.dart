@@ -55,11 +55,14 @@ import 'package:mechx_engine/electrical/panel_results.dart';
 import 'package:mechx_engine/electrical/panel_templates.dart'
     show panelTemplateById;
 import 'package:mechx_engine/electrical/results.dart' show BreakerResult;
+import 'package:mechx_engine/report/drawing_strings.dart'
+    show DrawingLanguage, kDefaultDrawingLanguage;
 import 'package:mechx_engine/report/electrical_sld_drawing.dart';
 import 'package:mechx_engine/standards/puil.dart' show BreakerClassCode;
 import 'package:mechx_engine/units.dart';
 
 import '../../store/app_state.dart';
+import '../../store/document_control_store.dart';
 import '../../store/electrical_canvas_store.dart';
 import '../../store/electrical_store.dart';
 import '../canvas/canvas_grid.dart';
@@ -328,6 +331,11 @@ class _CanvasDerived {
   final SldSheet spine;
   final int nextPanelOrdinal;
 
+  /// Consultant-draft round N-2 — the document's drawing language: the
+  /// canvas paints the issued sheet builders' geometry (the board schedule,
+  /// the source spine), so it prints their words in the set's language.
+  final DrawingLanguage language;
+
   const _CanvasDerived({
     required this.project,
     required this.result,
@@ -342,6 +350,7 @@ class _CanvasDerived {
     required this.adsFailed,
     required this.spine,
     required this.nextPanelOrdinal,
+    required this.language,
   });
 }
 
@@ -859,10 +868,12 @@ class ElectricalCanvasState extends ConsumerState<ElectricalCanvas>
   _CanvasDerived _derive(
       ElectricalProject project, ElectricalSystemResult result) {
     final advanced = ref.read(electricalAdvancedProvider);
+    final language = ref.read(documentControlProvider).drawingLanguage;
     final d = _derived;
     if (d != null &&
         identical(d.result, result) &&
-        identical(d.advanced, advanced)) {
+        identical(d.advanced, advanced) &&
+        d.language == language) {
       final seen = _derivedSeen;
       if (identical(project, seen)) return d;
       if (seen != null && _ctrl.isSchematicMoveOf(project, seen)) {
@@ -883,8 +894,12 @@ class ElectricalCanvasState extends ConsumerState<ElectricalCanvas>
       conduitByCircuit: containmentByCircuit(ref),
       adsFailed: adsFailedCircuitIds(ref),
       spine: buildElectricalSourceSpine(
-          project: project, result: result, horizontal: true),
+          project: project,
+          result: result,
+          horizontal: true,
+          language: language),
       nextPanelOrdinal: nextSubPanelOrdinal(project.panels),
+      language: language,
     );
     _derived = next;
     _derivedSeen = project;
@@ -1399,6 +1414,8 @@ class ElectricalCanvasState extends ConsumerState<ElectricalCanvas>
     final colors = context.colors;
     final project = ref.watch(electricalProjectProvider);
     final result = ref.watch(electricalResultProvider);
+    // Round N-2 — a drawing-language change re-derives the sheet geometry.
+    ref.watch(documentControlProvider.select((d) => d.drawingLanguage));
     // K1 — the palette / F-key Fit request reaches this canvas too.
     ref.listen(canvasFitRequestProvider, (_, _) => fitView(animate: true));
     // E4 — every per-(topology, solve, study) derivation is memoized
@@ -1731,6 +1748,7 @@ class ElectricalCanvasState extends ConsumerState<ElectricalCanvas>
       derived.kaByCircuit,
       derived.conduitByCircuit,
       derived.adsFailed,
+      derived.language,
       selected,
       selectedCircuitId,
       unfed,
@@ -1766,6 +1784,7 @@ class ElectricalCanvasState extends ConsumerState<ElectricalCanvas>
                   breakerKaByCircuitId: derived.kaByCircuit,
                   containmentByCircuitId: derived.conduitByCircuit,
                   adsFailedCircuitIds: derived.adsFailed,
+                  drawingLanguage: derived.language,
                   selected: selected,
                   selectedCircuitId: selectedCircuitId,
                   unfed: unfed,
@@ -2465,6 +2484,9 @@ class _PanelScheduleBody extends StatefulWidget {
 
   /// Round 44 — the ways failing ADS, marked ` Zs!` like the export.
   final Set<String>? adsFailedCircuitIds;
+
+  /// Round N-2 — the document's drawing language (the schedule's words).
+  final DrawingLanguage drawingLanguage;
   final ValueChanged<String> onWayDoubleTap;
   final void Function(String, Offset) onWayMenu;
 
@@ -2487,6 +2509,7 @@ class _PanelScheduleBody extends StatefulWidget {
     this.breakerKaByCircuitId,
     this.containmentByCircuitId,
     this.adsFailedCircuitIds,
+    this.drawingLanguage = kDefaultDrawingLanguage,
     required this.onWayDoubleTap,
     required this.onWayMenu,
     required this.onSelectWay,
@@ -2519,6 +2542,7 @@ class _PanelScheduleBodyState extends State<_PanelScheduleBody> {
       widget.breakerKaByCircuitId,
       widget.containmentByCircuitId,
       widget.adsFailedCircuitIds,
+      widget.drawingLanguage,
     );
     final memo = _sheetMemo;
     if (memo != null && _sheetMemoKey == key) return memo;
@@ -2532,6 +2556,7 @@ class _PanelScheduleBodyState extends State<_PanelScheduleBody> {
       breakerKaByCircuitId: widget.breakerKaByCircuitId,
       containmentByCircuitId: widget.containmentByCircuitId,
       adsFailedCircuitIds: widget.adsFailedCircuitIds,
+      language: widget.drawingLanguage,
     );
   }
 
@@ -2754,6 +2779,9 @@ class _PanelCardNode extends StatefulWidget {
 
   /// Round 44 — the ways failing ADS, marked ` Zs!` like the export.
   final Set<String>? adsFailedCircuitIds;
+
+  /// Round N-2 — the document's drawing language (the schedule's words).
+  final DrawingLanguage drawingLanguage;
   final bool selected;
 
   /// The selected WAY on this panel (its schedule row is ringed — I5), or null.
@@ -2793,6 +2821,7 @@ class _PanelCardNode extends StatefulWidget {
     this.breakerKaByCircuitId,
     this.containmentByCircuitId,
     this.adsFailedCircuitIds,
+    this.drawingLanguage = kDefaultDrawingLanguage,
     required this.selected,
     required this.selectedCircuitId,
     required this.unfed,
@@ -2916,6 +2945,7 @@ class _PanelCardNodeState extends State<_PanelCardNode> {
                             containmentByCircuitId:
                                 widget.containmentByCircuitId,
                             adsFailedCircuitIds: widget.adsFailedCircuitIds,
+                            drawingLanguage: widget.drawingLanguage,
                             selectedCircuitId: widget.selectedCircuitId,
                             onSelectWay: widget.onSelectWay,
                             // Header-band tap selects the whole board — reuses

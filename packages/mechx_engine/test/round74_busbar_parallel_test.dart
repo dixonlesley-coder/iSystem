@@ -19,6 +19,7 @@ import 'package:mechx_engine/electrical/earthing.dart';
 import 'package:mechx_engine/electrical/load_kind.dart';
 import 'package:mechx_engine/electrical/model.dart';
 import 'package:mechx_engine/electrical/panel_results.dart';
+import 'package:mechx_engine/report/drawing_strings.dart';
 import 'package:mechx_engine/report/electrical_calc_report.dart';
 import 'package:mechx_engine/report/electrical_sld_drawing.dart';
 import 'package:mechx_engine/standards/puil.dart';
@@ -111,7 +112,7 @@ void main() {
     expect(bus.description, contains('${bar.parallelBars} × (100×10 mm)'));
     expect(bus.priceKey, endsWith(':${bar.parallelBars}x1000'));
 
-    final sheet = buildElectricalSld(project: p, result: sys);
+    final sheet = buildElectricalSld(project: p, result: sys, language: DrawingLanguage.english);
     final labels = sheet.prims.whereType<SldLabel>().map((l) => l.text);
     expect(labels.any((t) => t.contains('Cu bus ${bar.parallelBars}x(100x10)')),
         isTrue);

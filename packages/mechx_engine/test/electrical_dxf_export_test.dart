@@ -68,7 +68,7 @@ void main() {
   final result = computeSystem(profile, project);
 
   group('electricalSldToDxf', () {
-    final dxf = electricalSldToDxf(project: project, result: result);
+    final dxf = electricalSldToDxf(project: project, result: result, chrome: const DrawingChrome(language: DrawingLanguage.english));
 
     test('emits a valid DXF skeleton', () {
       expect(dxf, contains('SECTION'));
@@ -155,7 +155,7 @@ void main() {
         legend: [],
         supplyNote: '',
       );
-      final out = electricalSldToDxf(sheet: sheet);
+      final out = electricalSldToDxf(sheet: sheet, chrome: const DrawingChrome(language: DrawingLanguage.english));
       // The dashed prim's linetype override rides the entity.
       expect(out, contains('6\nDASHED\n'));
       // The explicit layer is used as-is AND declared in the LAYER table.
@@ -169,7 +169,7 @@ void main() {
 
     test('chrome extends the frame block with the C3 rows; null is unchanged',
         () {
-      final plain = electricalSldToDxf(project: project, result: result);
+      final plain = electricalSldToDxf(project: project, result: result, chrome: const DrawingChrome(language: DrawingLanguage.english));
       // No chrome ⇒ none of the new rows (pins the default frame).
       expect(plain, isNot(contains('CLIENT')));
       expect(plain, isNot(contains('NTS')));
@@ -286,7 +286,7 @@ void main() {
     );
 
     test('reuses the IEC symbol emitters per node kind', () {
-      final sheet = buildPowerOneLineSheet(rich);
+      final sheet = buildPowerOneLineSheet(rich, language: DrawingLanguage.english);
       final labels = sheet.prims.whereType<SldLabel>().map((l) => l.text).toSet();
       // Generator → circle + centred "G"; utility → bowtie (lines, no rect).
       expect(sheet.prims.whereType<SldCircle>().length, greaterThanOrEqualTo(1));
@@ -299,7 +299,7 @@ void main() {
     });
 
     test('supply note lists only the present sources (honest)', () {
-      final sheet = buildPowerOneLineSheet(rich);
+      final sheet = buildPowerOneLineSheet(rich, language: DrawingLanguage.english);
       expect(sheet.supplyNote, contains('PLN utility'));
       expect(sheet.supplyNote, contains('genset'));
       expect(sheet.supplyNote, contains('PV'));
@@ -307,7 +307,7 @@ void main() {
     });
 
     test('role: main panel is normal, all supply nodes are source', () {
-      final sheet = buildPowerOneLineSheet(rich);
+      final sheet = buildPowerOneLineSheet(rich, language: DrawingLanguage.english);
       final rects = sheet.prims.whereType<SldRect>().toList();
       // The one normal rect is the main panel (load side); the rest are source.
       expect(rects.where((r) => r.role == SldRole.normal).length, 1);
@@ -331,7 +331,7 @@ void main() {
         ],
         interlocks: [],
       );
-      final sheet = buildPowerOneLineSheet(chain);
+      final sheet = buildPowerOneLineSheet(chain, language: DrawingLanguage.english);
       final rects = sheet.prims.whereType<SldRect>().toList();
       expect(rects.length, 2); // bus + main boxes
       for (final line in sheet.prims.whereType<SldLine>()) {
@@ -348,7 +348,7 @@ void main() {
     });
 
     test('renders non-empty PDF + DXF via the neutral wrapper', () {
-      final sheet = buildPowerOneLineSheet(rich);
+      final sheet = buildPowerOneLineSheet(rich, language: DrawingLanguage.english);
       final pdf = sldSheetToPdf(sheet: sheet, diagramTitle: 'POWER ONE-LINE');
       // A power one-line is ELECTRICAL content, so it opts into the electrical
       // layer namespace (the neutral wrapper defaults to mechanical M-* for a

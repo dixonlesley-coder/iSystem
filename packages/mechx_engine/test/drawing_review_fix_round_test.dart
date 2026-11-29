@@ -333,16 +333,16 @@ void main() {
     test('E-501 and E-301 print the same TX and bank strings', () {
       Set<String> texts(SldSheet s) =>
           {for (final p in s.prims) if (p is SldLabel) p.text};
-      final e501 = texts(buildPowerOneLineSheet(adv.powerOneLine!));
+      final e501 = texts(buildPowerOneLineSheet(adv.powerOneLine!, language: DrawingLanguage.english));
       final e301 =
-          texts(buildElectricalSourceSpine(project: project, result: sys));
+          texts(buildElectricalSourceSpine(project: project, result: sys, language: DrawingLanguage.english));
       for (final t in [arr.transformer!, arr.capacitor!.sub]) {
         expect(e501, contains(t), reason: 'E-501 lacks "$t"');
         expect(e301.any((x) => x.contains(t)), isTrue,
             reason: 'E-301 spine lacks "$t"');
       }
       // The fuller chain still plots at the 7 pt floor on one A3 sheet.
-      expect(sldSinglePageMinLabelPt(buildPowerOneLineSheet(adv.powerOneLine!)),
+      expect(sldSinglePageMinLabelPt(buildPowerOneLineSheet(adv.powerOneLine!, language: DrawingLanguage.english)),
           greaterThanOrEqualTo(6.995));
     });
   });

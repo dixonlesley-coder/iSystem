@@ -23,6 +23,7 @@ import 'package:mechx_engine/electrical/power_oneline.dart';
 import 'package:mechx_engine/electrical/results.dart';
 import 'package:mechx_engine/electrical/sizing.dart';
 import 'package:mechx_engine/electrical/sources.dart';
+import 'package:mechx_engine/report/drawing_strings.dart';
 import 'package:mechx_engine/report/electrical_sld_drawing.dart';
 import 'package:mechx_engine/standards/puil.dart';
 import 'package:mechx_engine/units.dart';
@@ -64,7 +65,7 @@ ElectricalCircuitResult _way(ElectricalSystemResult s, String id) =>
     s.panels['MDP']!.circuits.firstWhere((r) => r.circuitId == id);
 
 List<String> _labels(ElectricalProject pr, ElectricalSystemResult sys) =>
-    buildElectricalSld(project: pr, result: sys)
+    buildElectricalSld(project: pr, result: sys, language: DrawingLanguage.english)
         .prims
         .whereType<SldLabel>()
         .map((l) => l.text)

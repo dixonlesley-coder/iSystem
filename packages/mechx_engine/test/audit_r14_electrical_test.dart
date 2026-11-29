@@ -24,6 +24,7 @@ import 'package:mechx_engine/electrical/model.dart';
 import 'package:mechx_engine/electrical/panel_results.dart';
 import 'package:mechx_engine/electrical/sizing.dart';
 import 'package:mechx_engine/electrical/sources.dart';
+import 'package:mechx_engine/report/drawing_strings.dart';
 import 'package:mechx_engine/report/electrical_sld_drawing.dart';
 import 'package:mechx_engine/standards/puil.dart';
 import 'package:mechx_engine/units.dart';
@@ -309,7 +310,7 @@ void main() {
       expect(adv.metering['LVMDP']!.ctPrimaryA,
           greaterThanOrEqualTo(service - 0.06));
       // The schedule's CT label agrees: the next primary >= 284.3 is 300 A.
-      final labels = buildElectricalSld(project: project, result: sys)
+      final labels = buildElectricalSld(project: project, result: sys, language: DrawingLanguage.english)
           .prims
           .whereType<SldLabel>()
           .map((l) => l.text)
@@ -347,12 +348,12 @@ void main() {
         final project = proj(kvar: kvar);
         final sys = computeSystem(p, project);
         final sheets = [
-          buildElectricalSourceSpine(project: project, result: sys),
+          buildElectricalSourceSpine(project: project, result: sys, language: DrawingLanguage.english),
           buildElectricalSourceSpine(
-              project: project, result: sys, horizontal: true),
+              project: project, result: sys, horizontal: true, language: DrawingLanguage.english),
           buildElectricalOverview(
-              project: project, result: sys, sourceChain: true),
-          buildElectricalRiser(project: project, result: sys, sourceChain: true),
+              project: project, result: sys, sourceChain: true, language: DrawingLanguage.english),
+          buildElectricalRiser(project: project, result: sys, sourceChain: true, language: DrawingLanguage.english),
         ];
         for (final s in sheets) {
           final t = labels(s);
