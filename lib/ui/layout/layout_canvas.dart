@@ -39,6 +39,7 @@ import 'package:mechx_engine/network/network.dart' show EdgeKind, Network;
 
 import '../../data/app_settings.dart';
 import '../../store/annotation_store.dart';
+import '../../store/canvas_modes.dart';
 import '../../store/base_point_command_store.dart';
 import '../../store/app_state.dart';
 import '../../store/calibration_store.dart';
@@ -1242,20 +1243,8 @@ class _LayoutCanvasState extends ConsumerState<LayoutCanvas> {
       // Step out of any active canvas MODE back to Select — Esc must always
       // back out (the tool buttons live behind two collapsible layers, so a
       // key path is the only reliable exit).
-      if (ref.read(measureModeProvider)) {
-        ref.read(measureModeProvider.notifier).set(false);
-        return KeyEventResult.handled;
-      }
-      if (ref.read(tankModeProvider)) {
-        ref.read(tankModeProvider.notifier).set(false);
-        return KeyEventResult.handled;
-      }
-      if (ref.read(roomModeProvider)) {
-        ref.read(roomModeProvider.notifier).set(false);
-        return KeyEventResult.handled;
-      }
-      if (ref.read(refLineModeProvider)) {
-        ref.read(refLineModeProvider.notifier).set(false);
+      if (activeCanvasMode(ref.read) != null) {
+        clearCanvasModes(ref.read);
         return KeyEventResult.handled;
       }
       if (ref.read(networkControllerProvider).tool != DrawTool.select) {
@@ -1278,43 +1267,31 @@ class _LayoutCanvasState extends ConsumerState<LayoutCanvas> {
     // Any tool switch backs out of a live base-point command (M8).
     ref.read(basePointCommandProvider.notifier).cancel();
     final net = ref.read(networkControllerProvider.notifier);
-    final measure = ref.read(measureModeProvider.notifier);
-    final tank = ref.read(tankModeProvider.notifier);
-    final room = ref.read(roomModeProvider.notifier);
-    // Any keyboard-armed tool clears the B12 ref-line trace mode (mutual
-    // exclusion with the annotation modes).
-    ref.read(refLineModeProvider.notifier).set(false);
+    // Any keyboard-armed tool clears every other annotation mode (the B12
+    // ref-line trace included) through the ONE helper; the armed mode itself
+    // is then set.
     switch (tool) {
       case null:
-        measure.set(false);
-        tank.set(false);
-        room.set(false);
+        clearCanvasModes(ref.read);
         net.setTool(DrawTool.select);
       case CanvasToolKind.run:
-        measure.set(false);
-        tank.set(false);
-        room.set(false);
+        clearCanvasModes(ref.read);
         net.setTool(DrawTool.drawRun);
       case CanvasToolKind.riser:
-        measure.set(false);
-        tank.set(false);
-        room.set(false);
+        clearCanvasModes(ref.read);
         net.setTool(DrawTool.drawRiser);
       case CanvasToolKind.measure:
         net.setTool(DrawTool.select);
-        tank.set(false);
-        room.set(false);
-        measure.set(true);
+        clearCanvasModes(ref.read, except: CanvasMode.measure);
+        ref.read(measureModeProvider.notifier).set(true);
       case CanvasToolKind.tank:
         net.setTool(DrawTool.select);
-        measure.set(false);
-        room.set(false);
-        tank.set(true);
+        clearCanvasModes(ref.read, except: CanvasMode.tank);
+        ref.read(tankModeProvider.notifier).set(true);
       case CanvasToolKind.room:
         net.setTool(DrawTool.select);
-        measure.set(false);
-        tank.set(false);
-        room.set(true);
+        clearCanvasModes(ref.read, except: CanvasMode.room);
+        ref.read(roomModeProvider.notifier).set(true);
     }
     // M3 — the last armed tool/mode (the run/riser tools also record
     // themselves in setTool; recording here covers the annotation modes even
@@ -1331,10 +1308,7 @@ class _LayoutCanvasState extends ConsumerState<LayoutCanvas> {
       // hidden command there that stole the first click after calibration).
       !ref.read(calibrationControllerProvider).isActive &&
       ref.read(networkControllerProvider).tool == DrawTool.select &&
-      !ref.read(measureModeProvider) &&
-      !ref.read(tankModeProvider) &&
-      !ref.read(roomModeProvider) &&
-      !ref.read(refLineModeProvider);
+      activeCanvasMode(ref.read) == null;
 
   /// The 0-based service index for a number key (`1`..`9`, top-row or numpad),
   /// or null for any other key. (A switch, not a const map — [LogicalKeyboardKey]

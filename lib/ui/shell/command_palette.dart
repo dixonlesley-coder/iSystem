@@ -28,7 +28,7 @@ import '../../store/inspector_store.dart';
 import '../../store/layer_store.dart';
 import '../../store/network_store.dart';
 import '../../store/sheets_store.dart';
-import '../../store/snap_settings_store.dart' show refLineModeProvider;
+import '../../store/canvas_modes.dart';
 import '../inspector/project_panel.dart'
     show
         exportAnnotatedPlanPdf,
@@ -96,11 +96,12 @@ List<_Command> _buildCommands(WidgetRef ref, BuildContext context) {
   // and turning one on collapses the draw tool to Select.
   void enableMode({bool measure = false, bool tank = false, bool room = false}) {
     openDesign(WorkspaceView.plan);
-    ref.read(measureModeProvider.notifier).set(measure);
-    ref.read(tankModeProvider.notifier).set(tank);
-    ref.read(roomModeProvider.notifier).set(room);
-    // Round 12 — the B12 ref-line trace is one of the exclusive modes too.
-    ref.read(refLineModeProvider.notifier).set(false);
+    // Round 12 — every other exclusive mode (the B12 ref-line trace too) is
+    // cleared; then the chosen one is set.
+    clearCanvasModes(ref.read);
+    if (measure) ref.read(measureModeProvider.notifier).set(true);
+    if (tank) ref.read(tankModeProvider.notifier).set(true);
+    if (room) ref.read(roomModeProvider.notifier).set(true);
     net.setTool(DrawTool.select);
   }
 
@@ -110,10 +111,7 @@ List<_Command> _buildCommands(WidgetRef ref, BuildContext context) {
   // cleared before the tool is set, so 'Tool: Select' after M no longer leaves
   // Measure armed (canvas taps were still adding dimensions).
   void armTool(DrawTool tool) {
-    ref.read(measureModeProvider.notifier).set(false);
-    ref.read(tankModeProvider.notifier).set(false);
-    ref.read(roomModeProvider.notifier).set(false);
-    ref.read(refLineModeProvider.notifier).set(false);
+    clearCanvasModes(ref.read);
     net.setTool(tool);
   }
 

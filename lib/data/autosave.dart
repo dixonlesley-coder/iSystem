@@ -18,7 +18,7 @@ import '../store/assemblies_store.dart';
 import '../store/calibration_store.dart';
 import '../store/command_store.dart'
     show buildingVisitedProvider, reportExportedProvider;
-import '../store/snap_settings_store.dart' show refLineModeProvider;
+import '../store/canvas_modes.dart';
 import '../store/palette_placement_store.dart' show armedPlacementProvider;
 import '../store/fixture_library_store.dart';
 import '../store/grid_store.dart';
@@ -352,10 +352,7 @@ void applyDocument(ProviderReader read, ProjectDocument doc) {
   // the Floors stage of this one.
   read(buildingVisitedProvider.notifier).reset();
   read(calibrationControllerProvider.notifier).cancel();
-  read(measureModeProvider.notifier).set(false);
-  read(tankModeProvider.notifier).set(false);
-  read(roomModeProvider.notifier).set(false);
-  read(refLineModeProvider.notifier).set(false);
+  clearCanvasModes(read);
   read(armedPlacementProvider.notifier).disarm();
   read(electricalInspectorTargetProvider.notifier).clear();
   final s = doc.settings;

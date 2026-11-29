@@ -154,6 +154,8 @@ import 'result_card.dart';
 import '../theme/design_tokens.dart';
 import '../theme/mechx_theme.dart';
 import '../widgets/mechx_button.dart';
+import '../../store/canvas_modes.dart';
+import '../widgets/tinted_toggle.dart';
 import '../widgets/mechx_focus_ring.dart';
 import '../widgets/mechx_scrollbar.dart';
 import '../widgets/mechx_text_field.dart';
@@ -4150,7 +4152,7 @@ class _DrawSection extends ConsumerWidget {
     // Every peer draw tool shares ONE selected idiom — the tinted
     // selected-segment look (F1) — so the tool group reads consistently and no
     // tool competes with the layer/service accent as a solid-accent fill.
-    Widget tool(String label, DrawTool t) => _TintedToggle(
+    Widget tool(String label, DrawTool t) => TintedToggle(
       label: label,
       // While the measure / tank / room / ref-line tool is on, no draw tool
       // reads as active.
@@ -4162,10 +4164,7 @@ class _DrawSection extends ConsumerWidget {
           !refLineMode,
       onTap: () {
         ctrl.setTool(t);
-        ref.read(measureModeProvider.notifier).set(false);
-        ref.read(tankModeProvider.notifier).set(false);
-        ref.read(roomModeProvider.notifier).set(false);
-        ref.read(refLineModeProvider.notifier).set(false);
+        clearCanvasModes(ref.read);
       },
     );
 
@@ -4215,31 +4214,26 @@ class _DrawSection extends ConsumerWidget {
             spacing: MechXSpacing.xs,
             runSpacing: MechXSpacing.xs,
             children: [
-              _TintedToggle(
+              TintedToggle(
                 label: 'Select',
                 selected: selectActive,
                 onTap: () {
                   ctrl.setTool(DrawTool.select);
-                  ref.read(measureModeProvider.notifier).set(false);
-                  ref.read(tankModeProvider.notifier).set(false);
-                  ref.read(roomModeProvider.notifier).set(false);
-                  ref.read(refLineModeProvider.notifier).set(false);
+                  clearCanvasModes(ref.read);
                 },
               ),
               tool('Run', DrawTool.drawRun),
               tool('Riser', DrawTool.drawRiser),
               // Measure is a separate mode (annotation, not a network element);
               // turning it on collapses the draw tool to Select.
-              _TintedToggle(
+              TintedToggle(
                 label: 'Measure',
                 selected: measureMode,
                 onTap: () {
                   final on = !measureMode;
                   ref.read(measureModeProvider.notifier).set(on);
                   if (on) {
-                    ref.read(tankModeProvider.notifier).set(false);
-                    ref.read(roomModeProvider.notifier).set(false);
-                    ref.read(refLineModeProvider.notifier).set(false);
+                    clearCanvasModes(ref.read, except: CanvasMode.measure);
                     ctrl.setTool(DrawTool.select);
                   }
                 },
@@ -4248,16 +4242,14 @@ class _DrawSection extends ConsumerWidget {
               // imported plan (e.g. a shaft wall) that a PDF sheet can then SNAP
               // to — and that seeds the N4 setting-out grid on export. A separate
               // annotation mode, like Measure.
-              _TintedToggle(
+              TintedToggle(
                 label: context.strings(StringKey.inspectorRefLine),
                 selected: refLineMode,
                 onTap: () {
                   final on = !refLineMode;
                   ref.read(refLineModeProvider.notifier).set(on);
                   if (on) {
-                    ref.read(measureModeProvider.notifier).set(false);
-                    ref.read(tankModeProvider.notifier).set(false);
-                    ref.read(roomModeProvider.notifier).set(false);
+                    clearCanvasModes(ref.read, except: CanvasMode.refLine);
                     ctrl.setTool(DrawTool.select);
                   }
                 },
@@ -4265,16 +4257,14 @@ class _DrawSection extends ConsumerWidget {
               // Tank tool: drag a rectangle on the calibrated plan to designate a
               // tank/reservoir area; its capacity comes from the footprint × depth
               // (edit depth/material in the Tanks inspector below).
-              _TintedToggle(
+              TintedToggle(
                 label: 'Tank',
                 selected: tankMode,
                 onTap: () {
                   final on = !tankMode;
                   ref.read(tankModeProvider.notifier).set(on);
                   if (on) {
-                    ref.read(measureModeProvider.notifier).set(false);
-                    ref.read(roomModeProvider.notifier).set(false);
-                    ref.read(refLineModeProvider.notifier).set(false);
+                    clearCanvasModes(ref.read, except: CanvasMode.tank);
                     ctrl.setTool(DrawTool.select);
                   }
                 },
@@ -4283,16 +4273,14 @@ class _DrawSection extends ConsumerWidget {
               // room/zone; its design airflow (CFM) comes from area × ceiling ×
               // target ACH, and the ducts/diffusers/equipment auto-size from it
               // (edit room type / ACH / ceiling / equipment in the Rooms inspector).
-              _TintedToggle(
+              TintedToggle(
                 label: 'Room',
                 selected: roomMode,
                 onTap: () {
                   final on = !roomMode;
                   ref.read(roomModeProvider.notifier).set(on);
                   if (on) {
-                    ref.read(measureModeProvider.notifier).set(false);
-                    ref.read(tankModeProvider.notifier).set(false);
-                    ref.read(refLineModeProvider.notifier).set(false);
+                    clearCanvasModes(ref.read, except: CanvasMode.room);
                     ctrl.setTool(DrawTool.select);
                   }
                 },
@@ -4330,7 +4318,7 @@ class _DrawSection extends ConsumerWidget {
               // Ortho's SELECTED state uses the tinted selected-segment idiom too
               // (F1) — it's a persistent draw toggle, not the screen's primary
               // action, so it must not read as a solid-accent fill.
-              _TintedToggle(
+              TintedToggle(
                 label: 'Ortho',
                 selected: ortho,
                 onTap: () => ref.read(orthoProvider.notifier).toggle(),
@@ -4345,7 +4333,7 @@ class _DrawSection extends ConsumerWidget {
               ),
               // B12: gates ALL plan-underlay snap sources (DXF vector, reference
               // lines, PDF ink) — never the node/grid snap. Default ON.
-              _TintedToggle(
+              TintedToggle(
                 label: context.strings(StringKey.inspectorSnapToPlan),
                 selected: ref.watch(snapToPlanProvider),
                 onTap: () => ref.read(snapToPlanProvider.notifier).toggle(),
@@ -4355,66 +4343,6 @@ class _DrawSection extends ConsumerWidget {
           const SizedBox(height: MechXSpacing.lg),
           const SegmentPalette(),
         ],
-      ),
-    );
-  }
-}
-
-/// A tool/toggle button whose SELECTED state uses the tinted selected-segment
-/// idiom — an `accentMuted` fill + an accent border + an accent label, the same
-/// "selected" look the service chips / segmented controls already use — rather
-/// than a solid-accent [MechXButton] fill (F1). Unselected, it matches the
-/// default gray [MechXButton] at rest (a soft `surfaceHover` fill, no visible
-/// border), and a transparent 1-px border keeps the button the exact same size
-/// in both states so it never jumps when toggled. Built locally on the shared
-/// tokens (the button package is owned elsewhere, so it is not edited).
-class _TintedToggle extends StatelessWidget {
-  final String label;
-  final bool selected;
-  final VoidCallback onTap;
-
-  const _TintedToggle({
-    required this.label,
-    required this.selected,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = context.colors;
-    final type = context.type;
-    return MouseRegion(
-      cursor: SystemMouseCursors.click,
-      child: MechXFocusRing(
-        onActivated: onTap,
-        borderRadius: MechXRadii.control,
-        child: GestureDetector(
-          onTap: onTap,
-          behavior: HitTestBehavior.opaque,
-          child: Container(
-            padding: EdgeInsets.symmetric(
-              // Match the default MechXButton padding, compensating the heavier
-              // selected border so the toggle never resizes between states.
-              horizontal: MechXSpacing.sm + 4 - (selected ? 1 : 0),
-              vertical: MechXSpacing.xs + 2 - (selected ? 1 : 0),
-            ),
-            decoration: BoxDecoration(
-              color: selected ? colors.accentMuted : colors.surfaceHover,
-              borderRadius: MechXRadii.control,
-              border: Border.all(
-                color: selected ? colors.accent : const Color(0x00000000),
-                width: selected ? 2 : 1,
-              ),
-            ),
-            child: Text(
-              label,
-              style: type.label.copyWith(
-                color: selected ? colors.accent : colors.textPrimary,
-                fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
-              ),
-            ),
-          ),
-        ),
       ),
     );
   }

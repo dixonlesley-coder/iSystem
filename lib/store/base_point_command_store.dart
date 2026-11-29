@@ -2,12 +2,11 @@ import 'package:flutter/foundation.dart' show immutable, setEquals;
 import 'package:flutter/widgets.dart' show Offset;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import 'annotation_store.dart' show measureModeProvider, roomModeProvider, tankModeProvider;
 import 'calibration_store.dart';
 import 'layer_store.dart';
 import 'network_store.dart';
 import 'sheets_store.dart';
-import 'snap_settings_store.dart' show refLineModeProvider;
+import 'canvas_modes.dart';
 
 /// M8 — the AutoCAD base-point commands on the Layout canvas.
 ///
@@ -107,12 +106,7 @@ class BasePointCommandController extends Notifier<BasePointCommand?> {
     });
     // An annotation mode (measure / tank / room / reference line) owns the
     // clicks too — arming one backs out of the command.
-    for (final mode in [
-      measureModeProvider,
-      tankModeProvider,
-      roomModeProvider,
-      refLineModeProvider,
-    ]) {
+    for (final mode in canvasModeProviders) {
       ref.listen<bool>(mode, (_, on) {
         if (on) cancel();
       });
