@@ -3213,6 +3213,17 @@ Future<bool> writeSubmittalPackageToDir(
             // Consultant-draft round D — the same vector background the PDF
             // twin strokes (a raster one stays PDF-only).
             underlay: underlay is VectorPlanUnderlay ? underlay : null,
+            // Round O fix — a part-plan layout cuts the background at the
+            // PDF twin's window.
+            underlayWindowPx: electricalPlanUnderlayWindowPx(
+              data: ePlan,
+              projectName: base,
+              sheetName: sheet.name,
+              dateString: today,
+              chrome: eChrome,
+              metersPerPixel: metersPerPixel,
+              underlay: underlay,
+            ),
             plottedScaleDenominator: electricalPlanPlottedScaleDenominator(
               data: ePlan,
               projectName: base,

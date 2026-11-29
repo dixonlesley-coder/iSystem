@@ -188,7 +188,13 @@ final List<RefDrawingSpec> kRefDrawingSpecs = [
 /// The generated architectural part plans of [spec] (consultant-draft round
 /// O): ONE building derived from the fixture [b] (default: `spec.build()`),
 /// one part plan per sheet. Pure — nothing is written.
-ArchPlanSet referenceArchPlans(RefDrawingSpec spec, {ReferenceBuilding? b}) =>
+///
+/// [hints] (round O fix) are what the issued sheets of a first export print
+/// over each sheet — the plotted scale and every tag box / stroke / detail
+/// window — so every room name prints whole, clear of them, at 2.5 mm; they
+/// move names only (never a wall or the part-plan window).
+ArchPlanSet referenceArchPlans(RefDrawingSpec spec,
+        {ReferenceBuilding? b, Map<String, ArchSheetHint> hints = const {}}) =>
     buildReferenceArchPlans(
       b ?? spec.build(),
       rooms: [
@@ -205,12 +211,13 @@ ArchPlanSet referenceArchPlans(RefDrawingSpec spec, {ReferenceBuilding? b}) =>
       program: kReferenceArchPrograms[spec.key]!,
       sheetW: spec.sheetPx.width,
       sheetH: spec.sheetPx.height,
+      hints: hints,
     );
 
 /// The background DXF text of every sheet of [spec], by sheet id. Pure.
 Map<String, String> referenceBackgroundTexts(RefDrawingSpec spec,
-    {ReferenceBuilding? b}) {
-  final set = referenceArchPlans(spec, b: b);
+    {ReferenceBuilding? b, Map<String, ArchSheetHint> hints = const {}}) {
+  final set = referenceArchPlans(spec, b: b, hints: hints);
   return {
     for (final e in set.bySheet.entries)
       e.key: referenceArchPlanDxf(e.value, sheetH: spec.sheetPx.height),
@@ -248,7 +255,17 @@ String writeReferenceBackground(Directory dir, String text) {
     }
   }
 
-  if (same()) return target.path;
+  if (same()) {
+    // Reused: refresh its modified time, so the housekeeping pass of a
+    // parallel test process (which removes files untouched for 2 days) can
+    // never delete a file this load is about to hand to a sheet.
+    try {
+      target.setLastModifiedSync(DateTime.now());
+    } on FileSystemException {
+      // Best effort (a read-only folder): the file is still usable.
+    }
+    return target.path;
+  }
   final tmp = File('${target.path}.$pid.'
       '${DateTime.now().microsecondsSinceEpoch}.tmp')
     ..writeAsStringSync(text, flush: true);
@@ -266,7 +283,8 @@ String writeReferenceBackground(Directory dir, String text) {
 }
 
 /// Best-effort housekeeping: background and tmp files in [dir] untouched
-/// for 2 days go. Never fails a load.
+/// for 2 days go ([writeReferenceBackground] touches every file it reuses,
+/// so a file in use is never that old). Never fails a load.
 void _sweepBackgrounds(Directory dir) {
   try {
     if (!dir.existsSync()) return;
@@ -295,15 +313,22 @@ void _sweepBackgrounds(Directory dir) {
 ///
 /// With the default arguments nothing above is applied, so every other test
 /// using this loader stays byte-identical and no pin moves.
+///
+/// [backgroundHints] (round O fix) — see [referenceArchPlans]; only the
+/// drawing-set export measures and passes them.
 Future<void> loadRefDrawingSpec(ProviderContainer c, RefDrawingSpec spec,
-    {bool showcase = false, bool? background}) async {
+    {bool showcase = false,
+    bool? background,
+    Map<String, ArchSheetHint> backgroundHints = const {}}) async {
   final b = spec.build();
   final withBackground = background ?? showcase;
   final backgroundPaths = <String, String>{};
   if (withBackground) {
     final dir = referenceBackgroundDir(spec.key);
     _sweepBackgrounds(dir);
-    for (final e in referenceBackgroundTexts(spec, b: b).entries) {
+    for (final e
+        in referenceBackgroundTexts(spec, b: b, hints: backgroundHints)
+            .entries) {
       backgroundPaths[e.key] = writeReferenceBackground(dir, e.value);
     }
   }

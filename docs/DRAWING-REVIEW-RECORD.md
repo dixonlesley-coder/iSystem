@@ -1630,3 +1630,56 @@ is partly cut; break lines read as thin grey lines with one small zigzag;
 on E-102 the single FCU sits on a 31 m part plan at 1 : 200. BG2-f (INFO):
 0-17 background strokes cross a word per electrical layout.
 
+
+## Round O fix - review of the generated backgrounds (2026-11-28)
+
+Two reviewers, 17 findings. Verdicts and what was done:
+
+| # | Finding | Verdict | Done |
+|---|---|---|---|
+| 1, 12 | Room names cut by tag knockouts | real | A name prints whole or not at all; the export measures a first issue and places names clear of every tag, key, symbol, run and detail window. Pre-check BG2-g. |
+| 2 | Electrical layouts print tags over names and walls | real | Product: the layout cuts the background under symbols, tags and figures (PDF + DXF). BG2-f is a failing check. |
+| 3 | Part plans read as different buildings; cut edges look like walls | real | The window grows to what the sheet holds at its scale (whole building where it fits); cut edges are long-break lines. No key plan / part-plan title (open). |
+| 4 | No stair / lift core on the multi-storey sheets | real | The core is on 50 of 51 sheets (tower Lantai 16 excepted). |
+| 5 | Apartment plate is one 'KORIDOR' | real, not done | Needs a unit-layout program (open). |
+| 6 | Shophouse: 4 bays for 3 units, units dressed differently | partly | Party walls now keep every unit whole, one 'TOKO' per unit, the fourth bay is the stair bay (the drawn room and the piping together span 18.45 m, more than three 6 m bays). Unit A still carries the fixture's own room. |
+| 7 | Columns, riser boxes, unnamed rooms | partly | Square columns on house and shophouse; perimeter columns show now that sheets draw the whole building. Shaft names and small-room names do not fit at 2.5 mm (open). |
+| 8 | Scale drops and near-empty layouts | real | Electrical layouts within one rung (part plan at a window). Office Lantai 2 stays 1 : 200 (30.0 m of content in a 30.1 m viewport) but shows the whole building. |
+| 9 | Pipe-key table over the outline | real | Product: the table first tries a spot beside the background. Where the plan fills the viewport it still stands over it (soft rule). |
+| 10 | Names faint, small, oddly placed | partly | 2.5 mm at every scale, floor code dropped, clear of columns. The pen and grey are the background's (0.13 mm, 75 %). |
+| 11 | Stage-3 gate not met (electrical two rungs) | real | Met now: no sheet more than one rung coarser. |
+| 13 | BG2-e did not measure | real | Measured on the DXF twin and the PDF; 2.5 mm floor. |
+| 14 | Electrical clearance set empty in practice | real | Synthetic-placement test added; the claim is corrected; the issued layout's knockouts and the measured hints do the work. |
+| 15 | Sweep could delete a file in use | real | A reused file is touched. |
+| 16 | Neutrality test covered two buildings | real | All five. |
+| 17 | Invariant row lettering | real | (a)-(i) in order. |
+
+Export with the fix (five buildings), pre-check on the result:
+
+| Building | Pages | Detail files (baseline / fixed) | Pre-check PASS / FAIL / N-A | BG2 PASS / FAIL | Room names whole / listed (electrical part plans cut the rest away whole) |
+|---|---|---|---|---|---|
+| House | 15 | 1 / 1 | 205 / 0 / 26 | 12 / 0 | 4 / 4 |
+| Shophouse | 31 | 3 / 3 | 384 / 0 / 39 | 31 / 0 | 20 / 20 |
+| Office | 34 | 4 / 4 | 450 / 0 / 35 | 37 / 0 | 14 / 15 |
+| Apartment | 76 | 6 / 6 | 934 / 0 / 75 | 85 / 0 | 47 / 48 |
+| Tower | 156 | 12 / 12 | 1922 / 0 / 137 | 184 / 0 | 153 / 154 |
+
+Scale per sheet (title-block SCALE), baseline -> fixed. Mechanical plans:
+all equal but office Lantai 2 (1 : 100 -> 1 : 200). Electrical layouts:
+shophouse Lantai 1, 3 1 : 50 -> 1 : 100; office Lantai 1 1 : 100 =, Lantai 2
+1 : 50 -> 1 : 100; apartment Lantai 1 1 : 100 -> 1 : 200, Lantai 6, 12
+1 : 50 -> 1 : 100; tower Lantai 1 1 : 100 =, Lantai 15, 30 1 : 50 -> 1 : 100,
+Lantai 16 1 : 100 -> 1 : 200. No sheet is more than one rung coarser.
+
+One pre-check report met on the way: tower M-130, item 8 '1 / A leaders
+cross'. Key circle 1 sits on the corner of detail window B, so the window's
+dashed edge read as that key's leader, and detail A's bubble leader passes
+2 pt inside that corner. Item 8 now reads only solid strokes as leaders. A
+product rule forbidding a bubble leader to cross another window's boundary
+was tried and withdrawn: on this sheet it left bubble A without a slot and
+the detail search answered with three overlapping windows on three sheets
+instead of two windows on one. The 2 pt clip stays (recorded).
+
+Sheets looked at (rasterised): shophouse M-101, office M-102 and E-102,
+apartment E-101, tower M-108 and M-130.
+

@@ -167,4 +167,26 @@ void main() {
             && f.path.contains('.$pid.')),
         isEmpty);
   });
+
+  test('a reused background file is touched, so no sweep can take it', () {
+    // The housekeeping pass of a parallel test process deletes files
+    // untouched for 2 days. A file about to be reused is therefore given a
+    // fresh modified time first (whole seconds: Windows reads no finer).
+    final dir = Directory(
+        '${Directory.systemTemp.path}/mechx_ref_background/zz-touch-$pid');
+    addTearDown(() {
+      if (dir.existsSync()) dir.deleteSync(recursive: true);
+    });
+    const text = '0\nSECTION\n2\nENTITIES\n0\nENDSEC\n0\nEOF\n';
+    final path = writeReferenceBackground(dir, text);
+    final old = DateTime.now().subtract(const Duration(days: 3));
+    File(path).setLastModifiedSync(old);
+    expect(DateTime.now().difference(File(path).lastModifiedSync()).inHours,
+        greaterThan(48));
+    expect(writeReferenceBackground(dir, text), path);
+    expect(
+        DateTime.now().difference(File(path).lastModifiedSync()).inMinutes,
+        lessThan(5));
+    expect(File(path).readAsStringSync(), text);
+  });
 }

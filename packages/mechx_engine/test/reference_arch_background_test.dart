@@ -32,6 +32,15 @@ double _distPointSeg(
       math.pow(px - (x1 + t * dx), 2) + math.pow(py - (y1 + t * dy), 2));
 }
 
+/// The `1 : n` rung a window fills: the first issued rung holding it in the
+/// 301 x 248 mm viewport (the generator's own rule, re-stated).
+int _rungN(ArchRect v) {
+  final raw = math.max((v.x1 - v.x0) / _pxPerM / kArchViewportWM,
+      (v.y1 - v.y0) / _pxPerM / kArchViewportHM);
+  return kArchIssuedLadder.firstWhere((n) => n >= raw - 1e-9,
+      orElse: () => kArchIssuedLadder.last);
+}
+
 bool _inside(double x, double y, ArchRect r, [double m = 0]) =>
     x >= r.x0 - m && x <= r.x1 + m && y >= r.y0 - m && y <= r.y1 + m;
 
@@ -192,9 +201,16 @@ void main() {
           final d = parseDxf(texts[key]![s.id]!)!;
           expect(d.truncated, isFalse, reason: s.id);
           final strokes = p.labels.fold<int>(0, (n, l) => n + l.strokes.length);
-          expect(d.polylines.length, p.walls.length + p.lines.length + strokes,
+          // A square column is four lines, a round one a circle.
+          final sq = p.squareColumns;
+          expect(
+              d.polylines.length,
+              p.walls.length +
+                  p.lines.length +
+                  strokes +
+                  (sq ? 4 * p.columns.length : 0),
               reason: s.id);
-          expect(d.circles.length, p.columns.length, reason: s.id);
+          expect(d.circles.length, sq ? 0 : p.columns.length, reason: s.id);
           expect(d.arcs.length, p.doorSwings.length, reason: s.id);
           expect(
               d.polylines.length + d.circles.length + d.arcs.length, p.entityCount,
@@ -202,7 +218,8 @@ void main() {
           // World y is up: sheet y = H - world y. Everything inside the
           // sheet, and inside the part-plan window grown by what may stand
           // ON its edge (a column, a break line's zigzag).
-          final m = math.max(p.columnRadiusPx, kArchBreakZigPx) + 0.01;
+          // A break line's zigzag turns into the window, never past it.
+          final m = p.columnRadiusPx + 0.01;
           expect(d.bounds.minX, greaterThanOrEqualTo(0), reason: s.id);
           expect(d.bounds.minY, greaterThanOrEqualTo(0), reason: s.id);
           expect(d.bounds.maxX, lessThanOrEqualTo(size.w), reason: s.id);
@@ -225,10 +242,15 @@ void main() {
         for (final n in net.nodes) {
           if (outdoorIds.contains(n.id)) continue;
           final p = set.bySheet[n.sheetId]!;
-          expect(_inside(n.x, n.y, bl.outline, -kArchInsideM * _pxPerM + _tol) ||
+          // 0.5 m inside the outline; a party-wall row ends on its last
+          // party wall, so there twice the wall clearance (0.3 m).
+          final insideM = kReferenceArchPrograms[key]!.partyWallsOnEveryXLine
+              ? 2 * kArchClearM
+              : kArchInsideM;
+          expect(_inside(n.x, n.y, bl.outline, -insideM * _pxPerM + _tol) ||
               p.rooms.any((r) => r.kind == 'fixture' && _inside(n.x, n.y, r.rect)),
               isTrue,
-              reason: 'node ${n.id} is not 0.5 m inside the outline');
+              reason: 'node ${n.id} is not $insideM m inside the outline');
           expect(_inside(n.x, n.y, p.view, _tol), isTrue,
               reason: 'node ${n.id} is outside the part plan of ${n.sheetId}');
           final core = bl.core;
@@ -407,16 +429,21 @@ void main() {
           if (p.view.y0 != bl.outline.y0) cuts++;
           if (p.view.y1 != bl.outline.y1) cuts++;
           expect(p.wholeBuilding, cuts == 0, reason: s.id);
-          // One break line (5 strokes: two ends and a 3-stroke zigzag) per
-          // cut edge.
-          expect(p.lines.where((l) => l.layer == 'A-ANNO-BRKL').length, cuts * 5,
-              reason: s.id);
-          // D4: r = max(viewW / 0.301, viewH / 0.248) metres per paper
-          // metre (the issued A3 viewport, 316 x 263 mm less 7.5 mm fit
-          // margins); cap = max(0.10, 0.003 r rounded UP to 0.05 m).
-          final r = math.max((p.view.x1 - p.view.x0) / _pxPerM / 0.301,
-              (p.view.y1 - p.view.y0) / _pxPerM / 0.248);
-          final cap = math.max(0.10, (0.003 * r / 0.05 - 1e-9).ceil() * 0.05);
+          // One LONG-BREAK line per cut edge: k >= 2 zigzags (a double
+          // notch, 4 strokes) joined by k + 1 straight stretches = 5 k + 1
+          // strokes; every zigzag turns into the window.
+          final brk = p.lines.where((l) => l.layer == 'A-ANNO-BRKL').toList();
+          expect(brk.length, greaterThanOrEqualTo(cuts * 11), reason: s.id);
+          expect((brk.length - cuts) % 5, 0, reason: s.id);
+          for (final l in brk) {
+            for (final (x, y) in [(l.x1, l.y1), (l.x2, l.y2)]) {
+              expect(_inside(x, y, p.view, _tol), isTrue, reason: s.id);
+            }
+          }
+          // D4 (round O fix): a name is the 2.5 mm annotation height at
+          // the rung n the window fills — the first issued rung holding it
+          // in the 301 x 248 mm viewport: cap = 0.0025 n metres.
+          final cap = 0.0025 * _rungN(p.view);
           expect(p.labelCapM, closeTo(cap, 1e-9), reason: s.id);
           for (final l in p.labels) {
             expect(l.heightPx, closeTo(cap * _pxPerM, 1e-9), reason: s.id);
@@ -473,29 +500,46 @@ void main() {
   }
 
   group('pins', () {
-    test('8 the shophouse grid is the unit pitch from the drawn room', () {
-      // The drawn room 'Toko A' starts at x = 400 px and the units repeat
-      // every kShopUnitPitchPx = 300 px (6 m): lines 400, 700, 1000, 1300.
-      // The kitchen sink of unit C stands at x = 1307.68 px, 7.68 px past
-      // the third unit's line, so the content needs a FOURTH bay (to 1600).
+    test('8 the shophouse grid keeps every unit in one bay', () {
+      // The units repeat every kShopUnitPitchPx = 300 px (6 m). Unit A's
+      // nodes run from x = 440 to its kitchen sink at x = 707.68 px (unit
+      // k: + 300 k), so a party wall between two units must stand in
+      // (707.68 + 7.5, 740 - 7.5) = (715.18, 732.5) to keep its 7.5 px
+      // (0.15 m) clear of both; the only line of the 25 px (0.5 m) lattice
+      // there is 725. The party walls are therefore 725 and 1025, and the
+      // row ends on 1325 — 17.32 px past unit C's sink, which is why a
+      // party-wall row only asks 15 px (0.3 m) inside its end wall. The
+      // drawn room 'Toko A' starts at x = 400 < 425, so the row has one
+      // more bay on that side, 125..425 (the stair bay): 4 bays, 5 lines.
       final minAx =
           shop.kShophouseRooms.map((r) => r.ax).reduce(math.min).toDouble();
+      expect(minAx, 400);
       expect(sets['shophouse']!.building.grid.xs,
-          [for (var k = 0; k <= 4; k++) minAx + k * shop.kShopUnitPitchPx]);
-      // Each unit's nodes lie in its own bay, EXCEPT its kitchen sink and
-      // the sink's drain bend (x = pitch + 7.68 px): a fixture fact — the
-      // square redraw (round L) put the sink 0.15 m past the unit pitch.
+          [for (var k = 0; k <= 4; k++) 125.0 + k * shop.kShopUnitPitchPx]);
+      // Each unit's nodes lie in its own bay, all of them.
       final net = fixtures['shophouse']!.network;
       for (final (i, unit) in ['A', 'B', 'C'].indexed) {
-        final lo = minAx + i * shop.kShopUnitPitchPx;
+        final lo = 425.0 + i * shop.kShopUnitPitchPx;
         final past = {
           for (final n in net.nodes)
             if (n.id.contains('_$unit') &&
                 (n.x < lo || n.x > lo + shop.kShopUnitPitchPx))
               '${n.x.toStringAsFixed(2)},${n.y.toStringAsFixed(2)}',
         };
-        expect(past.length, 2, reason: 'unit $unit: $past');
+        expect(past, isEmpty, reason: 'unit $unit');
       }
+      // One 'TOKO' per unit and none in the stair bay: the drawn room
+      // bears 'TOKO A' on Lantai 1, the other floors letter all three.
+      final names = {
+        for (final e in sets['shophouse']!.bySheet.entries)
+          e.key: [
+            for (final l in e.value.labels)
+              if (l.text.startsWith('TOKO')) '${l.text}@${l.cx > 425}',
+          ],
+      };
+      expect(names['s_L1'], ['TOKO A@true', 'TOKO@true', 'TOKO@true']);
+      expect(names['s_L2'], ['TOKO@true', 'TOKO@true', 'TOKO@true']);
+      expect(names['s_L3'], ['TOKO@true', 'TOKO@true', 'TOKO@true']);
     });
 
     test('4 wall gaps: none, but the three the tower fixture forces', () {
@@ -575,34 +619,234 @@ void main() {
       expect(table('tower'), {'inside': 3});
     });
 
-    test('11 the tower: every floor is a part plan, cut close to its content',
+    test('11 the window grows to what the sheet holds at the content rung',
         () {
       final set = sets['tower']!;
       final o = set.building.outline;
       final typical = set.bySheet['s_L3']!;
       expect(typical.wholeBuilding, isFalse);
       expect(typical.view.x1 - typical.view.x0, lessThan(o.x1 - o.x0));
-      // The HVAC floor (Lantai 16). Its window is its drawn points and the
-      // 0.4 m (20 px) margin:
-      //   x0 = the supply riser at x = 150 - 20 = 130;
-      //   x1 = the last exhaust grille at x = 3855 + 20 = 3875 — INSIDE the
-      //        room 'Toilet' the fixture drew (x 3700..3900), which the
-      //        window therefore cuts with a break line;
-      //   y0 = the exhaust fan at y = 155 - 20 = 135;
-      //   y1 = the return duct end at y = 1500 + 20 = 1520 (the room
-      //        'Kantor' runs on to y = 1650).
-      // 3745 px of the 4000 px outline = 93.6 % < 95 %: a part plan. Drawn
-      // whole (80 m) the sheet would issue at 1 : 500; the window is 74.9 m
-      // and keeps the 1 : 250 the pipework alone has.
+      // The HVAC floor (Lantai 16). Its content box is its drawn points and
+      // the 0.4 m (20 px) margin: x 130 (the supply riser at 150) .. 3875
+      // (the last exhaust grille at 3855), y 135 .. 1520 — 74.9 m x 27.7 m,
+      // which the 301 x 248 mm viewport holds at 1 : 250 (75.25 m wide).
+      //  * x: 98 % of 75.25 m = 73.7 m < 74.9 m, so the content box stays
+      //    (the outline is 80 m: a part plan, cut at 130 and 3875);
+      //  * y: the outline is 32 m < 98 % of 0.248 x 250 = 60.8 m, so the
+      //    window takes the whole depth, 50 .. 1650.
       final hvac = set.bySheet['s_L16']!;
       expect(hvac.wholeBuilding, isFalse);
-      expect(hvac.view, (x0: 130.0, y0: 135.0, x1: 3875.0, y1: 1520.0));
-      // The whole building is drawn where the content reaches every edge:
-      // the house ground floor.
+      expect(hvac.view, (x0: 130.0, y0: 50.0, x1: 3875.0, y1: 1650.0));
+      expect(_rungN(hvac.view), 250);
+      // The office: Lantai 1's content (24.3 m x 12.4 m) is a 1 : 100
+      // sheet. Of the 40 m x 24 m building it holds the whole depth
+      // (24 m < 98 % of 24.8 m) and, in width, 98 % of 30.1 m = 29.498 m
+      // less a 0.2 m column radius each side (a column may stand on an
+      // edge) = 29.098 m = 1454.9 px from the west wall: 25 .. 1475 on the
+      // 5 px lattice. Lantai 2's content is 30.8 m wide, a 1 : 200 sheet,
+      // which holds the whole building.
+      final office = sets['office']!;
+      expect(office.bySheet['s_L1']!.view,
+          (x0: 25.0, y0: 150.0, x1: 1475.0, y1: 1350.0));
+      expect(_rungN(office.bySheet['s_L1']!.view), 100);
+      expect(office.bySheet['s_L2']!.wholeBuilding, isTrue);
+      expect(_rungN(office.bySheet['s_L2']!.view), 200);
+      // The whole building is drawn where the rung holds it: the house
+      // ground floor, every shophouse floor.
       expect(sets['house']!.bySheet['s_L1']!.wholeBuilding, isTrue);
+      for (final p in sets['shophouse']!.bySheet.values) {
+        expect(p.wholeBuilding, isTrue, reason: p.sheetId);
+      }
       // 12 — the 4200 x 1800 px sheet holds the outline.
       expect(o.x1 - o.x0, lessThanOrEqualTo(4200 - 16));
       expect(o.y1 - o.y0, lessThanOrEqualTo(1800 - 16));
+    });
+
+    test('13 every building shows its core', () {
+      // Sheets that draw the stair / lift core whole, of all sheets. The
+      // tower's HVAC floor (Lantai 16) is the one sheet without: its
+      // content starts 0.6 m east of the core's west wall and already
+      // fills 99.5 % of the 1 : 250 viewport's width.
+      expect({
+        for (final k in kReferenceArchKeys)
+          k: '${sets[k]!.bySheet.values.where((p) => p.showsCore).length}'
+              '/${sets[k]!.bySheet.length}',
+      }, {
+        'house': '2/2',
+        'shophouse': '3/3',
+        'office': '4/4',
+        'apartment': '12/12',
+        'tower': '29/30',
+      });
+    });
+
+    test('14 a name prints whole or not at all', () {
+      for (final key in kReferenceArchKeys) {
+        final b = fixtures[key]!;
+        for (final p in sets[key]!.bySheet.values) {
+          final pad = math.max(4.0, kArchNamePadCaps * p.labelCapM * _pxPerM);
+          final runs = <(double, double, double, double)>[];
+          final byId = {for (final n in b.network.nodes) n.id: n};
+          for (final e in b.network.edges) {
+            final a = byId[e.fromId]!, c = byId[e.toId]!;
+            if (e.kind == EdgeKind.run &&
+                a.sheetId == p.sheetId &&
+                c.sheetId == p.sheetId) {
+              runs.add((a.x, a.y, c.x, c.y));
+            }
+          }
+          for (final l in p.labels) {
+            final w = archTextWidth(l.text, l.heightPx);
+            // The name's box less a hair: a stroke ON the padded edge is
+            // clear of it.
+            final box = (
+              x0: l.cx - w / 2 - pad + 0.01,
+              y0: l.cy - l.heightPx / 2 - pad + 0.01,
+              x1: l.cx + w / 2 + pad - 0.01,
+              y1: l.cy + l.heightPx / 2 + pad - 0.01,
+            );
+            bool hits(double x1, double y1, double x2, double y2) {
+              // Sampled: every stroke here is far longer than the step.
+              for (var i = 0; i <= 200; i++) {
+                final x = x1 + (x2 - x1) * i / 200;
+                final y = y1 + (y2 - y1) * i / 200;
+                if (_inside(x, y, box)) return true;
+              }
+              return false;
+            }
+
+            for (final wall in p.walls) {
+              expect(hits(wall.x1, wall.y1, wall.x2, wall.y2), isFalse,
+                  reason: '$key ${p.sheetId} "${l.text}" vs a wall');
+            }
+            for (final r in runs) {
+              expect(hits(r.$1, r.$2, r.$3, r.$4), isFalse,
+                  reason: '$key ${p.sheetId} "${l.text}" vs a run');
+            }
+            for (final c in p.columns) {
+              expect(
+                  _inside(c.x, c.y, box, p.columnRadiusPx), isFalse,
+                  reason: '$key ${p.sheetId} "${l.text}" vs a column');
+            }
+            for (final n in b.network.nodes) {
+              if (n.sheetId != p.sheetId) continue;
+              expect(_inside(n.x, n.y, box), isFalse,
+                  reason: '$key ${p.sheetId} "${l.text}" vs node ${n.id}');
+            }
+          }
+        }
+      }
+    });
+
+    test('15 the issued sheets\' hint: scale and what a name stays clear of',
+        () {
+      const key = 'office';
+      final b = fixtures[key]!;
+      final size = kReferenceArchSheetPx[key]!;
+      ArchPlanSet build(Map<String, ArchSheetHint> hints) =>
+          buildReferenceArchPlans(b,
+              rooms: referenceArchRooms(key),
+              program: kReferenceArchPrograms[key]!,
+              sheetW: size.w,
+              sheetH: size.h,
+              hints: hints);
+      final plain = sets[key]!.bySheet['s_L1']!;
+      final kantor = plain.labels.singleWhere((l) => l.text == 'KANTOR');
+      final w = archTextWidth('KANTOR', kantor.heightPx);
+      // A tag box measured over the name: the name moves clear of it.
+      final box = (
+        x0: kantor.cx - w / 2,
+        y0: kantor.cy - kantor.heightPx / 2,
+        x1: kantor.cx + w / 2,
+        y1: kantor.cy + kantor.heightPx / 2,
+      );
+      final moved = build({'s_L1': ArchSheetHint(boxes: [box])})
+          .bySheet['s_L1']!;
+      final again = moved.labels.singleWhere((l) => l.text == 'KANTOR');
+      final pad = math.max(4.0, kArchNamePadCaps * again.heightPx);
+      final clear = again.cx - w / 2 - pad >= box.x1 - _tol ||
+          again.cx + w / 2 + pad <= box.x0 + _tol ||
+          again.cy - again.heightPx / 2 - pad >= box.y1 - _tol ||
+          again.cy + again.heightPx / 2 + pad <= box.y0 + _tol;
+      expect(clear, isTrue);
+      // A detail window over the whole sheet: no name at all (never a part).
+      final none = build({
+        's_L1': ArchSheetHint(windows: [(x0: 0.0, y0: 0.0, x1: size.w, y1: size.h)]),
+      }).bySheet['s_L1']!;
+      expect(none.labels, isEmpty);
+      // A stroke through the name's spot moves it too.
+      final struck = build({
+        's_L1': ArchSheetHint(segments: [
+          (x1: box.x0, y1: kantor.cy, x2: box.x1, y2: kantor.cy),
+        ]),
+      }).bySheet['s_L1']!;
+      for (final l in struck.labels) {
+        expect(l.cx == kantor.cx && l.cy == kantor.cy, isFalse);
+      }
+      // The measured scale sets the height: 1 : 200 -> 0.0025 x 200 = 0.5 m
+      // = 25 px (the window alone fills 1 : 100 -> 12.5 px).
+      expect(kantor.heightPx, closeTo(12.5, 1e-9));
+      final scaled =
+          build({'s_L1': const ArchSheetHint(scale: 200)}).bySheet['s_L1']!;
+      expect(scaled.labelCapM, closeTo(0.5, 1e-12));
+      for (final l in scaled.labels) {
+        expect(l.heightPx, closeTo(25, 1e-9));
+      }
+      // A hint moves names only: window, walls, columns, doors and break
+      // lines are the same, so the issued fit (and every tag) is too.
+      for (final p in [moved, none, struck, scaled]) {
+        expect(p.view, plain.view);
+        expect(p.walls.length, plain.walls.length);
+        expect(p.columns, plain.columns);
+        expect(p.doorSwings.length, plain.doorSwings.length);
+        expect([
+          for (final l in p.lines)
+            if (l.layer == 'A-ANNO-BRKL') (l.x1, l.y1, l.x2, l.y2),
+        ], [
+          for (final l in plain.lines)
+            if (l.layer == 'A-ANNO-BRKL') (l.x1, l.y1, l.x2, l.y2),
+        ]);
+      }
+    });
+
+    test('17 an electrical placement is a clearance point', () {
+      // The fixtures carry no panel / load position (the app derives its
+      // placements after load), so the clearance set is exercised with a
+      // synthetic one: a load at the spot the office Lantai 1 name stands.
+      const key = 'office';
+      final b = fixtures[key]!;
+      final size = kReferenceArchSheetPx[key]!;
+      final plain = sets[key]!.bySheet['s_L1']!;
+      final kantor = plain.labels.singleWhere((l) => l.text == 'KANTOR');
+      final at = (sheetId: 's_L1', x: kantor.cx, y: kantor.cy);
+      final p = buildReferenceArchPlans(b,
+              rooms: referenceArchRooms(key),
+              program: kReferenceArchPrograms[key]!,
+              sheetW: size.w,
+              sheetH: size.h,
+              elec: [at])
+          .bySheet['s_L1']!;
+      // No wall within 0.15 m of it.
+      for (final w in p.walls) {
+        expect(_distPointSeg(at.x, at.y, w.x1, w.y1, w.x2, w.y2),
+            greaterThanOrEqualTo(_clear - _tol));
+      }
+      // The name moved: its box keeps 0.75 m (37.5 px) from the load.
+      final moved = p.labels.singleWhere((l) => l.text == 'KANTOR');
+      final w = archTextWidth('KANTOR', moved.heightPx);
+      final dx = math.max(0.0, (at.x - moved.cx).abs() - w / 2);
+      final dy = math.max(0.0, (at.y - moved.cy).abs() - moved.heightPx / 2);
+      expect(math.sqrt(dx * dx + dy * dy),
+          greaterThanOrEqualTo(kArchNameElecClearM * _pxPerM - _tol));
+    });
+
+    test('16 a room name states the room, not its floor', () {
+      expect(archRoomName('Kantor L2'), 'KANTOR');
+      expect(archRoomName('Toko A'), 'TOKO A');
+      expect(archRoomName('Kamar 6A'), 'KAMAR 6A');
+      expect(
+          sets['office']!.bySheet['s_L2']!.rooms.map((r) => r.name),
+          contains('KANTOR'));
     });
 
     test('columns skipped building-wide', () {

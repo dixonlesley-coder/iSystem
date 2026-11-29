@@ -3,6 +3,29 @@
 Moved out of `CLAUDE.md` (2026-11-09) so agents do not load it on every turn. Read the part you need; `CLAUDE.md` keeps the guardrails and conventions.
 
 
+- **Consultant-draft round O fix (2026-11-28) — what the review round closed and what stays open**:
+  CLOSED: residual (2) below (electrical layouts now cut the background under their tags, PDF + DXF);
+  residual (3) (no layout is more than one scale rung coarser: a layout the background would coarsen
+  further issues as a part plan cut at a window); residual (6) (the layout's knockouts cover the
+  app-derived placements, and the generator's names avoid everything the issued sheets print); room
+  names cut by tag knockouts (a name prints whole or not at all, 2.5 mm high). STILL OPEN: (a) the
+  apartment plate has no unit partitions or corridor strip — the two mirrored units' bathrooms share
+  one 'KM/WC' room and the open area is one 'KORIDOR'; it needs a unit-layout program derived from
+  the fixture (its own round). (b) A part plan carries no key plan and its title still reads
+  'DENAH / PLAN': the product has no part-plan notion (a customer's background is the whole floor),
+  so title and key plan would be a product round; the cut is shown by long-break lines only. (c) A
+  column clashing with a run or point is still skipped on every floor rather than moved along its
+  grid line. (d) Riser shafts are 0.6-1 m boxes too small for a 2.5 mm 'SHAFT' name; wet rooms and
+  pump rooms whose free space cannot hold their name at 2.5 mm print unnamed. (e) The three shophouse
+  units are not dressed identically: unit A carries the room the fixture drew ('Toko A'), which also
+  clips its wet rooms. (f) An electrical part plan's window is cut at the viewport without a break
+  line (the cut is the sheet's fit area). (g) A room wholly inside a detail window is not named on
+  the plan or on its M-5nn sheet (names keep out of detail windows so no detail tag can cut one).
+  (h) Tower Lantai 16 shows no core: its content starts 0.6 m east of the core's west wall and
+  already fills the 1 : 250 viewport's width. (i) Tower M-130: detail A's bubble leader passes 2 pt
+  inside the corner of detail window B; forbidding it cost the sheet two more detail sheets, so the
+  rule was withdrawn. (j) Where a plan fills its viewport the pipe-key table still stands over the
+  background (the beside-the-building rule is soft).
 - **Consultant-draft round O — reference backgrounds (2026-11-28) — recorded residuals**: (1) TEXT /
   MTEXT in an imported DXF is dropped by `parseDxf`, so a real architect's room names never print on an
   issued plan; the generated backgrounds stroke their names as LINEs instead. The durable fix is

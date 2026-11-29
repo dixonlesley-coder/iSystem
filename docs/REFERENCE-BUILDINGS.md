@@ -397,12 +397,22 @@ Derivation (one building for all floors; nothing authored but the program):
    every floor's points and rooms.
 7. Doors (one per room), room names as stroked letters, never a number.
 8. Per sheet a PART PLAN: the sheet's drawn points + 0.4 m, its derived
-   rooms and shafts whole, break lines where the window cuts the building.
+   rooms and shafts whole — then GROWN (round O fix) on each axis to 98 % of
+   what the issued viewport (301 x 248 mm) holds at the content's own scale
+   rung, centred on the content, or to the whole building where that fits;
+   the core is taken in wherever that keeps the rung. Long-break lines (a
+   zigzag every 8 cap heights, turned into the window) where the window
+   cuts the building.
+9. Names (round O fix): 2.5 mm high at the sheet's scale, printed whole or
+   not at all. The drawing-set export runs twice: the first export is
+   measured (plotted scale, every tag / key / symbol box and stroke, detail
+   windows — `measureBackgroundHints`), the second places each name clear of
+   all of it.
 
 | Building | Program | Grid (px, 50 px = 1 m) | Building | Distinct backgrounds |
 |---|---|---|---|---|
 | House | 3 m x 3 m bays, no lift | x 175..1075, y 275..725 | 18 x 9 m | 2 |
-| Shophouse row | 6 m x 6 m bays, party wall on every x line | x 400..1600, y 25..925 | 24 x 18 m (4 bays for 3 units) | 3 |
+| Shophouse row | 6 m x 6 m bays, party wall on every x line, square columns | x 125..1325, y 25..925 | 24 x 18 m: 3 unit bays (425 / 725 / 1025 / 1325) + the stair bay 125..425 | 3 |
 | Office | 8 m x 8 m bays, 1 lift | x 25..2025, y 150..1350 | 40 x 24 m | 4 |
 | Apartment | 7.5 m x 6 m bays, 2 lifts | x 25..2275, y 200..1400 | 45 x 24 m | 5 |
 | Tower | 8 m x 8 m bays, 3 lifts | x 100..4100, y 50..1650 | 80 x 32 m | 7 |
@@ -413,16 +423,24 @@ could):
 | Building | Outdoor nodes outside / inside the footprint | Other |
 |---|---|---|
 | House | 2 / 0 (OUT, RWOUT) | - |
-| Shophouse | 0 / 9 (per unit WM, OUT, RWOUT inside the drawn room depth) | each unit's kitchen sink stands 0.15 m past the 6 m unit pitch: a fourth bay, the sink beyond its party wall |
+| Shophouse | 0 / 9 (per unit WM, OUT, RWOUT inside the drawn room depth) | each unit's piping runs 0.8 m .. 6.15 m from the drawn room's west wall (x 440 .. 707.68 + 300 k), so the party walls stand at 725 / 1025 — the one 0.5 m lattice line clear of both neighbours — and the drawn room 'Toko A' (from x = 400) reaches 0.5 m into the stair bay |
 | Office | 0 / 3 (WM, OUT, RWOUT) | - |
 | Apartment | 1 / 2 (OUT outside; WM, RWOUT inside) | no unit party wall: the two units' drain junction J lies on the line between them |
 | Tower | 0 / 3 (WM, OUT, RWOUT) | Lantai 16: exhaust fan EF1 and grille EG1 stand 0.10 m inside the drawn Toilet room's walls (3 wall gaps) |
 
 Scale, baseline -> with background (title-block SCALE): every mechanical
-plan keeps its scale except office Lantai 2 (1 : 100 -> 1 : 200). Electrical
-layouts follow the floor window: five are two ladder rungs coarser (office
-E-102; apartment Lantai 6, 12; tower Lantai 16, 30) — an open owner
-decision, see `docs/PROJECT-HISTORY.md`.
+plan keeps its scale except office Lantai 2 (1 : 100 -> 1 : 200: its drawn
+content is 30.0 m wide against a 30.1 m viewport, so any wall beyond it
+costs the rung; the sheet now shows the whole building). No electrical
+layout is more than ONE rung coarser (round O fix: a layout the background
+would coarsen further issues as a part plan cut at a window): shophouse
+Lantai 1, 3 and office Lantai 2 1 : 50 -> 1 : 100; apartment Lantai 1
+1 : 100 -> 1 : 200, Lantai 6, 12 1 : 50 -> 1 : 100; tower Lantai 15, 30
+1 : 50 -> 1 : 100, Lantai 16 1 : 100 -> 1 : 200.
+
+The core (stairs, lifts) is drawn on every sheet but the tower's Lantai 16
+(house 2 / 2, shophouse 3 / 3, office 4 / 4, apartment 12 / 12, tower
+29 / 30 — pinned in `reference_arch_background_test.dart` test 13).
 
 ## Daily water demand and water reserve (backlog W-4, 2026-11-14)
 

@@ -15,9 +15,15 @@
 //
 // The building is ONE for all floors (grid, outline, core, shafts, columns,
 // party walls); each sheet draws the PART PLAN of it that holds the sheet's
-// content — the content box grown by a margin, NOT whole bays, so a plan
-// keeps the scale its pipework had without a background — ending in break
-// lines where the window cuts the building.
+// content — the content box grown by a margin and then to what the sheet
+// holds at the content's own scale rung (never a coarser one), so a plan
+// keeps the scale its pipework had without a background and still fills its
+// sheet — ending in long-break lines where the window cuts the building.
+//
+// A room name prints WHOLE or not at all (round O fix): clear of every wall,
+// column, door, run and node symbol, and of whatever the issued sheets print
+// over it when the caller passes what a first export measured
+// ([ArchSheetHint]).
 library;
 
 import 'dart:math' as math;
@@ -81,18 +87,42 @@ const double kArchNameElecClearM = 0.75;
 const double kArchViewMarginM = 0.4;
 const double kArchViewRoomMarginM = 0.1;
 const double kArchViewSliverM = 0.5;
-const double kArchWholeBuildingShare = 0.95;
 
-/// Lettering (D4): the name prints about [kArchNamePaperM] high when the
-/// part plan exactly fills the issued A3 plan viewport — 316 x 263 mm less
-/// the 7.5 mm fit margin on each side = [kArchViewportWM] x
-/// [kArchViewportHM] paper metres. The issued scale is the next ladder rung,
-/// so a name prints between half of that and all of it (BG2-e measures it).
+/// Round O fix — the window never stops at the content when the sheet has
+/// room for more of the building: on each axis it grows to
+/// [kArchViewFill] of what the issued viewport holds at the content's own
+/// scale rung ([kArchIssuedLadder]), centred on the content, or to the
+/// whole building when that fits. A part plan therefore costs no scale
+/// rung, fills its sheet, and shows the whole building (and the core)
+/// wherever the rung allows.
+const double kArchViewFill = 0.98;
+const List<int> kArchIssuedLadder = [50, 100, 200, 250, 500, 1000];
+
+/// The issued A3 plan viewport — 316 x 263 mm less the 7.5 mm fit margin
+/// on each side = [kArchViewportWM] x [kArchViewportHM] paper metres.
 const double kArchViewportWM = 0.301;
 const double kArchViewportHM = 0.248;
-const double kArchNamePaperM = 0.003;
-const double kArchNameMinCapM = 0.10;
-const double kArchNameCapStepM = 0.05;
+
+/// Lettering (D4, round O fix): a name prints [kArchNamePaperM] high — the
+/// 2.5 mm annotation height of the issued drawings (`report/lettering.dart`
+/// `kLetterAnnotationMm`) — at the sheet's scale: the scale the issued
+/// sheets were measured at when the caller passes it ([ArchSheetHint.scale]),
+/// else the rung the window fills. A name that cannot print whole at that
+/// height is omitted, never shrunk and never cut.
+const double kArchNamePaperM = 0.0025;
+
+/// A name keeps this many cap heights clear of every wall, column, door,
+/// run and issued annotation.
+const double kArchNamePadCaps = 0.35;
+
+/// A break line zigzags every [kArchBreakPitchCaps] cap heights, each
+/// zigzag (a double notch) [kArchBreakZigCaps] cap heights into the window.
+const double kArchBreakPitchCaps = 8;
+const double kArchBreakZigCaps = 0.6;
+
+/// The plan symbol box of the issued drawings, paper metres
+/// (`kSymbolPlanPaperMm`): a name keeps half of it clear of a node.
+const double kArchSymbolPaperM = 14 * 0.0254 / 72;
 
 /// Snap lattice of rooms, doors and names, px.
 const double kArchSnapPx = 5;
@@ -100,8 +130,10 @@ const double kArchSnapPx = 5;
 /// The sheet margin the outline keeps, px.
 const double kArchSheetMarginPx = 8;
 
-/// The half height of a break line's zigzag, px.
-const double kArchBreakZigPx = 5;
+/// The room-name text as lettered: a trailing floor code (`L2`) of a
+/// fixture room's own name is dropped — a room name states the room.
+String archRoomName(String raw) =>
+    raw.toUpperCase().replaceFirst(RegExp(r'\s+L\d+$'), '').trim();
 
 // ── Model ──────────────────────────────────────────────────────────────────
 
@@ -124,6 +156,33 @@ typedef ArchLine = ({
   String layer,
 });
 typedef ArchShaft = ({ArchRect rect, int fromFloor, int toFloor});
+typedef ArchSegment = ({double x1, double y1, double x2, double y2});
+
+/// What the ISSUED sheets of one fixture sheet print, measured on a first
+/// export (round O fix): the plotted scale and everything a room name must
+/// stay clear of, in sheet px. A name is placed where it touches none of
+/// it, or omitted — never printed cut by a tag knockout or struck through.
+class ArchSheetHint {
+  /// The coarsest `1 : n` the sheet's plans print at (mechanical plan and
+  /// electrical layout).
+  final int? scale;
+
+  /// Text boxes, key circles and symbol circles of the issued sheets.
+  final List<ArchRect> boxes;
+
+  /// Every issued stroke (runs, symbols, leaders, table rules).
+  final List<ArchSegment> segments;
+
+  /// Detail windows: a name stays out of them (the detail sheet letters
+  /// its own enlargement there).
+  final List<ArchRect> windows;
+  const ArchSheetHint({
+    this.scale,
+    this.boxes = const [],
+    this.segments = const [],
+    this.windows = const [],
+  });
+}
 typedef ArchWallGap = ({ArchWallClass cls, double x, double y});
 typedef ArchOutdoor = ({double x, double y, ArchOutdoorState state});
 
@@ -171,6 +230,9 @@ class ArchProgram {
   final bool partyWallsOnEveryXLine;
   final List<ArchSplit> splits;
 
+  /// Square columns (a house / shophouse frame) rather than round ones.
+  final bool squareColumns;
+
   /// Vocabulary: `wetWc`, `wetBath`, `wetSink`, `plant`, `open`, `stairs`,
   /// `lift`, `shaft`.
   final Map<String, String> names;
@@ -182,6 +244,7 @@ class ArchProgram {
     required this.lifts,
     this.partyWallsOnEveryXLine = false,
     this.splits = const [],
+    this.squareColumns = false,
     required this.names,
   });
 }
@@ -287,6 +350,9 @@ class ArchPlan {
   final List<ArchWall> walls;
   final List<ArchPoint> columns;
   final double columnRadiusPx;
+
+  /// Square columns: four lines each (side = twice [columnRadiusPx]).
+  final bool squareColumns;
   final List<ArchOpening> openings;
   final List<ArchArc> doorSwings;
 
@@ -313,6 +379,7 @@ class ArchPlan {
     required this.walls,
     required this.columns,
     required this.columnRadiusPx,
+    this.squareColumns = false,
     required this.openings,
     required this.doorSwings,
     required this.lines,
@@ -327,7 +394,10 @@ class ArchPlan {
 
   /// The number of DXF entities the plan serializes to.
   int get entityCount {
-    var n = walls.length + columns.length + doorSwings.length + lines.length;
+    var n = walls.length +
+        columns.length * (squareColumns ? 4 : 1) +
+        doorSwings.length +
+        lines.length;
     for (final l in labels) {
       n += l.strokes.length;
     }
@@ -760,8 +830,9 @@ ArchPlanSet buildReferenceArchPlans(
   required double sheetH,
   ArchGrid? grid,
   List<ArchElecPoint>? elec,
+  Map<String, ArchSheetHint> hints = const {},
 }) =>
-    _Generator(b, rooms, program, sheetW, sheetH, grid, elec).build();
+    _Generator(b, rooms, program, sheetW, sheetH, grid, elec, hints).build();
 
 class _Generator {
   final ReferenceBuilding b;
@@ -769,6 +840,7 @@ class _Generator {
   final double sheetW;
   final double sheetH;
   final ArchGrid? givenGrid;
+  final Map<String, ArchSheetHint> hints;
   late final double mpp;
   late final List<ArchRoomInput> roomInputs;
   late final List<ArchElecPoint> elec;
@@ -785,7 +857,7 @@ class _Generator {
   late final List<_Seg> runsAll;
 
   _Generator(this.b, List<ArchRoomInput> rooms, this.program, this.sheetW,
-      this.sheetH, this.givenGrid, List<ArchElecPoint>? elecIn) {
+      this.sheetH, this.givenGrid, List<ArchElecPoint>? elecIn, this.hints) {
     final cals = {for (final s in b.sheets) b.calibrations[s.id]?.metersPerPixel};
     if (cals.length != 1 || cals.single == null) {
       throw StateError('the sheets of ${b.name} do not share one calibration');
@@ -831,6 +903,22 @@ class _Generator {
   }
 
   double px(double m) => m / mpp;
+
+  /// How far a point stays inside the outline. A party-wall row ends on its
+  /// last party wall, so there a point only keeps twice the wall clearance
+  /// (the row would otherwise gain a whole empty bay for a few centimetres).
+  double get insideM =>
+      program.partyWallsOnEveryXLine ? 2 * kArchClearM : kArchInsideM;
+
+  /// The index of the issued scale rung a [wPx] x [hPx] window fills.
+  int rungOf(double wPx, double hPx) {
+    final raw = math.max(
+        wPx * mpp / kArchViewportWM, hPx * mpp / kArchViewportHM);
+    for (var i = 0; i < kArchIssuedLadder.length; i++) {
+      if (kArchIssuedLadder[i] >= raw - 1e-9) return i;
+    }
+    return kArchIssuedLadder.length - 1;
+  }
 
   void _readNetwork() {
     final net = b.network;
@@ -960,7 +1048,7 @@ class _Generator {
   late int _skipped;
 
   ({double lo, double hi}) _required(bool xAxis) {
-    final inside = px(kArchInsideM);
+    final inside = px(insideM);
     var lo = double.infinity, hi = double.negativeInfinity;
     for (final r in roomInputs) {
       lo = math.min(lo, xAxis ? r.ax : r.ay);
@@ -1064,7 +1152,7 @@ class _Generator {
   }
 
   void _validateGrid(ArchGrid g) {
-    final inside = px(kArchInsideM);
+    final inside = px(insideM);
     final o = (x0: g.xs.first, y0: g.ys.first, x1: g.xs.last, y1: g.ys.last);
     if (o.x0 < kArchSheetMarginPx - _eps ||
         o.y0 < kArchSheetMarginPx - _eps ||
@@ -1361,7 +1449,7 @@ class _Generator {
       for (final r in roomInputs)
         if (r.sheetId == sheetId)
           _Room('fixture', (x0: r.ax, y0: r.ay, x1: r.bx, y1: r.by), const [],
-              r.name.toUpperCase())
+              archRoomName(r.name))
             ..locked.fillRange(0, 4, true),
     ];
 
@@ -1864,18 +1952,67 @@ class _Generator {
         x1: high(box.x1, _outline.x1),
         y1: high(box.y1, _outline.y1),
       );
-      final shareX = (snapped.x1 - snapped.x0) / (_outline.x1 - _outline.x0);
-      final shareY = (snapped.y1 - snapped.y0) / (_outline.y1 - _outline.y0);
-      whole = shareX >= kArchWholeBuildingShare - 1e-9 &&
-          shareY >= kArchWholeBuildingShare - 1e-9;
-      if (!whole) view = snapped;
+      // Round O fix — the sheet has room for more than the content: each
+      // axis grows to what the viewport holds at the content's own rung.
+      // The rung is that of what the window DRAWS: a column standing on an
+      // edge reaches its radius past it.
+      final colR = px(kArchColumnRadiusM);
+      int drawnRung(ArchRect v) {
+        var x0 = v.x0, y0 = v.y0, x1 = v.x1, y1 = v.y1;
+        for (final c in buildingColumns) {
+          if (!_pointInRect(c.x, c.y, v, _eps)) continue;
+          x0 = math.min(x0, c.x - colR);
+          y0 = math.min(y0, c.y - colR);
+          x1 = math.max(x1, c.x + colR);
+          y1 = math.max(y1, c.y + colR);
+        }
+        return rungOf(x1 - x0, y1 - y0);
+      }
+
+      final rung = drawnRung(snapped);
+      final n = kArchIssuedLadder[rung];
+      (double, double) grown(
+          double lo, double hi, double oLo, double oHi, double paperM) {
+        final cap = px(paperM * n * kArchViewFill) - 2 * colR;
+        if (oHi - oLo <= cap + _eps) return (oLo, oHi);
+        if (hi - lo >= cap - _eps) return (lo, hi);
+        var a = (lo + hi) / 2 - cap / 2;
+        a = math.min(math.max(a, oLo), oHi - cap);
+        final x0 = math.min(lo, _snapUp(a, kArchSnapPx));
+        final x1 = math.max(hi, _snapDown(a + cap, kArchSnapPx));
+        // A sliver of building beyond the window: stop at the content side
+        // rather than cut a wall-thin strip (the window may not grow).
+        return (
+          x0 - oLo <= sliver + _eps ? oLo : x0,
+          oHi - x1 <= sliver + _eps ? oHi : x1,
+        );
+      }
+
+      final (gx0, gx1) = grown(
+          snapped.x0, snapped.x1, _outline.x0, _outline.x1, kArchViewportWM);
+      final (gy0, gy1) = grown(
+          snapped.y0, snapped.y1, _outline.y0, _outline.y1, kArchViewportHM);
+      var grownView = (x0: gx0, y0: gy0, x1: gx1, y1: gy1);
+      if (drawnRung(grownView) != rung) grownView = snapped;
+      // The core is shown whole wherever taking it in keeps the rung.
+      final core = _core;
+      if (core != null && !_rectInside(core, grownView)) {
+        final withCore = _union(grownView, core);
+        if (drawnRung(withCore) == rung) {
+          grownView = withCore;
+        }
+      }
+      view = grownView;
+      whole = (view.x0 - _outline.x0).abs() <= _eps &&
+          (view.y0 - _outline.y0).abs() <= _eps &&
+          (view.x1 - _outline.x1).abs() <= _eps &&
+          (view.y1 - _outline.y1).abs() <= _eps;
+      if (whole) view = _outline;
     }
-    final viewWm = (view.x1 - view.x0) * mpp, viewHm = (view.y1 - view.y0) * mpp;
-    final ratio = math.max(viewWm / kArchViewportWM, viewHm / kArchViewportHM);
-    final labelCapM = math.max(
-        kArchNameMinCapM,
-        (kArchNamePaperM * ratio / kArchNameCapStepM - 1e-9).ceilToDouble() *
-            kArchNameCapStepM);
+    final hint = hints[sheetId];
+    final scaleN = hint?.scale ??
+        kArchIssuedLadder[rungOf(view.x1 - view.x0, view.y1 - view.y0)];
+    final labelCapM = kArchNamePaperM * scaleN;
     final capPx = px(labelCapM);
 
     final showsCore = _core != null && _rectInside(_core!, view);
@@ -2205,28 +2342,40 @@ class _Generator {
       }
     }
 
-    // Break lines on every cut edge.
+    // Break lines on every cut edge: a LONG-BREAK line — the cut drawn with
+    // a zigzag every [kArchBreakPitchCaps] cap heights along its whole
+    // length (at least two), so a cut edge never reads as a wall. The
+    // zigzag turns INTO the window only, so the window is exactly what the
+    // sheet draws (the issued fit unions the drawn extent).
+    // Sized by the rung the window fills (never by a measured scale), so
+    // the drawn extent is the same with and without [ArchSheetHint].
+    final breakCapPx = px(kArchNamePaperM *
+        kArchIssuedLadder[rungOf(view.x1 - view.x0, view.y1 - view.y0)]);
     void breakLine(double x1, double y1, double x2, double y2) {
       final vertical = x1 == x2;
-      final m = vertical ? (y1 + y2) / 2 : (x1 + x2) / 2;
-      const z = kArchBreakZigPx;
-      final pts = vertical
-          ? [
-              (x: x1, y: y1),
-              (x: x1, y: m - z),
-              (x: x1 - z, y: m - z / 2),
-              (x: x1 + z, y: m + z / 2),
-              (x: x1, y: m + z),
-              (x: x1, y: y2),
-            ]
-          : [
-              (x: x1, y: y1),
-              (x: m - z, y: y1),
-              (x: m - z / 2, y: y1 - z),
-              (x: m + z / 2, y: y1 + z),
-              (x: m + z, y: y1),
-              (x: x2, y: y1),
-            ];
+      final lo = vertical ? y1 : x1, hi = vertical ? y2 : x2;
+      final z = kArchBreakZigCaps * breakCapPx;
+      final count = math.max(
+          2, ((hi - lo) / (kArchBreakPitchCaps * breakCapPx) + 1e-9).floor());
+      // +1 when the window lies on the greater side of this edge.
+      final into = vertical
+          ? ((x1 - view.x0).abs() <= _eps ? 1.0 : -1.0)
+          : ((y1 - view.y0).abs() <= _eps ? 1.0 : -1.0);
+      ArchPoint at(double along, double across) => vertical
+          ? (x: x1 + into * across, y: along)
+          : (x: along, y: y1 + into * across);
+      final pts = <ArchPoint>[at(lo, 0)];
+      for (var i = 0; i < count; i++) {
+        final m = lo + (hi - lo) * (i + 0.5) / count;
+        if (m - z <= lo + _eps || m + z >= hi - _eps) continue;
+        pts
+          ..add(at(m - z, 0))
+          ..add(at(m - z / 2, z))
+          ..add(at(m, 0))
+          ..add(at(m + z / 2, z))
+          ..add(at(m + z, 0));
+      }
+      pts.add(at(hi, 0));
       for (var i = 0; i + 1 < pts.length; i++) {
         lines.add((
           x1: pts[i].x,
@@ -2251,20 +2400,36 @@ class _Generator {
       breakLine(view.x0, view.y1, view.x1, view.y1);
     }
 
-    // Step 11 — names.
+    // Step 11 — names. A name prints WHOLE or not at all: its box, grown
+    // by the pad, touches no wall, column, door, break line, run or node
+    // symbol, and (round O fix) nothing the issued sheets print over the
+    // background — the measured tag / key / symbol boxes and strokes of
+    // [ArchSheetHint] — and stays out of every detail window.
     final labels = <ArchLabel>[];
+    final pad = math.max(4.0, kArchNamePadCaps * capPx);
     final taken = <ArchRect>[
       for (final a in swings) a.square,
       for (final c in columns)
         _grow((x0: c.x, y0: c.y, x1: c.x, y1: c.y), px(kArchColumnRadiusM)),
+      ...?hint?.boxes,
+      ...?hint?.windows,
     ];
-    final nodeClear = px(kArchNameNodeClearM);
-    final elecClear = px(kArchNameElecClearM);
+    final strokes = <_Seg>[
+      for (final w in walls) _Seg(w.x1, w.y1, w.x2, w.y2),
+      for (final l in lines)
+        if (l.layer != 'A-FLOR-STRS' && l.layer != 'A-FLOR-EVTR')
+          _Seg(l.x1, l.y1, l.x2, l.y2),
+      ...runs,
+      for (final g in hint?.segments ?? const <ArchSegment>[])
+        _Seg(g.x1, g.y1, g.x2, g.y2),
+    ];
+    final nodeClear = math.max(
+        px(kArchNameNodeClearM), px(kArchSymbolPaperM * scaleN) / 2 + pad);
+    final elecClear = math.max(px(kArchNameElecClearM), nodeClear);
     void place(String text, ArchRect within, List<ArchRect> avoid,
         {double step = kArchSnapPx}) {
       if (text.isEmpty || !archCanLetter(text)) return;
       final w = archTextWidth(text, capPx), h = capPx;
-      const pad = 4.0;
       final x0 = _snapUp(within.x0 + w / 2 + pad, step);
       final x1 = within.x1 - w / 2 - pad;
       final y0 = _snapUp(within.y0 + h / 2 + pad, step);
@@ -2275,9 +2440,10 @@ class _Generator {
       for (var y = y0; y <= y1 + _eps; y += step) {
         for (var x = x0; x <= x1 + _eps; x += step) {
           final box = (x0: x - w / 2, y0: y - h / 2, x1: x + w / 2, y1: y + h / 2);
+          final padded = _grow(box, pad);
           var ok = true;
           for (final a in [...avoid, ...taken]) {
-            if (_rectsOverlap(_grow(box, pad), a)) {
+            if (_rectsOverlap(padded, a)) {
               ok = false;
               break;
             }
@@ -2295,12 +2461,20 @@ class _Generator {
             d = math.min(d, dq);
           }
           if (!ok) continue;
-          var crossed = 0;
-          for (final s in runs) {
-            if (_segHitsRect(s, _grow(box, pad))) crossed++;
+          for (final s in strokes) {
+            if (math.max(s.x1, s.x2) < padded.x0 ||
+                math.min(s.x1, s.x2) > padded.x1 ||
+                math.max(s.y1, s.y2) < padded.y0 ||
+                math.min(s.y1, s.y2) > padded.y1) {
+              continue;
+            }
+            if (_segHitsRect(s, padded)) {
+              ok = false;
+              break;
+            }
           }
+          if (!ok) continue;
           final score = <num>[
-            crossed,
             -math.min(d, 4 * nodeClear),
             (x - mx).abs() + (y - my).abs(),
             y,
@@ -2350,18 +2524,42 @@ class _Generator {
     for (final s in shaftsHere) {
       place(program.names['shaft'] ?? '', s, const []);
     }
-    // The open-plan name, unless a drawn room already bears it.
+    // The open-plan name: one per unit of a party-wall row (the bay
+    // between two party walls), else one per sheet — unless a drawn room
+    // there already bears it.
     final open = program.names['open'] ?? '';
-    place(
-      rooms.any((r) => r.name == open) ? '' : open,
-      view,
-      [
-        for (final r in rooms) r.rect,
-        ...shaftsHere,
-        if (showsCore) _core!,
-      ],
-      step: 5 * kArchSnapPx,
-    );
+    final bays = <ArchRect>[
+      if (program.partyWallsOnEveryXLine)
+        for (var i = 0; i + 1 < _grid.xs.length; i++)
+          (x0: _grid.xs[i], y0: _outline.y0, x1: _grid.xs[i + 1], y1: _outline.y1)
+      else
+        _outline,
+    ];
+    for (final bay in bays) {
+      final shown = _clamp(bay, view);
+      if (shown.x1 - shown.x0 <= _eps || shown.y1 - shown.y0 <= _eps) continue;
+      // A bay of the row that holds no drawn point on any floor is no
+      // unit (the stair bay at the row's end).
+      if (program.partyWallsOnEveryXLine &&
+          !pointsAll.any((q) => _pointInRect(q.x, q.y, bay))) {
+        continue;
+      }
+      final named = rooms.any((r) =>
+          r.name.startsWith(open) &&
+          _rectsOverlap(r.rect, bay) &&
+          labels.any((l) =>
+              l.text == r.name && _pointInRect(l.cx, l.cy, r.rect)));
+      place(
+        named ? '' : open,
+        shown,
+        [
+          for (final r in rooms) r.rect,
+          ...shaftsHere,
+          if (showsCore) _core!,
+        ],
+        step: program.partyWallsOnEveryXLine ? kArchSnapPx : 5 * kArchSnapPx,
+      );
+    }
 
     // A name printed over the stair treads or a lift cross knocks them
     // out, so it reads.
@@ -2396,6 +2594,7 @@ class _Generator {
       walls: walls,
       columns: columns,
       columnRadiusPx: px(kArchColumnRadiusM),
+      squareColumns: program.squareColumns,
       openings: openings,
       doorSwings: swings,
       lines: clearLines,
@@ -2483,6 +2682,14 @@ String referenceArchPlanDxf(ArchPlan plan, {required double sheetH}) {
     line('A-WALL', w.x1, w.y1, w.x2, w.y2);
   }
   for (final c in plan.columns) {
+    if (plan.squareColumns) {
+      final r = plan.columnRadiusPx;
+      line('A-COLS', c.x - r, c.y - r, c.x + r, c.y - r);
+      line('A-COLS', c.x + r, c.y - r, c.x + r, c.y + r);
+      line('A-COLS', c.x + r, c.y + r, c.x - r, c.y + r);
+      line('A-COLS', c.x - r, c.y + r, c.x - r, c.y - r);
+      continue;
+    }
     g(0, 'CIRCLE');
     g(8, 'A-COLS');
     g(10, _num(c.x));

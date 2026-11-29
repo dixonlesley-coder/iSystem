@@ -26,7 +26,8 @@ glyph on a plan / detail sheet; fix round 5: 8 key / bubble leaders within
 their cap, uncrossed and clear of other key circles; round O: BG2 the
 generated architectural background against `BACKGROUND.json` (presence in
 both formats, weight, containment in the viewport, coverage, room-name
-height; electrical knockout residual as INFO). Report only:
+height MEASURED on the issued strokes, every name whole or absent,
+no background stroke through an electrical-layout word). Report only:
 it never edits a drawing.
 
 Needs: pdftoppm + pdftotext (poppler), ImageMagick `montage`, python3 with
@@ -85,8 +86,13 @@ TX1_CALLOUTS = [
 SF1_STRIP_W = 190.0
 SF1_STRIP_GAP = 8.0
 SF1_MIN_FILL = 0.45
-# Round O — the least printed height of a generated room name (BG2-e).
-BG2_MIN_NAME_MM = 1.5
+# Round O — the least printed height of a generated room name (BG2-e): the
+# 2.5 mm annotation height of `report/lettering.dart`, MEASURED on the issued
+# strokes (a hair of tolerance for the 2-decimal coordinates), and the least
+# share of a name's stroke length that must print (BG2-g: whole, never cut).
+BG2_MIN_NAME_MM = 2.5
+BG2_NAME_TOL_MM = 0.06
+BG2_NAME_WHOLE = 0.97
 
 # Round L fix 2 — FM1: the clear distance (paper mm) every run / symbol
 # stroke of an issued plan keeps from the sheet frame and the strip.
@@ -693,6 +699,82 @@ def _bg_strokes(pg):
     return out
 
 
+def dxf_layer_lines(path, layer):
+    """The LINE entities of [path] on [layer]: (x1, y1, x2, y2) in the
+    file's own units."""
+    with open(path, encoding='utf-8', errors='replace') as f:
+        raw = f.read().splitlines()
+    out, cur, in_ent, sect = [], None, False, None
+
+    def flush():
+        if (cur and cur.get('0') == 'LINE' and cur.get('8') == layer and
+                all(k in cur for k in ('10', '20', '11', '21'))):
+            out.append(tuple(float(cur[k]) for k in ('10', '20', '11', '21')))
+
+    for i in range(0, len(raw) - 1, 2):
+        code, val = raw[i].strip(), raw[i + 1].strip()
+        if code == '0':
+            flush()
+            cur = {'0': val} if in_ent else None
+            if val == 'ENDSEC':
+                in_ent = False
+            sect = val
+        elif code == '2' and sect == 'SECTION':
+            in_ent = val == 'ENTITIES'
+        elif cur is not None:
+            cur.setdefault(code, val)
+    flush()
+    return out
+
+
+def _name_strokes(segs, box):
+    """(total length, height) of the strokes of [segs] lying inside [box]
+    (x0, y0, x1, y1) - the printed strokes of one room name."""
+    x0, y0, x1, y1 = box
+    total, lo, hi = 0.0, None, None
+    for (ax, ay, bx, by) in segs:
+        if (min(ax, bx) < x0 or max(ax, bx) > x1 or
+                min(ay, by) < y0 or max(ay, by) > y1):
+            continue
+        total += math.hypot(bx - ax, by - ay)
+        lo = min(ay, by) if lo is None else min(lo, ay, by)
+        hi = max(ay, by) if hi is None else max(hi, ay, by)
+    return total, (hi - lo) if lo is not None else 0.0
+
+
+def _pdf_offset(dxf_px, pdf_segs, k):
+    """The translation (ox, oy) taking a sheet-pixel point to the page
+    (x = ox + k px, y = oy + k py, top-down), found by matching the DXF
+    twin's background strokes ([dxf_px], sheet px) to the PDF's ([pdf_segs],
+    points): the offset most stroke ends agree on. None with no match."""
+    ends = set()
+    for (ax, ay, bx, by) in pdf_segs:
+        ends.add((round(ax * 2), round(ay * 2)))
+        ends.add((round(bx * 2), round(by * 2)))
+    if not ends or not dxf_px:
+        return None
+    probe = dxf_px[:: max(1, len(dxf_px) // 80)]
+    best, best_n = None, 0
+    seen = set()
+    for (ax, ay, _, _) in dxf_px[:6]:
+        for (qx, qy, rx, ry) in pdf_segs:
+            for (ex, ey) in ((qx, qy), (rx, ry)):
+                ox, oy = ex - k * ax, ey - k * ay
+                key = (round(ox * 2), round(oy * 2))
+                if key in seen:
+                    continue
+                seen.add(key)
+                n = 0
+                for (px, py, _, _) in probe:
+                    hx, hy = round((ox + k * px) * 2), round((oy + k * py) * 2)
+                    if any((hx + dx, hy + dy) in ends
+                           for dx in (-1, 0, 1) for dy in (-1, 0, 1)):
+                        n += 1
+                if n > best_n:
+                    best, best_n = (ox, oy), n
+    return best if best_n >= max(3, len(probe) // 3) else None
+
+
 def dxf_layer_entity_count(path, layer):
     """How many ENTITIES-section entities of [path] sit on [layer]."""
     with open(path, encoding='utf-8', errors='replace') as f:
@@ -1062,7 +1144,20 @@ def key_leader_hits(pdf, cap):
                 size[(round(cx, 1), round(cy, 1))] = max(
                     [true_size(chars[k]) for k in own] or [0.0])
             leads = []
-            for (seg, mark, own) in _leaders(_page_lines(pg), marks):
+            # A leader is a SOLID stroke: a dashed one is a detail boundary
+            # (round O fix: a key circle on a window's corner made the
+            # window's dashed edge read as that key's leader).
+            dashed = set()
+            for l in pg.lines:
+                d = l.get('dash')
+                if d and d[0]:
+                    dashed.add((round(l['x0'], 1), round(l['top'], 1),
+                                round(l['x1'], 1), round(l['bottom'], 1)))
+            solid = [sg for sg in _page_lines(pg)
+                     if (round(min(sg[0], sg[2]), 1), round(min(sg[1], sg[3]), 1),
+                         round(max(sg[0], sg[2]), 1), round(max(sg[1], sg[3]), 1))
+                     not in dashed]
+            for (seg, mark, own) in _leaders(solid, marks):
                 # The mark this leader ends on.
                 m = min(marks, key=lambda c: min(
                     abs(((seg[0] - c[0]) ** 2 + (seg[1] - c[1]) ** 2) ** 0.5
@@ -2544,9 +2639,13 @@ def run_building(root, b):
     #   b  weight: each count is at least half the manifest's entity count
     #      (the writers clip, knock out and chord, so a floor, not equality);
     #   c  containment: no background stroke end outside the viewport;
-    #   e  lettering: a sheet with room names prints them >= BG2_MIN_NAME_MM;
-    #   f  (INFO, never FAIL) electrical layouts print the background with
-    #      no knockouts: the count of background strokes crossing a word.
+    #   e  lettering: every room name the manifest lists is MEASURED on the
+    #      issued strokes (DXF twin: exact world mm; PDF: page points) and
+    #      prints >= BG2_MIN_NAME_MM high;
+    #   f  electrical layouts cut the background away under their tags
+    #      (round O fix): FAIL when a background stroke crosses a word;
+    #   g  whole names: a name prints all of its strokes or (an electrical
+    #      part plan that cuts it away) none - FAIL on a fragment.
     # d  coverage, one line per building: sheets with a background on their
     #    mechanical plan / sheets listed.
     # Detail sheets of a building with a manifest: PASS with grey strokes in
@@ -2613,10 +2712,62 @@ def run_building(root, b):
                     if not m:
                         emit('BG2', 'N-A', lab, 'e: no 1 : n scale')
                     else:
-                        mm = sh_['labelCapM'] * 1000.0 / int(m.group(1))
-                        emit('BG2', 'PASS' if mm >= BG2_MIN_NAME_MM else
-                             'FAIL', lab, f'e: room names {mm:.2f} mm high '
-                             f'at 1 : {m.group(1)} (>= {BG2_MIN_NAME_MM} mm)')
+                        # The DXF twin is world millimetres (X = x px x
+                        # mm/px, Y = -y px x mm/px): a name's strokes are
+                        # read at its own box; the PDF through the offset
+                        # its background strokes share with the DXF's.
+                        n_ = int(m.group(1))
+                        mmpx = man['metersPerPixel'] * 1000.0
+                        dl = [(a / mmpx, -b_ / mmpx, c_ / mmpx, -d_ / mmpx)
+                              for (a, b_, c_, d_)
+                              in dxf_layer_lines(dxf, 'G-ANNO-UNDR')]
+                        k_ = mmpx / n_ * 72.0 / 25.4
+                        off = _pdf_offset(dl, bg, k_)
+                        pl = ([] if off is None else
+                              [((x1 - off[0]) / k_, (y1 - off[1]) / k_,
+                                (x2 - off[0]) / k_, (y2 - off[1]) / k_)
+                               for (x1, y1, x2, y2) in bg])
+                        low, cut, whole, gone = None, [], 0, 0
+                        for lb in sh_['labels']:
+                            pad = 0.02 * lb['heightPx'] + 0.05
+                            box = (lb['cx'] - lb['widthPx'] / 2 - pad,
+                                   lb['cy'] - lb['heightPx'] / 2 - pad,
+                                   lb['cx'] + lb['widthPx'] / 2 + pad,
+                                   lb['cy'] + lb['heightPx'] / 2 + pad)
+                            shares = []
+                            for fmt, segs in (('DXF', dl), ('PDF', pl)):
+                                if fmt == 'PDF' and off is None:
+                                    continue
+                                tot, hgt = _name_strokes(segs, box)
+                                share = tot / lb['strokePx']
+                                shares.append(share)
+                                if share >= BG2_NAME_WHOLE:
+                                    mm_ = hgt * mmpx / n_
+                                    low = mm_ if low is None else min(low, mm_)
+                                elif share > 0.005:
+                                    cut.append(f'"{lb["text"]}" {fmt} '
+                                               f'{share * 100:.0f} %')
+                            if shares and all(v >= BG2_NAME_WHOLE
+                                              for v in shares):
+                                whole += 1
+                            elif shares and all(v <= 0.005 for v in shares):
+                                gone += 1
+                        if off is None:
+                            emit('BG2', 'FAIL', lab, 'e: the PDF background '
+                                 'does not register on its DXF twin')
+                        if low is not None:
+                            emit('BG2', 'PASS' if low >= BG2_MIN_NAME_MM -
+                                 BG2_NAME_TOL_MM else 'FAIL', lab,
+                                 f'e: room names measure {low:.2f} mm high at '
+                                 f'1 : {n_} (>= {BG2_MIN_NAME_MM} mm)')
+                        # A mechanical plan draws the whole window, so
+                        # every listed name prints; an electrical part plan
+                        # may cut a name away whole.
+                        missing = gone if kind == 'plan' else 0
+                        emit('BG2', 'FAIL' if cut or missing else 'PASS', lab,
+                             f'g: {whole} / {len(sh_["labels"])} room names '
+                             f'print whole, {gone} not at all, {len(cut)} cut'
+                             + (': ' + '; '.join(cut[:4]) if cut else ''))
                 if kind == 'elec-plan':
                     crossed = 0
                     for (x1, y1, x2, y2) in bg:
@@ -2629,9 +2780,9 @@ def run_building(root, b):
                                for w_ in words
                                if vp is None or w_['x1'] < vp[4]):
                             crossed += 1
-                    emit('BG2', 'INFO', lab, f'f: {crossed} background '
-                         'strokes cross a word (the electrical layout cuts '
-                         'no knockouts)')
+                    emit('BG2', 'FAIL' if crossed else 'PASS', lab,
+                         f'f: {crossed} background strokes cross a word '
+                         '(the layout cuts the background under its tags)')
         emit('BG2', 'PASS' if covered == len(man['sheets']) else 'FAIL',
              os.path.basename(bdir),
              f'd: {covered} / {len(man["sheets"])} listed sheets print the '

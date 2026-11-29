@@ -796,6 +796,10 @@ typedef _ElecPlanFit = ({
   PlottedScale snap,
   bool strip,
   double blockH,
+
+  /// Round O fix — the sheet-pixel WINDOW of a part-plan layout (the
+  /// background is cut at it), null when the whole background is drawn.
+  LabelBox? window,
 });
 
 /// The ONE fit / snap computation of the electrical layout PDF — bounds over
@@ -838,14 +842,72 @@ _ElecPlanFit _electricalPlanFit({
   // Consultant-draft round H — an issued layout fits a vector background by
   // its drawn extent (the plan rule, `planUnderlayDrawnBoundsPx`).
   final strip = chrome != null && !chrome.isEmpty && chrome.issuedLayout;
+  // The devices' own extent (before the background joins the fit).
+  final devices = minX.isFinite
+      ? (minX: minX, minY: minY, maxX: maxX, maxY: maxY)
+      : null;
+  LabelBox? drawnBackground;
   if (underlay != null) {
     final drawn = strip ? planUnderlayDrawnBoundsPx(underlay) : null;
+    drawnBackground = drawn;
     if (drawn != null) {
       grow(drawn.minX, drawn.minY);
       grow(drawn.maxX, drawn.maxY);
     } else {
       grow(0, 0);
       grow(underlay.sheetWidthPx, underlay.sheetHeightPx);
+    }
+  }
+  // Round O fix (2026-11-28) — a vector background may coarsen an issued
+  // layout by at most ONE ladder rung over the scale its devices alone
+  // print at. Beyond that the sheet is a PART PLAN: the window the viewport
+  // shows one rung coarser than the devices' scale, centred on them and
+  // moved to stay over the fitted extent, with the background cut at it.
+  LabelBox? window;
+  if (strip &&
+      devices != null &&
+      drawnBackground != null &&
+      metersPerPixel != null &&
+      metersPerPixel.isFinite &&
+      metersPerPixel > 0) {
+    const mmPerPoint = 25.4 / 72;
+    final fitW = pageW - 2 * margin - kSheetStripW - kSheetStripGap -
+        2 * kIssuedPlanFitMarginPt;
+    final fitH = pageH - 2 * margin - 2 * kIssuedPlanFitMarginPt;
+    // The index of the first issued rung that fits a [w] x [h] px extent
+    // (the ladder's length when none does).
+    int rung(double w, double h) {
+      final rawN = math.max(w / fitW, h / fitH) *
+          metersPerPixel *
+          1000 /
+          mmPerPoint;
+      for (var i = 0; i < kIssuedPlanScaleLadder.length; i++) {
+        if (kIssuedPlanScaleLadder[i] >= rawN - 1e-9) return i;
+      }
+      return kIssuedPlanScaleLadder.length;
+    }
+
+    final own = rung(devices.maxX - devices.minX, devices.maxY - devices.minY);
+    final all = rung(maxX - minX, maxY - minY);
+    if (all > own + 1 && own + 1 < kIssuedPlanScaleLadder.length) {
+      final n = kIssuedPlanScaleLadder[own + 1];
+      final pxPerPt = n * mmPerPoint / (metersPerPixel * 1000);
+      final w = fitW * pxPerPt, h = fitH * pxPerPt;
+      (double, double) span(double lo, double hi, double c, double size) {
+        if (hi - lo <= size) return (lo, hi);
+        final a = math.min(math.max(c - size / 2, lo), hi - size);
+        return (a, a + size);
+      }
+
+      final (wx0, wx1) =
+          span(minX, maxX, (devices.minX + devices.maxX) / 2, w);
+      final (wy0, wy1) =
+          span(minY, maxY, (devices.minY + devices.maxY) / 2, h);
+      window = (minX: wx0, minY: wy0, maxX: wx1, maxY: wy1);
+      minX = wx0;
+      minY = wy0;
+      maxX = wx1;
+      maxY = wy1;
     }
   }
   final hasContent = minX.isFinite;
@@ -914,8 +976,104 @@ _ElecPlanFit _electricalPlanFit({
     blockTitle: blockTitle,
     blockDate: blockDate,
     snap: snap,
+    window: window,
   );
 }
+
+/// Round O fix — the sheet-pixel WINDOW the electrical layout PDF cuts its
+/// vector background at for these inputs (a part plan: the background would
+/// otherwise coarsen the layout by more than one scale rung), or null when
+/// it draws the whole background. Pass the SAME arguments as the
+/// [electricalPlanToPdf] call and hand the result to [electricalPlanToDxf]
+/// (`underlayWindowPx`) so the DXF twin cuts the background at the same
+/// window. Pure.
+LabelBox? electricalPlanUnderlayWindowPx({
+  required ElectricalPlanData data,
+  required String projectName,
+  required String sheetName,
+  required String dateString,
+  DrawingChrome? chrome,
+  double? metersPerPixel,
+  PlanUnderlay? underlay,
+  PaperSize paper = PaperSize.a3Landscape,
+}) =>
+    _electricalPlanFit(
+            data: data,
+            projectName: projectName,
+            sheetName: sheetName,
+            dateString: dateString,
+            chrome: chrome,
+            metersPerPixel: metersPerPixel,
+            underlay: underlay,
+            paper: paper)
+        .window;
+
+/// Round O fix — the KNOCKOUT quads of an electrical layout in its output
+/// frame (y-up): every device symbol, every placed tag block, every route /
+/// off-sheet figure and riser mark, each grown by [pad]; plus, for a part
+/// plan, everything outside [window] (output frame). Both writers cut the
+/// screened background away under these ([pdfVectorUnderlayOps] /
+/// [dxfUnderlayEntities]), so no wall or room name prints through a tag —
+/// the mechanical plan's rule (`planKnockoutQuads`). Pure.
+List<PlanKnockout> electricalPlanKnockoutQuads(
+  ElectricalPlanData data,
+  ElectricalPlanAnnotations ann, {
+  required ({double x, double y}) Function(double xPx, double yPx) map,
+  required ElectricalPlanSizes sizes,
+  LabelBox? window,
+}) {
+  final out = <PlanKnockout>[];
+  void box(double x0, double y0, double x1, double y1) =>
+      out.add([(x0, y0), (x1, y0), (x1, y1), (x0, y1)]);
+  final z = sizes;
+  final pad = 0.15 * z.routeTextSize;
+  for (var i = 0; i < data.nodes.length; i++) {
+    final nd = data.nodes[i];
+    final p = map(nd.x, nd.y);
+    final panel = nd.kind == ElectricalPlanNodeKind.panel;
+    final half = electricalPlanSymbolSize(nd, z.panelW, z.loadR) / 2;
+    final hw = math.max(half, panel ? z.panelW / 2 : z.loadR) + pad;
+    final hh = math.max(half, panel ? z.panelH / 2 : z.loadR) + pad;
+    box(p.x - hw, p.y - hh, p.x + hw, p.y + hh);
+    final t = ann.nodeTags[i];
+    if (t != null) {
+      box(t.box.minX - pad, t.box.minY - pad, t.box.maxX + pad,
+          t.box.maxY + pad);
+    }
+  }
+  void placed(LeaderedLabelPlacement pl) {
+    final a = pl.angleDeg * math.pi / 180;
+    final ca = math.cos(a), sa = math.sin(a);
+    final ts = z.routeTextSize;
+    for (final line in pl.lines) {
+      if (line.text.trim().isEmpty) continue;
+      final w = helveticaTextWidth(line.text, ts);
+      final u0 = -pad, u1 = w + pad, v0 = -0.25 * ts - pad, v1 = 0.8 * ts + pad;
+      (double, double) at(double u, double v) =>
+          (line.x + ca * u - sa * v, line.y + sa * u + ca * v);
+      out.add([at(u0, v0), at(u1, v0), at(u1, v1), at(u0, v1)]);
+    }
+  }
+
+  for (final l in ann.routeLabels.values) {
+    placed(l);
+  }
+  for (final rl in ann.risers) {
+    box(rl.x2 - z.riserR - pad, rl.y2 - z.riserR - pad, rl.x2 + z.riserR + pad,
+        rl.y2 + z.riserR + pad);
+    placed(rl.label);
+  }
+  if (window != null) {
+    const far = 1e7;
+    box(-far, -far, window.minX, far);
+    box(window.maxX, -far, far, far);
+    box(window.minX, -far, window.maxX, window.minY);
+    box(window.minX, window.maxY, window.maxX, far);
+  }
+  return out;
+}
+
+const _kElecUnderlaySlot = '%%MECHX-ELEC-UNDERLAY%%';
 
 /// The snapped plotted-scale denominator ([kPlanScaleLadder]) the electrical
 /// layout PDF prints for these inputs (`1 : N @ A3`), or null when it prints
@@ -998,8 +1156,10 @@ Uint8List electricalPlanToPdf({
 
   // Underlay first (pale plan beneath every stroke).
   switch (underlay) {
-    case final VectorPlanUnderlay v:
-      cs.write(pdfVectorUnderlayOps(v, tx: tx, ty: ty, pageScale: scale));
+    case VectorPlanUnderlay():
+      // Round O fix — stroked once the annotations are placed (its
+      // knockouts), in this slot so it still paints first.
+      cs.writeln(_kElecUnderlaySlot);
     case final RasterPlanUnderlay r:
       cs.write(pdfRasterUnderlayOps(
           x: tx(0),
@@ -1247,8 +1407,30 @@ Uint8List electricalPlanToPdf({
                 : margin));
   }
 
+  // Round O fix — the background, cut away under every symbol, tag and
+  // figure and (a part plan) outside the window.
+  final win = fit.window;
+  final content = underlay is VectorPlanUnderlay
+      ? cs.toString().replaceFirst(
+          '$_kElecUnderlaySlot\n',
+          pdfVectorUnderlayOps(underlay,
+              tx: tx,
+              ty: ty,
+              pageScale: scale,
+              knockouts: electricalPlanKnockoutQuads(data, ann,
+                  map: (x, y) => (x: tx(x), y: ty(y)),
+                  sizes: kElectricalPlanPdfSizes,
+                  window: win == null
+                      ? null
+                      : (
+                          minX: tx(win.minX),
+                          minY: ty(win.maxY),
+                          maxX: tx(win.maxX),
+                          maxY: ty(win.minY),
+                        ))))
+      : cs.toString();
   return assemblePlanPdfDocument(
-    content: cs.toString(),
+    content: content,
     pageW: pageW,
     pageH: pageH,
     raster: underlay is RasterPlanUnderlay ? underlay : null,
@@ -1291,6 +1473,7 @@ String electricalPlanToDxf({
   double? metersPerPixel,
   int? plottedScaleDenominator,
   VectorPlanUnderlay? underlay,
+  LabelBox? underlayWindowPx,
 }) {
   final lang = chrome?.language ?? kDefaultDrawingLanguage;
   final world =
@@ -1321,7 +1504,11 @@ String electricalPlanToDxf({
       grow(r.x2, r.y2);
     }
     // Round D — the underlay frame joins the extent, as in the PDF's fit.
-    if (drawUnderlay) {
+    if (drawUnderlay && underlayWindowPx != null) {
+      // Round O fix — a part plan: the window the PDF twin shows.
+      grow(underlayWindowPx.minX, underlayWindowPx.minY);
+      grow(underlayWindowPx.maxX, underlayWindowPx.maxY);
+    } else if (drawUnderlay) {
       grow(0, 0);
       grow(underlay.sheetWidthPx, underlay.sheetHeightPx);
     }
@@ -1400,9 +1587,11 @@ String electricalPlanToDxf({
 
   // Round D — the architectural background FIRST, so every electrical
   // entity lands above it (same frame as [gx]: X = x·mmPerPx, Y = −y·mmPerPx).
-  if (drawUnderlay) {
-    b.write(dxfUnderlayEntities(underlay, unitsPerSheetPx: mmPerPx));
-  }
+  // Round O fix — written into this slot once the annotations are placed
+  // (its knockouts: every symbol, tag and figure, and outside a part
+  // plan's window).
+  const underlaySlot = '999\n%%MECHX-ELEC-UNDERLAY%%\n';
+  if (drawUnderlay) b.write(underlaySlot);
 
   int? redIf(bool essential) => essential ? 1 : null;
 
@@ -1428,6 +1617,21 @@ String electricalPlanToDxf({
   );
   final ann = layoutElectricalPlanAnnotations(data,
       map: (x, y) => (x: gx(x), y: -gx(y)), sizes: sizes);
+  final underlayEntities = !drawUnderlay
+      ? ''
+      : dxfUnderlayEntities(underlay,
+          unitsPerSheetPx: mmPerPx,
+          knockouts: electricalPlanKnockoutQuads(data, ann,
+              map: (x, y) => (x: gx(x), y: -gx(y)),
+              sizes: sizes,
+              window: underlayWindowPx == null
+                  ? null
+                  : (
+                      minX: gx(underlayWindowPx.minX),
+                      minY: -gx(underlayWindowPx.maxY),
+                      maxX: gx(underlayWindowPx.maxX),
+                      maxY: -gx(underlayWindowPx.minY),
+                    )));
   // A placed label in the y-up layout space (TEXT rotation group 50).
   void placedText(LeaderedLabelPlacement p, double size, int? color) {
     for (final ln in p.lines) {
@@ -1662,7 +1866,11 @@ String electricalPlanToDxf({
     if (drawUnderlay) (kDxfLayerUnderlay, kLwBackgroundMm),
     if (drawNorth) (kDxfLayerNorth, kLwBranchMm),
   ]);
-  return header + weights + tables + b.toString();
+  final body = b.toString();
+  return header +
+      weights +
+      tables +
+      (drawUnderlay ? body.replaceFirst(underlaySlot, underlayEntities) : body);
 }
 
 List<(String, String)> _dxfChromeRows(DrawingChrome? chrome,

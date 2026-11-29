@@ -689,6 +689,8 @@ String _professionalDxf({
       unlabelledIds: unlabelledIds,
       optionalLabelIds: optionalLabelIds,
       keyTableAvoidPx: keyTableAvoidPx,
+      keyTableBackgroundPx:
+          underlay == null ? null : planUnderlayDrawnBoundsPx(underlay),
       inlineServiceCodes: inlineServiceCodes,
       inlineCodesOnePerChain: inlineCodesOnePerChain,
       language: chrome?.language ?? kDefaultDrawingLanguage,
@@ -741,6 +743,8 @@ String _professionalDxf({
       unlabelledIds: unlabelledIds,
       optionalLabelIds: optionalLabelIds,
       keyTableAvoidPx: keyTableAvoidPx,
+      keyTableBackgroundPx:
+          underlay == null ? null : planUnderlayDrawnBoundsPx(underlay),
       inlineServiceCodes: inlineServiceCodes,
       inlineCodesOnePerChain: inlineCodesOnePerChain,
       language: chrome?.language ?? kDefaultDrawingLanguage,

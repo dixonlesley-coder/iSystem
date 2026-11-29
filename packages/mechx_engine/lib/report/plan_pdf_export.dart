@@ -1279,6 +1279,8 @@ const double kPlanDetailMarginMm = 4;
     unlabelledIds: unlabelledIds,
     optionalLabelIds: optionalLabelIds,
     keyTableAvoidPx: keyTableAvoidPx,
+    keyTableBackgroundPx:
+        underlay == null ? null : planUnderlayDrawnBoundsPx(underlay),
     // Consultant-draft round F — a layout-only probe (the detail search)
     // reads overlap counts, anchors and the scale, none of which an inline
     // code touches (placed last, never counted): skip the pass there. The

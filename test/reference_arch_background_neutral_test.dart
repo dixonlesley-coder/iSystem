@@ -63,11 +63,17 @@ List<String> _dump(ProviderContainer c) {
           '${r.voltageDrop.dropPercent} ${r.cumulativeDropPercent}');
     }
   }
-  return out;
+  // A way the loader connects at run time (the MEP board's feeder on the
+  // apartment / tower) gets an id from the clock (`c-<microseconds>-<n>`):
+  // it differs between any two loads, with or without a background.
+  final clockId = RegExp(r'\bc-\d{10,}-\d+\b');
+  return [for (final l in out) l.replaceAll(clockId, 'c-<clock>')];
 }
 
 void main() {
-  for (final key in ['house', 'office']) {
+  // All five fixtures: the three with rooms the fixture drew, wall gaps and
+  // typical floors (shophouse, apartment, tower) included.
+  for (final key in ['house', 'shophouse', 'office', 'apartment', 'tower']) {
     testWidgets('$key: a background changes no engineering result',
         (tester) async {
       final spec = kRefDrawingSpecs.firstWhere((s) => s.key == key);

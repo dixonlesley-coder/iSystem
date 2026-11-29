@@ -444,6 +444,20 @@ Future<void> exportElectricalPlanDxf(WidgetRef ref) => runExportGuarded(
           // title block), so the DXF and PDF stamp one scale.
           metersPerPixel: metersPerPixel,
           underlay: underlay is VectorPlanUnderlay ? underlay : null,
+          // Round O fix — a part-plan layout cuts the background at the
+          // PDF twin's window.
+          underlayWindowPx: metersPerPixel == null
+              ? null
+              : electricalPlanUnderlayWindowPx(
+                  data: data,
+                  projectName: projectName,
+                  sheetName: sheet.name,
+                  dateString:
+                      DateTime.now().toIso8601String().split('T').first,
+                  chrome: chrome,
+                  metersPerPixel: metersPerPixel,
+                  underlay: underlay,
+                ),
           plottedScaleDenominator: metersPerPixel == null
               ? null
               : electricalPlanPlottedScaleDenominator(

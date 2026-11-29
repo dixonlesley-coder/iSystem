@@ -705,12 +705,18 @@ class PlanKeyTable {
 /// with no clear spot it goes below [bounds] and is counted unresolved.
 /// Columns: KEY | SIZE-SERVICE-MATERIAL / TAG | LENGTH / LEVEL (the label's
 /// first ` · ` part, then the rest). Pure; the PDF and DXF draw the result.
+///
+/// Round O fix — [softAvoid] (the extent an architectural background
+/// draws) is tried first: ONE block clear of it, so the table stands beside
+/// the building and never covers its outline; with no such spot the search
+/// runs exactly as without it.
 PlanKeyTable? placePlanKeyTable(
   PlanLabelLayout layout,
   PlanKeyRegistry keys, {
   required double textSize,
   required LabelBox bounds,
   List<LabelBox> avoid = const [],
+  List<LabelBox> softAvoid = const [],
   DrawingLanguage language = kDefaultDrawingLanguage,
   LabelBox? preferred,
 }) {
@@ -755,7 +761,16 @@ PlanKeyTable? placePlanKeyTable(
   // reads as one, continued), never overlap; the margin is kept from the
   // drawing only.
   final own = <LabelBox>[];
+  var soft = const <LabelBox>[];
   bool clear(LabelBox b) {
+    for (final w in soft) {
+      if (b.minX - margin < w.maxX &&
+          w.minX < b.maxX + margin &&
+          b.minY - margin < w.maxY &&
+          w.minY < b.maxY + margin) {
+        return false;
+      }
+    }
     for (final o in own) {
       if (b.minX < o.maxX - 1e-9 &&
           o.minX < b.maxX - 1e-9 &&
@@ -809,6 +824,13 @@ PlanKeyTable? placePlanKeyTable(
       tableW <= preferred.maxX - preferred.minX &&
       blockH(rows.length) <= preferred.maxY - preferred.minY) {
     plan = [(preferred.minX, preferred.maxY, 0, rows.length)];
+  }
+  if (plan == null && softAvoid.isNotEmpty) {
+    soft = softAvoid;
+    final h = blockH(rows.length);
+    final at = spot(h);
+    if (at != null) plan = [(at.$1, at.$2, 0, rows.length)];
+    soft = const [];
   }
   for (var pass = 0; pass < 3 && plan == null; pass++) {
     // A tighter (0.6 text height) margin before the margin-free resort.

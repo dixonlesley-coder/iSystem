@@ -852,6 +852,9 @@ PlanAnnotations layoutPlanAnnotations({
   Set<String> unlabelledIds = const {},
   Set<String> optionalLabelIds = const {},
   List<LabelBox> keyTableAvoidPx = const [],
+  // Round O fix — the sheet-px extent an architectural background draws:
+  // the key table stands clear of it when a spot exists (a soft rule).
+  LabelBox? keyTableBackgroundPx,
   Map<String, String> flowFromIds = const {},
   bool inlineServiceCodes = false,
   bool inlineCodesOnePerChain = false,
@@ -1572,6 +1575,19 @@ PlanAnnotations layoutPlanAnnotations({
         // Round H — the issued sheet's right-hand strip first.
         preferred: keyTableStrip,
         textSize: ts,
+        softAvoid: [
+          if (keyTableBackgroundPx != null)
+            () {
+              final w = keyTableBackgroundPx;
+              final a = map(w.minX, w.minY), c = map(w.maxX, w.maxY);
+              return (
+                minX: math.min(a.x, c.x),
+                minY: math.min(a.y, c.y),
+                maxX: math.max(a.x, c.x),
+                maxY: math.max(a.y, c.y)
+              );
+            }(),
+        ],
         // Fix round 6 part 3 (Obs 11) — no block inside a detail window.
         avoid: [
           for (final w in keyTableAvoidPx)

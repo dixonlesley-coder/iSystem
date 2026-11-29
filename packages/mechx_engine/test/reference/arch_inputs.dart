@@ -67,6 +67,7 @@ const Map<String, ArchProgram> kReferenceArchPrograms = {
     bayXM: 3,
     bayYM: 3,
     lifts: 0,
+    squareColumns: true,
     names: {..._homeNames, 'open': 'R. KELUARGA'},
   ),
   'shophouse': ArchProgram(
@@ -75,6 +76,7 @@ const Map<String, ArchProgram> kReferenceArchPrograms = {
     bayYM: 6,
     lifts: 0,
     partyWallsOnEveryXLine: true,
+    squareColumns: true,
     names: {..._homeNames, 'open': 'TOKO'},
   ),
   'office': ArchProgram(
