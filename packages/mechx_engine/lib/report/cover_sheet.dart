@@ -1074,12 +1074,13 @@ void _addLegendGlyph(
         ..add(SldCircle(cx + 11, cy, 5));
     case LegendGlyphKind.riserBubble:
       // Round M fix — the schematics' bubble: a circle round the number.
-      // The number grows about the circle's centre in the plot fit, as
-      // the schematics' own bubble label does.
-      final w = helveticaTextWidth('R1', 6);
+      // The letter grows about the circle's centre in the plot fit (to the
+      // 7 pt floor, ~16 units: one letter, 'R', stays inside r 9; the full
+      // id is the row's code).
+      final w = helveticaTextWidth('R', 6);
       prims
         ..add(SldCircle(cx, cy, 9, annotation: true))
-        ..add(SldLabel(cx - w / 2, cy + 0.36 * 6, 'R1',
+        ..add(SldLabel(cx - w / 2, cy + 0.36 * 6, 'R',
             size: 6, bold: true, growCentred: true));
     case LegendGlyphKind.none:
       break;
