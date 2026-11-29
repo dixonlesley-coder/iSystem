@@ -278,7 +278,16 @@ PlanAnnotations mapPlanAnnotations(PlanAnnotations a,
     keyTable: kt == null
         ? null
         : PlanKeyTable([for (final x in kt.texts) line(x)],
-            [for (final s in kt.rules) seg(s)], kt.textSize * k),
+            [for (final s in kt.rules) seg(s)], kt.textSize * k,
+            blocks: [
+              for (final b in kt.blocks)
+                (
+                  minX: math.min(fx(b.minX), fx(b.maxX)),
+                  minY: math.min(fy(b.minY), fy(b.maxY)),
+                  maxX: math.max(fx(b.minX), fx(b.maxX)),
+                  maxY: math.max(fy(b.minY), fy(b.maxY)),
+                ),
+            ]),
     overlapCount: a.overlapCount,
     marks: PlanMarks(
       lines: [
@@ -448,28 +457,18 @@ List<PlanKnockout> planKnockoutQuads(PlanAnnotations ann,
   void box(double x0, double y0, double x1, double y1) =>
       out.add([(x0, y0), (x1, y0), (x1, y1), (x0, y1)]);
 
+  // Round K-7 — one box per BLOCK of the pipe-key table. A split table's
+  // blocks stand anywhere on the sheet; one box round all of them would cut
+  // the background and the grid away under the whole drawing between them.
   final kt = ann.keyTable;
   if (kt != null && (kt.rules.isNotEmpty || kt.texts.isNotEmpty)) {
-    var x0 = double.infinity, y0 = double.infinity;
-    var x1 = -double.infinity, y1 = -double.infinity;
-    void inc(double x, double y) {
-      x0 = math.min(x0, x);
-      y0 = math.min(y0, y);
-      x1 = math.max(x1, x);
-      y1 = math.max(y1, y);
-    }
-
-    for (final r in kt.rules) {
-      inc(r.x1, r.y1);
-      inc(r.x2, r.y2);
-    }
-    for (final t in kt.texts) {
-      inc(t.x, t.y - 0.25 * kt.textSize);
-      inc(t.x + helveticaTextWidth(t.text, kt.textSize),
-          t.y + 0.8 * kt.textSize);
-    }
     final p = padFactor * kt.textSize;
-    box(x0 - p, y0 - p, x1 + p, y1 + p);
+    final blocks = kt.blocks.isNotEmpty
+        ? kt.blocks
+        : [planKeyTableExtent(kt.texts, kt.rules, kt.textSize)];
+    for (final b in blocks) {
+      box(b.minX - p, b.minY - p, b.maxX + p, b.maxY + p);
+    }
   }
   for (final l in ann.labels) {
     for (final line in l.placement.lines) {

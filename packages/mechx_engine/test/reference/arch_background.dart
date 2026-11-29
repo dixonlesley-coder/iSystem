@@ -822,6 +822,12 @@ double _distPointPiece(ArchPoint q, _Piece p) => p.vertical
 /// (default: the panels' `layoutPos` and the ways' `loadPos` of
 /// `b.electrical`). A [grid] passed in is validated against the same hard
 /// constraints and used as is; a conflict throws a [StateError] naming it.
+///
+/// [viewportInsetM] (consultant-draft round K-7; paper metres, default 0)
+/// is what the issued sheet takes from the viewport on each axis before the
+/// drawing is fitted — the strip the structural-grid bubbles stand in. The
+/// part-plan window is sized for the viewport LESS that strip, so a set
+/// issued with its grid keeps the scale rung its content has.
 ArchPlanSet buildReferenceArchPlans(
   ReferenceBuilding b, {
   required List<ArchRoomInput> rooms,
@@ -831,8 +837,11 @@ ArchPlanSet buildReferenceArchPlans(
   ArchGrid? grid,
   List<ArchElecPoint>? elec,
   Map<String, ArchSheetHint> hints = const {},
+  double viewportInsetM = 0,
 }) =>
-    _Generator(b, rooms, program, sheetW, sheetH, grid, elec, hints).build();
+    _Generator(b, rooms, program, sheetW, sheetH, grid, elec, hints,
+            viewportInsetM)
+        .build();
 
 class _Generator {
   final ReferenceBuilding b;
@@ -841,6 +850,7 @@ class _Generator {
   final double sheetH;
   final ArchGrid? givenGrid;
   final Map<String, ArchSheetHint> hints;
+  final double viewportInsetM;
   late final double mpp;
   late final List<ArchRoomInput> roomInputs;
   late final List<ArchElecPoint> elec;
@@ -857,7 +867,8 @@ class _Generator {
   late final List<_Seg> runsAll;
 
   _Generator(this.b, List<ArchRoomInput> rooms, this.program, this.sheetW,
-      this.sheetH, this.givenGrid, List<ArchElecPoint>? elecIn, this.hints) {
+      this.sheetH, this.givenGrid, List<ArchElecPoint>? elecIn, this.hints,
+      [this.viewportInsetM = 0]) {
     final cals = {for (final s in b.sheets) b.calibrations[s.id]?.metersPerPixel};
     if (cals.length != 1 || cals.single == null) {
       throw StateError('the sheets of ${b.name} do not share one calibration');
@@ -912,8 +923,8 @@ class _Generator {
 
   /// The index of the issued scale rung a [wPx] x [hPx] window fills.
   int rungOf(double wPx, double hPx) {
-    final raw = math.max(
-        wPx * mpp / kArchViewportWM, hPx * mpp / kArchViewportHM);
+    final raw = math.max(wPx * mpp / (kArchViewportWM - viewportInsetM),
+        hPx * mpp / (kArchViewportHM - viewportInsetM));
     for (var i = 0; i < kArchIssuedLadder.length; i++) {
       if (kArchIssuedLadder[i] >= raw - 1e-9) return i;
     }
@@ -1989,9 +2000,11 @@ class _Generator {
       }
 
       final (gx0, gx1) = grown(
-          snapped.x0, snapped.x1, _outline.x0, _outline.x1, kArchViewportWM);
+          snapped.x0, snapped.x1, _outline.x0, _outline.x1,
+          kArchViewportWM - viewportInsetM);
       final (gy0, gy1) = grown(
-          snapped.y0, snapped.y1, _outline.y0, _outline.y1, kArchViewportHM);
+          snapped.y0, snapped.y1, _outline.y0, _outline.y1,
+          kArchViewportHM - viewportInsetM);
       var grownView = (x0: gx0, y0: gy0, x1: gx1, y1: gy1);
       if (drawnRung(grownView) != rung) grownView = snapped;
       // The core is shown whole wherever taking it in keeps the rung.

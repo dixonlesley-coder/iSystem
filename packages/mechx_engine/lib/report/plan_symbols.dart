@@ -696,7 +696,39 @@ class PlanKeyTable {
   final List<PlacedLabelLine> texts;
   final List<LabelSegment> rules;
   final double textSize;
-  const PlanKeyTable(this.texts, this.rules, this.textSize);
+
+  /// Round K-7 — the extent of each BLOCK of the table (a table that found
+  /// no single clear spot is split over up to four blocks, anywhere on the
+  /// sheet): the box of that block's own rules and text, so whatever is cut
+  /// away under the table (the background, the grid lines) is cut under
+  /// each block and never under the paper BETWEEN two blocks.
+  final List<LabelBox> blocks;
+  const PlanKeyTable(this.texts, this.rules, this.textSize,
+      {this.blocks = const []});
+}
+
+/// The box of the [rules] and the [texts] (Helvetica width, 0.25 em below
+/// the baseline to 0.8 em above it) of a key table or one of its blocks.
+LabelBox planKeyTableExtent(List<PlacedLabelLine> texts,
+    List<LabelSegment> rules, double textSize) {
+  var x0 = double.infinity, y0 = double.infinity;
+  var x1 = -double.infinity, y1 = -double.infinity;
+  void inc(double x, double y) {
+    x0 = math.min(x0, x);
+    y0 = math.min(y0, y);
+    x1 = math.max(x1, x);
+    y1 = math.max(y1, y);
+  }
+
+  for (final r in rules) {
+    inc(r.x1, r.y1);
+    inc(r.x2, r.y2);
+  }
+  for (final t in texts) {
+    inc(t.x, t.y - 0.25 * textSize);
+    inc(t.x + helveticaTextWidth(t.text, textSize), t.y + 0.8 * textSize);
+  }
+  return (minX: x0, minY: y0, maxX: x1, maxY: y1);
 }
 
 /// Drawing-review D5 — lay the KETERANGAN PIPA / PIPE KEY table of [keys]
@@ -762,6 +794,11 @@ PlanKeyTable? placePlanKeyTable(
   // drawing only.
   final own = <LabelBox>[];
   var soft = const <LabelBox>[];
+  // Round K-7 — a spot clear of the setting-out grid lines is preferred;
+  // when the sheet has none (a structural grid crosses the whole drawing)
+  // the table may stand ON grid lines: both writers cut the grid away under
+  // each block ([PlanKeyTable.blocks]), so no line strikes through it.
+  var avoidGrid = true;
   bool clear(LabelBox b) {
     for (final w in soft) {
       if (b.minX - margin < w.maxX &&
@@ -796,7 +833,7 @@ PlanKeyTable? placePlanKeyTable(
     }
     return !layout.hitsBox(g) &&
         !layout.hitsRun(b, clearance: math.max(0.25 * ts, margin)) &&
-        !layout.hitsGrid(b);
+        !(avoidGrid && layout.hitsGrid(b));
   }
 
   // The scan steps one text height; the tight-margin pass steps a quarter
@@ -832,10 +869,16 @@ PlanKeyTable? placePlanKeyTable(
     if (at != null) plan = [(at.$1, at.$2, 0, rows.length)];
     soft = const [];
   }
-  for (var pass = 0; pass < 3 && plan == null; pass++) {
+  final fullMargin = margin;
+  for (var pass = 0; pass < 6 && plan == null; pass++) {
+    // Passes 0..2 keep off the grid lines; 3..5 repeat them on the grid
+    // (only reached when a grid line leaves the table no spot at all).
+    avoidGrid = pass < 3;
+    if (pass == 3 && !layout.hasGrid) break;
+    final step = pass % 3;
     // A tighter (0.6 text height) margin before the margin-free resort.
-    if (pass > 0) margin = pass == 1 ? 0.6 * ts : 0;
-    if (pass > 0) xStep = ts / 4;
+    margin = step == 0 ? fullMargin : (step == 1 ? 0.6 * ts : 0);
+    xStep = step == 0 ? ts : ts / 4;
     for (var k = 1; k <= 4 && plan == null; k++) {
       final per = (rows.length / k).ceil();
       final chosen = <(double, double, int, int)>[];
@@ -880,7 +923,9 @@ PlanKeyTable? placePlanKeyTable(
   }
   final texts = <PlacedLabelLine>[];
   final rules = <LabelSegment>[];
+  final blocks = <LabelBox>[];
   for (final (x0, yTop, i0, n) in plan) {
+    final t0 = texts.length, r0 = rules.length;
     texts.add((text: title, x: x0, y: yTop - ts));
     final gridTop = yTop - pitch - 0.3 * ts;
     final gridBot = gridTop - (n + 1) * pitch;
@@ -905,8 +950,9 @@ PlanKeyTable? placePlanKeyTable(
     }
     layout.addBox(
         (minX: x0, minY: yTop - blockH(n), maxX: x0 + tableW, maxY: yTop));
+    blocks.add(planKeyTableExtent(texts.sublist(t0), rules.sublist(r0), ts));
   }
-  return PlanKeyTable(texts, rules, ts);
+  return PlanKeyTable(texts, rules, ts, blocks: blocks);
 }
 
 /// R6: a point feature's tag (riser marker, equipment glyph) placed WITHOUT a
@@ -1183,6 +1229,9 @@ class PlanLabelLayout {
     }
     return false;
   }
+
+  /// True when a setting-out grid line is registered.
+  bool get hasGrid => _grid.isNotEmpty;
 
   /// True when a registered grid line passes through the box [b].
   bool hitsGrid(LabelBox b) {

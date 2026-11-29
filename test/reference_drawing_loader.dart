@@ -20,11 +20,17 @@ import 'package:mechx/store/document_control_store.dart';
 import 'package:mechx/store/electrical_feed.dart';
 import 'package:mechx/store/electrical_store.dart';
 import 'package:mechx/store/fire_store.dart';
+import 'package:mechx/store/grid_store.dart';
 import 'package:mechx/store/models/sheet.dart';
 import 'package:mechx/store/network_store.dart';
 import 'package:mechx/store/project_store.dart';
 import 'package:mechx/store/sheets_store.dart';
 import 'package:mechx_engine/geometry/dxf_drawing.dart' show DxfBounds;
+import 'package:mechx_engine/geometry/structural_grid.dart';
+import 'package:mechx_engine/report/plan_setting_out.dart'
+    show planGridBubbleStripMm;
+import 'package:mechx_engine/report/plan_symbols.dart'
+    show GridAxis, ReferenceGrid;
 import 'package:mechx_engine/sizing/fire_sprinkler.dart' show FireHazardClass;
 import 'package:mechx_engine/units.dart' show Length;
 
@@ -193,8 +199,14 @@ final List<RefDrawingSpec> kRefDrawingSpecs = [
 /// over each sheet — the plotted scale and every tag box / stroke / detail
 /// window — so every room name prints whole, clear of them, at 2.5 mm; they
 /// move names only (never a wall or the part-plan window).
+///
+/// [grids] (round K-7) sizes each part-plan window for a sheet that also
+/// prints the structural grid: the viewport less the bubble strip
+/// ([referenceGridStripM]), so the grid costs no scale rung.
 ArchPlanSet referenceArchPlans(RefDrawingSpec spec,
-        {ReferenceBuilding? b, Map<String, ArchSheetHint> hints = const {}}) =>
+        {ReferenceBuilding? b,
+        Map<String, ArchSheetHint> hints = const {},
+        bool grids = false}) =>
     buildReferenceArchPlans(
       b ?? spec.build(),
       rooms: [
@@ -212,15 +224,57 @@ ArchPlanSet referenceArchPlans(RefDrawingSpec spec,
       sheetW: spec.sheetPx.width,
       sheetH: spec.sheetPx.height,
       hints: hints,
+      viewportInsetM: grids ? referenceGridStripM : 0,
     );
+
+/// The strip (paper metres) an issued plan reserves on each axis for the
+/// bubbles of a two-family grid whose labels fit the standard bubble — the
+/// engine's own [planGridBubbleStripMm] (2 r + gap = 18 + 4.44 pt = 7.9 mm).
+final double referenceGridStripM = planGridBubbleStripMm(const ReferenceGrid(
+        columns: [GridAxis('A', 0)], rows: [GridAxis('1', 0)])) /
+    1000;
 
 /// The background DXF text of every sheet of [spec], by sheet id. Pure.
 Map<String, String> referenceBackgroundTexts(RefDrawingSpec spec,
-    {ReferenceBuilding? b, Map<String, ArchSheetHint> hints = const {}}) {
-  final set = referenceArchPlans(spec, b: b, hints: hints);
+    {ReferenceBuilding? b,
+    Map<String, ArchSheetHint> hints = const {},
+    bool grids = false}) {
+  final set = referenceArchPlans(spec, b: b, hints: hints, grids: grids);
   return {
     for (final e in set.bySheet.entries)
       e.key: referenceArchPlanDxf(e.value, sheetH: spec.sheetPx.height),
+  };
+}
+
+/// One axis of a reference building's structural grid on one sheet.
+typedef RefGridAxis = ({GridFamily family, double position, String label});
+
+/// The structural grid of [spec] per sheet (consultant-draft round K-7): the
+/// ONE grid the round-O generator derived for the building
+/// (`ArchBuilding.grid`, sheet px — its outer lines ARE the outline, so no
+/// axis lies beyond the building), lettered once for the whole building —
+/// columns A, B, C ... left to right, rows 1, 2, 3 ... top to bottom
+/// ([canonicalGridLabels]) — and, on each sheet, the axes that cross that
+/// sheet's part-plan window. An axis outside the window is not drawn on that
+/// sheet (the part plan does not show that bay), so a label always names the
+/// same building line on every sheet. Pure.
+Map<String, List<RefGridAxis>> referenceGridFor(RefDrawingSpec spec,
+    {ArchPlanSet? plans}) {
+  final set = plans ?? referenceArchPlans(spec, grids: true);
+  final grid = set.building.grid;
+  final cols = canonicalGridLabels(GridFamily.column).take(grid.xs.length).toList();
+  final rows = canonicalGridLabels(GridFamily.row).take(grid.ys.length).toList();
+  const eps = 1e-6;
+  return {
+    for (final e in set.bySheet.entries)
+      e.key: [
+        for (final (i, x) in grid.xs.indexed)
+          if (x >= e.value.view.x0 - eps && x <= e.value.view.x1 + eps)
+            (family: GridFamily.column, position: x, label: cols[i]),
+        for (final (i, y) in grid.ys.indexed)
+          if (y >= e.value.view.y0 - eps && y <= e.value.view.y1 + eps)
+            (family: GridFamily.row, position: y, label: rows[i]),
+      ],
   };
 }
 
@@ -316,9 +370,15 @@ void _sweepBackgrounds(Directory dir) {
 ///
 /// [backgroundHints] (round O fix) — see [referenceArchPlans]; only the
 /// drawing-set export measures and passes them.
+///
+/// [grids] (consultant-draft round K-7; default false) places the building's
+/// structural grid ([referenceGridFor]) on every sheet through the Grid
+/// tool's own store intent. A grid is setting-out only: no size, length,
+/// head, verdict or BOM figure reads it.
 Future<void> loadRefDrawingSpec(ProviderContainer c, RefDrawingSpec spec,
     {bool showcase = false,
     bool? background,
+    bool grids = false,
     Map<String, ArchSheetHint> backgroundHints = const {}}) async {
   final b = spec.build();
   final withBackground = background ?? showcase;
@@ -327,7 +387,8 @@ Future<void> loadRefDrawingSpec(ProviderContainer c, RefDrawingSpec spec,
     final dir = referenceBackgroundDir(spec.key);
     _sweepBackgrounds(dir);
     for (final e
-        in referenceBackgroundTexts(spec, b: b, hints: backgroundHints)
+        in referenceBackgroundTexts(spec,
+                b: b, hints: backgroundHints, grids: grids)
             .entries) {
       backgroundPaths[e.key] = writeReferenceBackground(dir, e.value);
     }
@@ -353,6 +414,21 @@ Future<void> loadRefDrawingSpec(ProviderContainer c, RefDrawingSpec spec,
     ..setFloors(b.building.floors);
   for (final MapEntry(:key, :value) in b.calibrations.entries) {
     project.setCalibration(key, value);
+  }
+  if (grids) {
+    final store = c.read(gridLinesProvider.notifier);
+    for (final e in referenceGridFor(spec).entries) {
+      for (final a in e.value) {
+        final r = store.add(
+            sheetId: e.key,
+            family: a.family,
+            position: a.position,
+            label: a.label);
+        if (!r.ok) {
+          throw StateError('grid ${a.label} of ${spec.key} / ${e.key} refused');
+        }
+      }
+    }
   }
   c.read(feedStrategyProvider.notifier).set(spec.feed);
   c.read(occupancyProvider.notifier).set(b.occupancy);

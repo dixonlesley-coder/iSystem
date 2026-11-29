@@ -108,6 +108,10 @@ enum LegendGlyphKind {
   /// Consultant-draft round I — a fixture / electrical device symbol drawn
   /// from the ONE symbol table ([MasterLegendEntry.symbol]).
   symbol,
+
+  /// Consultant-draft round K — a structural grid line: a chain-dashed
+  /// sample ending in its bubble.
+  gridLine,
 }
 
 /// One row of the master legend: the [kind] of symbol to draw, the (optional)
@@ -224,6 +228,7 @@ List<MasterLegendSection> buildMasterLegendSections({
   DrawingLanguage language = kDefaultDrawingLanguage,
   Iterable<FixtureSymbol> fixtureSymbols = const [],
   Iterable<ElectricalSymbol> electricalSymbols = const [],
+  bool gridLine = false,
 }) {
   final out = <MasterLegendSection>[];
   final t = DrawingStrings(language);
@@ -328,6 +333,22 @@ List<MasterLegendSection> buildMasterLegendSections({
     ]);
   }
 
+  // Consultant-draft round K — the set prints a structural grid: key the
+  // grid line (chain line + bubble) and state the setting-out rule once.
+  if (gridLine) {
+    out.last = MasterLegendSection(out.last.title, [
+      ...out.last.entries,
+      MasterLegendEntry(
+          kind: LegendGlyphKind.gridLine,
+          code: kGridLineLegendCode,
+          meaning: marker(DwgText.gridLineLegend)),
+      MasterLegendEntry(
+          kind: LegendGlyphKind.none,
+          code: kSettingOutLegendCode,
+          meaning: t.note(DwgText.settingOutNote)),
+    ]);
+  }
+
   // Consultant-draft round I — ELECTRICAL DEVICES: one row per layout
   // symbol the set draws, table order.
   final ex = electricalSymbols.toSet();
@@ -378,6 +399,11 @@ List<MasterLegendEntry> planLegendSubset({
         if (s.title != const DrawingStrings().header(DwgText.legendCables))
           ...s.entries,
     ];
+
+/// Consultant-draft round K — the master legend's codes for the structural
+/// grid line row and the setting-out dimension row (drafting codes).
+const String kGridLineLegendCode = 'A / 1';
+const String kSettingOutLegendCode = 'DIM';
 
 /// Backlog K-4 — the master legend's drafting code for a fire zone break
 /// tank (not an engineering value).
@@ -711,6 +737,7 @@ SldSheet buildGeneralNotesSheet({
   Iterable<FixtureSymbol> fixtureSymbols = const [],
   Iterable<ElectricalSymbol> electricalSymbols = const [],
   bool legendOnly = false,
+  bool gridLine = false,
 }) {
   final prims = <SldPrim>[];
   void label(double x, double y, String t, double size, {bool bold = false}) =>
@@ -753,6 +780,7 @@ SldSheet buildGeneralNotesSheet({
     language: language,
     fixtureSymbols: fixtureSymbols,
     electricalSymbols: electricalSymbols,
+    gridLine: gridLine,
   );
   // Consultant-draft round I — the legend flows: the right column down to
   // [kMasterLegendColumnBottom], then on in the left column under the notes
@@ -842,6 +870,7 @@ List<SldSheet> buildSubmittalFrontMatter({
   Iterable<FixtureSymbol> fixtureSymbols = const [],
   Iterable<ElectricalSymbol> electricalSymbols = const [],
   List<(GeneralNoteGroup, List<String>)>? generalNoteGroups,
+  bool gridLine = false,
 }) =>
     [
       buildCoverSheet(
@@ -871,6 +900,7 @@ List<SldSheet> buildSubmittalFrontMatter({
         fixtureSymbols: fixtureSymbols,
         electricalSymbols: electricalSymbols,
         legendOnly: generalNoteGroups != null,
+        gridLine: gridLine,
       ),
       // Consultant-draft round J — the G-004 GENERAL NOTES pages.
       if (generalNoteGroups != null)
@@ -934,6 +964,12 @@ void _addLegendGlyph(
         ..add(SldLine(cx - 14, cy, cx + 10, cy, weight: SldWeight.medium))
         ..add(SldLine(cx + 10, cy, cx + 3, cy - 5))
         ..add(SldLine(cx + 10, cy, cx + 3, cy + 5));
+    case LegendGlyphKind.gridLine:
+      // Round K — the plans' own grid: a chain line into its bubble.
+      prims
+        ..add(SldLine(cx - 16, cy, cx + 6, cy,
+            dashDot: true, annotation: true))
+        ..add(SldCircle(cx + 11, cy, 5));
     case LegendGlyphKind.none:
       break;
   }

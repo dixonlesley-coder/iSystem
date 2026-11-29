@@ -2974,6 +2974,12 @@ Future<bool> writeSubmittalPackageToDir(
     fixtureSymbols: masterLegendFixtureSymbolsOf(netFm),
     electricalSymbols: electricalLayoutSymbolsOf(eProjectFm),
     generalNoteGroups: noteGroups,
+    // Consultant-draft round K — G-003 keys the grid line and the
+    // setting-out rule when any sheet of the set carries a grid.
+    gridLine: ref
+        .read(sheetsControllerProvider)
+        .sheets
+        .any((s) => !ref.read(sheetGridProvider(s.id)).isEmpty),
   );
   await File(out('00-cover-sheets.pdf')).writeAsBytes(
     sldSheetsToPdf(

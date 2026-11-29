@@ -51,6 +51,7 @@ import 'package:mechx/ui/electrical/electrical_export.dart'
     show exportElectricalPanelSchedulesPdf;
 import 'package:mechx/ui/inspector/project_panel.dart'
     show writeSubmittalPackageToDir;
+import 'package:mechx_engine/geometry/structural_grid.dart' show GridFamily;
 import 'package:mechx_engine/report/file_names.dart' show safeFileStem;
 
 import 'dart:math' as math;
@@ -67,6 +68,7 @@ final bool _enabled = Platform.environment['REF_EXPORT'] == '1';
 final String _outRoot =
     Platform.environment['REF_EXPORT_DIR'] ?? 'build/ref_drawings';
 final bool _background = Platform.environment['REF_EXPORT_BACKGROUND'] != '0';
+final bool _grids = Platform.environment['REF_EXPORT_GRID'] != '0';
 
 const String _greyPen = '0.75 0.75 0.75 RG\n0.37 w\n';
 const String _underlayLayer = '\n8\nG-ANNO-UNDR\n';
@@ -214,6 +216,7 @@ void main() {
         await tester.runAsync(() => loadRefDrawingSpec(c, spec,
             showcase: spec.key == 'office',
             background: _background,
+            grids: _grids,
             backgroundHints: hints));
         await tester.pumpWidget(UncontrolledProviderScope(
           key: ValueKey(pass),
@@ -277,6 +280,31 @@ void main() {
       }
       final files = dir.listSync().whereType<File>().toList();
       expect(files, isNotEmpty);
+      // Consultant-draft round K-7 — the manifest the pre-check class GR1
+      // reads: the axes each sheet's grid holds (one label, one building
+      // line, on every sheet).
+      if (_grids) {
+        final grid = referenceGridFor(spec);
+        File('${dir.path}/GRID.json')
+            .writeAsStringSync(const JsonEncoder.withIndent(' ').convert({
+          'building': spec.key,
+          'sheets': [
+            for (final (i, s) in spec.build().sheets.indexed)
+              {
+                'index': i + 1,
+                'sheetId': s.id,
+                'columns': [
+                  for (final a in grid[s.id]!)
+                    if (a.family == GridFamily.column) a.label,
+                ],
+                'rows': [
+                  for (final a in grid[s.id]!)
+                    if (a.family == GridFamily.row) a.label,
+                ],
+              },
+          ],
+        }));
+      }
       if (!_background) return;
       // Consultant-draft rounds D / O — every plan (mechanical and
       // electrical layout) prints the architectural background in BOTH
@@ -309,8 +337,8 @@ void main() {
       if (details.isNotEmpty) expect(dressed, greaterThan(0));
 
       // The manifest the pre-check class BG2 reads.
-      final set = referenceArchPlans(spec, hints: hints);
-      final texts = referenceBackgroundTexts(spec, hints: hints);
+      final set = referenceArchPlans(spec, hints: hints, grids: _grids);
+      final texts = referenceBackgroundTexts(spec, hints: hints, grids: _grids);
       final sheets = spec.build().sheets;
       List<double> rect(ArchRect r) => [r.x0, r.y0, r.x1, r.y1];
       File('${dir.path}/BACKGROUND.json')

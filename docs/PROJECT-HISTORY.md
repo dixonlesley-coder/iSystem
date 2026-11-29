@@ -3,6 +3,21 @@
 Moved out of `CLAUDE.md` (2026-11-09) so agents do not load it on every turn. Read the part you need; `CLAUDE.md` keeps the guardrails and conventions.
 
 
+- **Consultant-draft round K — structural grid (2026-11-28) — recorded residuals**: (1) grids are
+  axis-aligned to the sheet (no skewed / rotated / radial grid); (2) no bay-to-bay dimension chain
+  along the bubbles; (3) a raster (PDF) sheet snaps the grid tool only to ink, not to a CAD line;
+  (4) electrical layouts carry the grid and room names but NO setting-out dimensions, and the grid
+  tool does not arm on the Electrical layer; (5) room names are not printed on detail sheets;
+  (6) a grid copied between sheets that share no source file and no DXF frame is scaled about the
+  pixel origin and may need 'Move grid'; (7) a build older than round K opens a gridded file,
+  drops `gridLines` on save and falls back to printing reference lines as grid (additive key, no
+  version bump); (8) a setting-out dimension ties to the NEAREST axis only — an element too close
+  to it for the figure to fit, or whose two offset slots are taken, gets no dimension (house
+  Lantai 1 prints none), while the legend still states the setting-out rule; (9) on the reference
+  set the generated background letters a room the fixture also draws, so such a room can read
+  twice (grey background name + black room label with its area); (10) OPEN owner decision — the
+  bubble strip (7.9 mm) is reserved from the fit, so a plan whose content fills its viewport drops
+  a scale rung when it gains a grid (see `docs/REFERENCE-BUILDINGS.md` "Grids").
 - **Consultant-draft round O fix (2026-11-28) — what the review round closed and what stays open**:
   CLOSED: residual (2) below (electrical layouts now cut the background under their tags, PDF + DXF);
   residual (3) (no layout is more than one scale rung coarser: a layout the background would coarsen

@@ -38,6 +38,20 @@ judgement about engineering content (the fixtures cover that).
 15. Gridlines / setting-out ties present when the project defines them.
 16. Underlay (architectural background) prints lighter than the services.
 
+- Structural grid, room names, setting-out (round K; item 15): pre-check
+  GR1 — every grid bubble of a plan / detail sheet / electrical layout is
+  in the DXF twin (`G-ANNO-GRID` circle + text, same labels), the chain
+  lines are the DXF's lines axis for axis, a bubble stands on its line and
+  is touched by nothing but its own label, a plan's bubbles stand outside
+  the drawn linework, and (with a `GRID.json` beside the set) a label names
+  the same building line on every sheet; RM1 — every room label
+  (`A-AREA-IDEN`) prints in the PDF, an area reads `24.0 m2`, nothing but
+  the screened background prints over it; DM1 — every setting-out figure
+  (`G-ANNO-DIMS`) is whole millimetres, at most 24 per sheet, printed in
+  the PDF at the same rotation (0 or 90), overprinted by nothing, and the
+  set carries at least one. Visual part: bubbles read as one row / column,
+  the grid sits on the background's columns, no figure is ambiguous about
+  the element it locates.
 - Generated reference backgrounds (round O): with a `BACKGROUND.json`
   beside the set, the pre-check class BG2 holds for every listed sheet that
   its plan (and electrical layout) prints the background in the PDF and the

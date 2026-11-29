@@ -27,7 +27,9 @@ their cap, uncrossed and clear of other key circles; round O: BG2 the
 generated architectural background against `BACKGROUND.json` (presence in
 both formats, weight, containment in the viewport, coverage, room-name
 height MEASURED on the issued strokes, every name whole or absent,
-no background stroke through an electrical-layout word). Report only:
+no background stroke through an electrical-layout word); round K: GR1 the
+structural grid (bubbles, labels and axes PDF = DXF, labels = `GRID.json`),
+RM1 the room labels, DM1 the setting-out figures. Report only:
 it never edits a drawing.
 
 Needs: pdftoppm + pdftotext (poppler), ImageMagick `montage`, python3 with
@@ -510,12 +512,24 @@ def circle_quad_gap(cx, cy, r, quad):
     return best - r
 
 
-def page_circles(pgp):
-    """Distinct circles on a page (a closed curve with a square bbox)."""
+def _bubble_grey(col):
+    """The grid bubble's stroke grey (0.25, consultant-draft round K)."""
+    return (isinstance(col, (list, tuple)) and len(col) == 3 and
+            all(abs(c - 0.25) < 0.02 for c in col))
+
+
+def page_circles(pgp, grid=False):
+    """Distinct circles on a page (a closed curve with a square bbox).
+    Round K - a structural-grid BUBBLE (stroked in the 0.25 grey; its radius
+    grows with its label, so the colour is the discriminator) is not a key
+    circle or a detail bubble: [grid] False (the default) leaves the grid
+    bubbles out, True returns ONLY them."""
     out, seen = [], set()
     for c in pgp.curves:
         w, h = c['x1'] - c['x0'], c['bottom'] - c['top']
-        if not (2.5 < w < 30 and abs(w - h) < 0.8):
+        if not (2.5 < w < 40 and abs(w - h) < 0.8):
+            continue
+        if _bubble_grey(c.get('stroking_color')) != grid:
             continue
         cx, cy = (c['x0'] + c['x1']) / 2, (c['top'] + c['bottom']) / 2
         k = (round(cx, 1), round(cy, 1))
@@ -791,6 +805,296 @@ def dxf_layer_entity_count(path, layer):
         elif code == '8' and in_ent and val == layer:
             n += 1
     return n
+
+
+def dxf_layer_entities(path, layer, kind):
+    """The ENTITIES-section entities of type [kind] (LINE, CIRCLE, TEXT ...)
+    of [path] on [layer], each as a {group code: first value} dict."""
+    with open(path, encoding='utf-8', errors='replace') as f:
+        raw = f.read().splitlines()
+    out, cur, in_ent, sect = [], None, False, None
+
+    def flush():
+        if cur and cur.get('0') == kind and cur.get('8') == layer:
+            out.append(cur)
+
+    for i in range(0, len(raw) - 1, 2):
+        code, val = raw[i].strip(), raw[i + 1].strip()
+        if code == '0':
+            flush()
+            cur = {'0': val} if in_ent else None
+            if val == 'ENDSEC':
+                in_ent = False
+            sect = val
+        elif code == '2' and sect == 'SECTION':
+            in_ent = val == 'ENTITIES'
+        elif cur is not None:
+            cur.setdefault(code, val)
+    flush()
+    return out
+
+
+# ── Consultant-draft round K (2026-11-28) helpers: GR1 / RM1 / DM1 ─────────
+def _grid_grey(col):
+    """The structural grid line's chain grey (0.55)."""
+    return (isinstance(col, (list, tuple)) and len(col) == 3 and
+            all(abs(c - 0.55) < 0.02 for c in col))
+
+
+def _dim_grey(col):
+    """The setting-out dimension line's grey (0.45)."""
+    return (isinstance(col, (list, tuple)) and len(col) == 3 and
+            all(abs(c - 0.45) < 0.02 for c in col))
+
+
+def _chromatic(col):
+    """A coloured (service) stroke: not a grey."""
+    return (isinstance(col, (list, tuple)) and len(col) == 3 and
+            max(col) - min(col) > 0.05)
+
+
+def _char_angle(ch):
+    """The rotation of a pdfplumber char in whole degrees (0 or 90 ...)."""
+    a, b = ch['matrix'][0], ch['matrix'][1]
+    return int(round(math.degrees(math.atan2(b, a)))) % 360
+
+
+def _page_tokens(pg):
+    """The printed tokens of a page: runs of non-blank chars in content
+    order that share one rotation, one size and one baseline and follow one
+    another along it (gap < 0.6 em) - [(text, angle, [char])]. A rotated
+    figure ('2500' at 90 degrees) is one token."""
+    out, cur = [], []
+
+    def flush():
+        if cur:
+            out.append((''.join(c['text'] for c in cur),
+                        _char_angle(cur[0]), list(cur)))
+        cur.clear()
+
+    for ch in pg.chars:
+        if not ch['text'].strip():
+            flush()
+            continue
+        if cur:
+            p = cur[-1]
+            a, b = p['matrix'][0], p['matrix'][1]
+            u = (a * a + b * b) ** 0.5 or 1.0
+            ux, uy = a / u, b / u
+            fs = true_size(p)
+            ex = p['matrix'][4] + ux * (p.get('adv') or 0.0) * u
+            ey = p['matrix'][5] + uy * (p.get('adv') or 0.0) * u
+            dx, dy = ch['matrix'][4] - ex, ch['matrix'][5] - ey
+            along, across = dx * ux + dy * uy, -dx * uy + dy * ux
+            if (_char_angle(ch) != _char_angle(p) or
+                    abs(true_size(ch) - fs) > 0.05 or
+                    abs(across) > 0.1 * fs or not -0.1 * fs < along < 0.6 * fs):
+                flush()
+        cur.append(ch)
+    flush()
+    return out
+
+
+def _quads_overlap(a, b):
+    """Do two convex quads share interior (an edge of one enters the other,
+    or one lies inside the other)?"""
+    for q, r in ((a, b), (b, a)):
+        for i in range(4):
+            x1, y1 = q[i]
+            x2, y2 = q[(i + 1) % 4]
+            if _seg_hits_quad(x1, y1, x2, y2, r):
+                return True
+    return False
+
+
+def grid_facts(pdf):
+    """Round K (GR1) - what the PDF prints of the structural grid, summed
+    over its pages: (labels, axes, defects). [labels] the bubble labels (a
+    list: a detail sheet repeats a label per window), [axes] the distinct
+    chain-dashed 0.55-grey lines as ('x' | 'y', position), [defects] text:
+    a bubble with no grid line through its centre, a bubble touched by a
+    glyph that is not its own label (a label wider than its circle shows
+    here too), a bubble whose label is empty."""
+    labels, axes, defects = [], set(), []
+    with pdfplumber.open(pdf) as doc:
+        for n, pg in enumerate(doc.pages, 1):
+            H = float(pg.height)
+            chars = [ch for ch in pg.chars if ch['text'].strip()]
+            quads = [glyph_quad(ch, H) for ch in chars]
+            glines = [sg for sg in _page_lines(pg) if _grid_grey(sg[5])]
+            for x1, y1, x2, y2, *_ in glines:
+                if abs(x1 - x2) < 0.05:
+                    axes.add((n, 'x', round(x1, 1)))
+                elif abs(y1 - y2) < 0.05:
+                    axes.add((n, 'y', round(y1, 1)))
+                else:
+                    defects.append(f'p{n} a grid line that is not '
+                                   'axis-aligned')
+            for cx, cy, r in page_circles(pg, grid=True):
+                own = [k for k in range(len(chars))
+                       if all((x - cx) ** 2 + (y - cy) ** 2 < r * r
+                              for x, y in quads[k])]
+                lab = ''.join(chars[k]['text'] for k in
+                              sorted(own, key=lambda k: chars[k]['x0']))
+                labels.append(lab)
+                if not lab:
+                    defects.append(f'p{n} bubble at ({cx:.0f}, {cy:.0f}) '
+                                   'holds no label')
+                if not any((abs(x1 - x2) < 0.05 and abs(x1 - cx) < 0.6) or
+                           (abs(y1 - y2) < 0.05 and abs(y1 - cy) < 0.6)
+                           for x1, y1, x2, y2, *_ in glines):
+                    defects.append(f'p{n} bubble {lab} has no grid line '
+                                   'through its centre')
+                bad = [chars[k]['text'] for k in range(len(chars))
+                       if k not in own and
+                       circle_quad_gap(cx, cy, r, quads[k]) < 0.3]
+                if bad:
+                    defects.append(f'p{n} bubble {lab} touched by '
+                                   f'"{"".join(bad)[:12]}"')
+    return labels, axes, defects
+
+
+def grid_bubbles_outside_drawing(pdf):
+    """Round K (GR1) - on a PLAN, the bubbles standing inside the box of the
+    coloured (service) linework drawn left of the right-hand strip: a plan's
+    bubbles stand in the strip outside the drawing. [label]."""
+    out = []
+    with pdfplumber.open(pdf) as doc:
+        for pg in doc.pages:
+            vp = _plan_viewport(pg)
+            if vp is None:
+                continue
+            H = float(pg.height)
+            col = [sg for sg in _page_lines(pg) if _chromatic(sg[5]) and
+                   max(sg[0], sg[2]) < vp[4]]
+            if not col:
+                continue
+            x0 = min(min(sg[0], sg[2]) for sg in col)
+            x1 = max(max(sg[0], sg[2]) for sg in col)
+            y0 = min(min(sg[1], sg[3]) for sg in col)
+            y1 = max(max(sg[1], sg[3]) for sg in col)
+            chars = [ch for ch in pg.chars if ch['text'].strip()]
+            quads = [glyph_quad(ch, H) for ch in chars]
+            for cx, cy, r in page_circles(pg, grid=True):
+                if x0 < cx < x1 and y0 < cy < y1:
+                    out.append(''.join(
+                        chars[k]['text'] for k in range(len(chars))
+                        if all((x - cx) ** 2 + (y - cy) ** 2 < r * r
+                               for x, y in quads[k])))
+    return out
+
+
+def _token_defects(pg, tok, strokes):
+    """What prints over the token [tok] = (text, angle, chars) of page [pg]:
+    another glyph whose box overlaps one of its glyph boxes, or one of
+    [strokes] through a glyph box (boxes shrunk 10 %: a tangent touch is
+    forgiven). [text]."""
+    H = float(pg.height)
+    own = {id(c) for c in tok[2]}
+    quads = [_shrunk(glyph_quad(c, H)) for c in tok[2]]
+    xs = [p[0] for q in quads for p in q]
+    ys = [p[1] for q in quads for p in q]
+    bx0, bx1, by0, by1 = min(xs), max(xs), min(ys), max(ys)
+    bad = []
+    for ch in pg.chars:
+        if id(ch) in own or not ch['text'].strip():
+            continue
+        if (ch['x1'] < bx0 - 20 or ch['x0'] > bx1 + 20 or
+                ch['bottom'] < by0 - 20 or ch['top'] > by1 + 20):
+            continue
+        oq = _shrunk(glyph_quad(ch, H))
+        if any(_quads_overlap(q, oq) for q in quads):
+            bad.append(f'glyph "{ch["text"]}"')
+    for x1, y1, x2, y2, *_ in strokes:
+        if (max(x1, x2) < bx0 or min(x1, x2) > bx1 or
+                max(y1, y2) < by0 or min(y1, y2) > by1):
+            continue
+        if any(_seg_hits_quad(x1, y1, x2, y2, q) for q in quads):
+            bad.append('a stroke')
+            break
+    return bad
+
+
+def room_label_defects(pdf, texts):
+    """Round K (RM1) - (missing, defects) for the room-label [texts] (the
+    DXF twin's A-AREA-IDEN strings) in [pdf]: a string printed nowhere, and
+    for each printed one (a token, or the tokens of a several-word name)
+    whatever prints over it - another glyph, or a stroke that is not the
+    screened background."""
+    missing, defects = [], []
+    with pdfplumber.open(pdf) as doc:
+        found = set()
+        for n, pg in enumerate(doc.pages, 1):
+            toks = _page_tokens(pg)
+            strokes = [sg for sg in _page_lines(pg) if not _bg_grey(sg[5])
+                       and not _grid_grey(sg[5])]
+            gridl = [sg for sg in _page_lines(pg) if _grid_grey(sg[5])]
+            for want in set(texts):
+                words = want.split()
+                for i in range(len(toks) - len(words) + 1):
+                    if [t[0] for t in toks[i:i + len(words)]] != words:
+                        continue
+                    found.add(want)
+                    for tok in toks[i:i + len(words)]:
+                        bad = _token_defects(pg, tok, strokes + gridl)
+                        if bad:
+                            defects.append(f'p{n} "{want}": ' +
+                                           ', '.join(sorted(set(bad))))
+        missing = sorted(set(texts) - found)
+    return missing, defects
+
+
+def dim_facts(pdf):
+    """Round K (DM1) - the setting-out figures the PDF prints, summed over
+    its pages: ([(text, angle)], defects). A figure is an all-digit token
+    at 0 or 90 degrees standing on a 0.45-grey dimension line (its centre
+    within 1.6 text heights of the line, and between the line's ends);
+    [defects] names every figure another glyph, a coloured stroke or a
+    grid line prints over."""
+    figs, defects = [], []
+    with pdfplumber.open(pdf) as doc:
+        for n, pg in enumerate(doc.pages, 1):
+            H = float(pg.height)
+            lines = _page_lines(pg)
+            dims = [sg for sg in lines if _dim_grey(sg[5])]
+            if not dims:
+                continue
+            over = [sg for sg in lines
+                    if _chromatic(sg[5]) or _grid_grey(sg[5])]
+            circles = page_circles(pg) + page_circles(pg, grid=True)
+            for tok in _page_tokens(pg):
+                text, ang, chars = tok
+                if not re.fullmatch(r'\d+', text) or ang not in (0, 90):
+                    continue
+                quads = [glyph_quad(c, H) for c in chars]
+                cx = sum(p[0] for q in quads for p in q) / (4 * len(quads))
+                cy = sum(p[1] for q in quads for p in q) / (4 * len(quads))
+                if any((cx - ox) ** 2 + (cy - oy) ** 2 < r * r
+                       for ox, oy, r in circles):
+                    continue
+                fs = true_size(chars[0])
+                on = False
+                for x1, y1, x2, y2, *_ in dims:
+                    horiz = abs(y1 - y2) < 0.05
+                    vert = abs(x1 - x2) < 0.05
+                    if ang == 0 and horiz and \
+                            min(x1, x2) - 0.5 < cx < max(x1, x2) + 0.5 and \
+                            abs(cy - y1) < 1.6 * fs:
+                        on = True
+                    if ang == 90 and vert and \
+                            min(y1, y2) - 0.5 < cy < max(y1, y2) + 0.5 and \
+                            abs(cx - x1) < 1.6 * fs:
+                        on = True
+                    if on:
+                        break
+                if not on:
+                    continue
+                figs.append((text, ang))
+                bad = _token_defects(pg, tok, over)
+                if bad:
+                    defects.append(f'p{n} figure {text}: ' +
+                                   ', '.join(sorted(set(bad))))
+    return figs, defects
 
 
 # Standard Adobe base-14 Helvetica widths (1/1000 em), 0x20..0x7E — the
@@ -3206,6 +3510,163 @@ def run_building(root, b):
                 emit('GN1', 'FAIL', lab, 'no CATATAN UMUM / GENERAL NOTES title')
             else:
                 emit('GN1', 'PASS', lab, f'min {mn:.2f} pt')
+
+    # GR1 / RM1 / DM1 (consultant-draft round K) — setting-out on the plan
+    # sheets (mechanical plan, its DETAIL sheets, the electrical layout).
+    # GR1: the PDF's grid bubbles (0.25-grey circles) carry the labels the
+    #      DXF twin's G-ANNO-GRID TEXTs carry, one bubble per G-ANNO-GRID
+    #      CIRCLE; the chain-dashed 0.55-grey lines are the DXF's G-ANNO-GRID
+    #      LINEs axis for axis (compared by distinct axis, never counted:
+    #      clipping under an annotation splits a line); every bubble stands
+    #      on its grid line and is touched by no glyph but its own label (a
+    #      label wider than its circle fails here); a PLAN's bubbles stand
+    #      outside the drawn linework; the labels are the building's
+    #      (`GRID.json`: a plan prints exactly its sheet's axes, a detail
+    #      sheet / electrical layout a subset — one label, one building line).
+    # RM1: every A-AREA-IDEN TEXT prints in the PDF; an area line reads
+    #      `24.0 m2`; nothing but the screened background prints over a room
+    #      label.
+    # DM1: every G-ANNO-DIMS TEXT is a whole millimetre figure; at most 24
+    #      per sheet; the PDF prints the same figures at the same rotation
+    #      (0 or 90); no figure is overprinted by another glyph, a coloured
+    #      stroke or a grid line; the building carries at least one figure.
+    lines += ['', '## GR1 / RM1 / DM1 - structural grid, room names, '
+              'setting-out dimensions (round K)']
+    grid_man = None
+    gm_path = os.path.join(bdir, 'GRID.json')
+    if os.path.exists(gm_path):
+        with open(gm_path, encoding='utf-8') as f:
+            grid_man = {sh_['index']: set(sh_['columns']) | set(sh_['rows'])
+                        for sh_ in json.load(f)['sheets']}
+    k_grids = k_rooms = k_dims = 0
+    for pdf in sorted(f for f in pdfs
+                      if re.search(r'-plan-\d+-', os.path.basename(f))):
+        st = stem_of(pdf)
+        lab = short(st, project)
+        dxf = os.path.splitext(pdf)[0] + '.dxf'
+        if not os.path.exists(dxf):
+            emit('GR1', 'N-A', lab, 'no DXF twin')
+            continue
+        kind = ('elec' if '-elec-plan-' in st else
+                'detail' if '-detail' in st else 'plan')
+        idx_ = int(re.search(r'-plan-(\d+)-', st).group(1))
+        want = grid_man.get(idx_, set()) if grid_man is not None else None
+        # GR1.
+        labels, axes, defects = grid_facts(pdf)
+        d_circ = dxf_layer_entities(dxf, 'G-ANNO-GRID', 'CIRCLE')
+        d_text = [e.get('1', '') for e in
+                  dxf_layer_entities(dxf, 'G-ANNO-GRID', 'TEXT')]
+        d_axes, d_lines = set(), []
+        for e in dxf_layer_entities(dxf, 'G-ANNO-GRID', 'LINE'):
+            x1, y1, x2, y2 = (float(e[k]) for k in ('10', '20', '11', '21'))
+            d_lines.append((x1, y1, x2, y2))
+            if abs(x1 - x2) < 1e-6:
+                d_axes.add(('x', round(x1, 2)))
+            elif abs(y1 - y2) < 1e-6:
+                d_axes.add(('y', round(y1, 2)))
+            else:
+                defects.append('DXF grid line that is not axis-aligned')
+        if not labels and not d_circ and not d_text and not d_lines:
+            if kind == 'plan' and want:
+                emit('GR1', 'FAIL', lab, 'the sheet has a grid '
+                     f'({len(want)} axes) and prints none')
+            else:
+                emit('GR1', 'N-A', lab, 'no grid on this sheet')
+        else:
+            k_grids += 1
+            if Counter(labels) != Counter(d_text):
+                defects.append(f'PDF bubble labels {sorted(labels)} != DXF '
+                               f'G-ANNO-GRID texts {sorted(d_text)}')
+            if len(labels) != len(d_circ):
+                defects.append(f'{len(labels)} PDF bubbles, {len(d_circ)} '
+                               'DXF G-ANNO-GRID circles')
+            if len(axes) != len(d_axes):
+                defects.append(f'{len(axes)} PDF grid axes, {len(d_axes)} '
+                               'DXF grid axes')
+            for e in d_circ:
+                cx, cy, r = float(e['10']), float(e['20']), float(e['40'])
+                tol = 0.05 * r
+                if not any((abs(x1 - x2) < 1e-6 and abs(x1 - cx) < tol) or
+                           (abs(y1 - y2) < 1e-6 and abs(y1 - cy) < tol)
+                           for x1, y1, x2, y2 in d_lines):
+                    defects.append('a DXF bubble with no grid line through '
+                                   'its centre')
+                    break
+            if kind == 'plan':
+                inside = grid_bubbles_outside_drawing(pdf)
+                if inside:
+                    defects.append('bubble(s) inside the drawn linework: ' +
+                                   ', '.join(inside[:8]))
+            if want is not None:
+                got = set(labels)
+                if kind == 'plan' and got != want:
+                    defects.append(f'labels {sorted(got)} != the sheet\'s '
+                                   f'grid {sorted(want)}')
+                elif not got <= want:
+                    defects.append(f'labels {sorted(got - want)} are not '
+                                   'axes of this sheet')
+            if defects:
+                emit('GR1', 'FAIL', lab, '; '.join(defects[:4]))
+            else:
+                emit('GR1', 'PASS', lab, f'{len(labels)} bubbles '
+                     f'({", ".join(sorted(set(labels), key=lambda t: (not t.isdigit(), len(t), t)))}), '
+                     f'{len(axes)} axes, PDF = DXF')
+        # RM1.
+        r_text = [e.get('1', '') for e in
+                  dxf_layer_entities(dxf, 'A-AREA-IDEN', 'TEXT')]
+        if r_text:
+            k_rooms += 1
+            bad_area = [t for t in r_text if re.search(r'\bm2$', t) and
+                        not re.fullmatch(r'\d+\.\d m2', t)]
+            missing, r_def = room_label_defects(pdf, r_text)
+            ev = []
+            if bad_area:
+                ev.append('area line(s) not `n.n m2`: ' + ', '.join(bad_area))
+            if missing:
+                ev.append('not in the PDF: ' + ', '.join(missing))
+            ev += r_def[:4]
+            if ev:
+                emit('RM1', 'FAIL', lab, '; '.join(ev))
+            else:
+                emit('RM1', 'PASS', lab, f'{len(r_text)} room-label lines, '
+                     'PDF = DXF, nothing over them')
+        # DM1.
+        d_dims = dxf_layer_entities(dxf, 'G-ANNO-DIMS', 'TEXT')
+        figs, d_def = dim_facts(pdf)
+        if d_dims or figs:
+            k_dims += len(d_dims)
+            ev = []
+            bad = [e.get('1', '') for e in d_dims
+                   if not re.fullmatch(r'\d+', e.get('1', ''))]
+            if bad:
+                ev.append('figure(s) not whole mm: ' + ', '.join(bad[:6]))
+            if len(d_dims) > 24:
+                ev.append(f'{len(d_dims)} figures > 24')
+            d_multi = Counter((e.get('1', ''),
+                               int(round(float(e.get('50', 0) or 0))) % 360)
+                              for e in d_dims)
+            if d_multi != Counter(figs):
+                ev.append('PDF figures != DXF G-ANNO-DIMS: PDF only '
+                          f'{sorted((Counter(figs) - d_multi).elements())[:6]}'
+                          ', DXF only '
+                          f'{sorted((d_multi - Counter(figs)).elements())[:6]}')
+            ev += d_def[:4]
+            if ev:
+                emit('DM1', 'FAIL', lab, '; '.join(ev))
+            else:
+                rot = sum(1 for _, a in figs if a == 90)
+                emit('DM1', 'PASS', lab, f'{len(figs)} figures '
+                     f'({rot} at 90 deg), PDF = DXF, none overprinted')
+    blab = os.path.basename(bdir)
+    if grid_man is None:
+        emit('GR1', 'N-A', blab, 'no GRID.json (exported without a grid)')
+    else:
+        emit('GR1', 'PASS' if k_grids else 'FAIL', blab,
+             f'{k_grids} sheet(s) print the grid')
+        emit('DM1', 'PASS' if k_dims else 'FAIL', blab,
+             f'{k_dims} setting-out figure(s) in the set')
+    if not k_rooms:
+        emit('RM1', 'N-A', blab, 'no room label printed')
 
     # 24 — cross-document figures.
     lines += ['', '## Item 24 - cross-document figures']
