@@ -26,6 +26,7 @@ import 'package:mechx_engine/report/riser_tags.dart'
         drawnWaterFeedEquipment,
         equipmentDetail,
         riserFeedNote,
+        riserSystemNetwork,
         riserSystemOf;
 import 'package:mechx_engine/report/issued_sld_drawing.dart'
     show IssuedSldDrawing;
@@ -320,6 +321,16 @@ List<SldSheet> buildLiveRiserPages(
 }) {
   final project = ref.read(projectControllerProvider);
   final inputs = liveRiserInputs(ref);
+  // Round M fix (2026-11-28) — a system sheet paginates only the floors its
+  // system occupies (the builder draws the same span, [riserSheetFloorSpan]);
+  // the overview keeps every level.
+  final span = system == null
+      ? null
+      : riserSheetFloorSpan(
+          riserSystemNetwork(inputs.network, system.services),
+          inputs.building,
+        );
+  final firstLevel = span?.lo ?? 0;
   SldSheet sheet({
     ({int lo, int hi})? floorRange,
     MechRiserExtras extras = MechRiserExtras.auto,
@@ -342,7 +353,8 @@ List<SldSheet> buildLiveRiserPages(
     buildWithoutExtras: (r) =>
         sheet(floorRange: r, extras: MechRiserExtras.none),
     buildExtrasOnly: () =>
-        sheet(floorRange: (lo: 0, hi: 0), extras: MechRiserExtras.only),
+        sheet(floorRange: (lo: firstLevel, hi: firstLevel),
+            extras: MechRiserExtras.only),
     // Drawing review S4 — a width-bound lone floor splits its fixture
     // columns over two pages.
     buildColumnPart: (r, part, bare) => sheet(
@@ -363,7 +375,8 @@ List<SldSheet> buildLiveRiserPages(
       plant: MechRiserPlant.split,
       extras: bare ? MechRiserExtras.none : MechRiserExtras.auto,
     ),
-    levelCount: project.building.levelCount,
+    levelCount: span == null ? project.building.levelCount : span.hi + 1,
+    firstLevel: firstLevel,
     // Drawing review R2 — measured with the chrome + project name the sheet
     // is ISSUED with (a taller issued title block printed a page the
     // paginator passed at 7 pt at 6.78 pt): the 7 pt floor is exact.
@@ -482,6 +495,11 @@ Future<void> exportMechanicalRiserDxf(WidgetRef ref, ServiceType? focus) =>
 /// `<stem>-m20k-<code>-riser-sld.<ext>`, the same suffixes and the same
 /// bytes the submittal package writes. No drawn system ⇒ null (nothing to
 /// export), no dialog.
+///
+/// Round M fix (2026-11-28) — the OS save dialog confirms only the picked
+/// name, which is never written; a sibling file already named
+/// `<stem>-m20k-<code>-riser-sld.<ext>` is REPLACED without a prompt (the
+/// same convention as the standalone plan export's `<name>-detail.pdf`).
 Future<bool?> _writeRiserSet(
   WidgetRef ref, {
   required String ext,

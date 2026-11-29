@@ -509,6 +509,12 @@ a gap); the combined riser is not issued. No reference pin moved.
 | Apartment | yes | yes | yes | yes | yes |
 | Tower | yes (titled with hot water) | yes | yes | yes | yes |
 
+Issued pages after the round M fix round (2026-11-28; a system sheet draws
+only its system's floors, riser columns keep half a pitch): house 1 / 1 / 1;
+shophouse 3 / 2 / 1 / - / 1; office 3 / 3 / 2 / 2 / 1; apartment 5 / 5 / 4 /
+4 / 1; tower 12 / 11 / 10 / 11 / 1 (M-201 / M-202 / M-203 / M-204 / M-205).
+No size, head, verdict or BOM pin moved.
+
 ## Daily water demand and water reserve (backlog W-4, 2026-11-14)
 
 Each fixture carries a population (`ReferenceBuilding.population`, set by the

@@ -3580,6 +3580,10 @@ def run_building(root, b):
         txt = ''.join(pg['text'] for pg in pages if pg['stem'] == st)
         codes = set(re.findall(r'(?<![A-Z0-9])\d+-([A-Z]{1,2})-[A-Za-z]', txt))
         codes |= set(re.findall(r'(?<![A-Z0-9-])([A-Z]{1,2})-R\d+', txt))
+        # Round M fix — a schematic duct tag carries its code (O500-SA,
+        # 1200x700-RA).
+        codes |= set(re.findall(
+            r'(?:\d+x\d+|\u00D8\d+)-([A-Z]{2})(?![A-Za-z])', txt))
         codes &= set(code_slot)
         riser_codes[slot] = codes
         want_code, allowed, _ = RISER_SYSTEMS[slot]
@@ -3601,8 +3605,8 @@ def run_building(root, b):
         if slot not in riser_files:
             emit('RS1', 'FAIL', code, 'keyed in a plan legend but '
                  f'M-20{slot} is not issued')
-        elif slot != 5 and code not in riser_codes[slot]:
-            # An air duct tag (O300 / 400x300) carries no service code.
+        elif code not in riser_codes[slot]:
+            # Round M fix — a schematic duct tag carries its code (O500-SA).
             emit('RS1', 'FAIL', code, f'keyed in a plan legend but not on '
                  f'{short(riser_files[slot][0], project)}')
         else:
@@ -3728,8 +3732,9 @@ def run_building(root, b):
         lab = short(st, project)
         allowed = RISER_SYSTEMS[slot][1]
         printed, bubbled, plain, jogs = set(), 0, 0, 0
+        overprints = []
         with pdfplumber.open(pdf) as doc:
-            for pg in doc.pages:
+            for pno, pg in enumerate(doc.pages, 1):
                 H = float(pg.height)
                 # A riser bubble is larger than a key circle (sized for its
                 # id at the 7 pt floor).
@@ -3740,6 +3745,28 @@ def run_building(root, b):
                             if sg[4] >= 0.9 * wmax > 0 and
                             abs(sg[2] - sg[0]) >= 0.5 and
                             abs(sg[3] - sg[1]) < 0.5)
+                # RS5 (round M fix) — two riser strokes on one x over a
+                # shared height print as ONE line. Riser strokes are the
+                # heaviest SERVICE-coloured strokes (a grey / black frame or
+                # title-block rule is not a riser).
+                def _svc(col):
+                    return (isinstance(col, (list, tuple)) and len(col) == 3
+                            and max(col) - min(col) > 0.05)
+                rmax = max((sg[4] for sg in segs if _svc(sg[5])),
+                           default=0.0)
+                vert = sorted((round((sg[0] + sg[2]) / 2, 1),
+                               min(sg[1], sg[3]), max(sg[1], sg[3]))
+                              for sg in segs
+                              if _svc(sg[5]) and sg[4] >= 0.9 * rmax > 0 and
+                              abs(sg[2] - sg[0]) < 0.3 and
+                              abs(sg[3] - sg[1]) >= 0.5)
+                for a in range(len(vert)):
+                    for b in range(a + 1, len(vert)):
+                        if abs(vert[b][0] - vert[a][0]) >= 0.3:
+                            break
+                        if min(vert[a][2], vert[b][2]) - \
+                                max(vert[a][1], vert[b][1]) > 0.5:
+                            overprints.append(f'p{pno} x{vert[a][0]:.0f}')
                 for t, _, chs in _page_tokens(pg):
                     if not re.fullmatch(r'[A-Z]{1,2}-R\d+', t):
                         continue
@@ -3761,6 +3788,11 @@ def run_building(root, b):
                  + ', '.join(missing) + '; ' + detail)
         else:
             emit('RS4', 'PASS' if printed or want else 'N-A', lab, detail)
+        if overprints:
+            emit('RS5', 'FAIL', lab, 'riser strokes overprinting: ' +
+                 ', '.join(sorted(set(overprints))[:8]))
+        else:
+            emit('RS5', 'PASS', lab, 'no two riser strokes share a line')
 
     # SY1 (consultant-draft round I) — every symbol kind a plan / detail /
     # electrical layout draws (its DXF's `999 SYMBOL <key> <code>` comments,

@@ -1309,9 +1309,13 @@ Moved out of `CLAUDE.md` (2026-11-09) so agents do not load it on every turn. Re
   level literals ('ATAP', 'BAGIAN', 'BRANCHES', 'PLANT'). Residuals: M-203
   has no rainwater outfall terminus (the model has none, none is invented);
   only M-201 carries a notes block (no fire-zone / pump basis notes on
-  M-204, no fan-duty notes on M-205); a system sheet paginates over every
-  building level even where its system draws on one floor (the apartment's
-  M-205 is two pages for two split units on Lantai 7); the spec's "riser
+  M-204, no fan-duty notes on M-205); a system sheet paginated over every
+  building level even where its system draws on one floor (fixed in the
+  round M fix round: `riserSheetFloorSpan`). Still open: a sparse
+  single-riser system (the tower's M-203) paginates floor by floor at the
+  combined band height — a content-sized band or collapsed pass-through
+  floors ('Lantai a..b') would change every band index the placer and the
+  paginator read; the spec's "riser
   pin" (riser end in a spread group's middle slot) was NOT adopted — the
   Round L rule (the riser end keeps the column x, the group spreads away from
   it in pipe order) already keeps every such riser straight.

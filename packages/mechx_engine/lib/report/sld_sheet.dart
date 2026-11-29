@@ -169,6 +169,11 @@ class SldSheet {
   /// group holding several riser ends). A statistic, never printed.
   final int riserJogCount;
 
+  /// Round M fix (2026-11-28) — the ids of the jogged riser edges
+  /// [riserJogCount] counts (each with a cause the round-M jog class lists;
+  /// asserted by test). A statistic, never printed.
+  final List<String> riserJogEdgeIds;
+
   /// Consultant-draft round M — the pairs of drawn node-symbol boxes that
   /// intersect on this page. A statistic, never printed.
   final int glyphClashCount;
@@ -186,6 +191,7 @@ class SldSheet {
     this.keyCount = 0,
     this.plantKeyCount = 0,
     this.riserJogCount = 0,
+    this.riserJogEdgeIds = const [],
     this.glyphClashCount = 0,
   });
 
@@ -203,6 +209,7 @@ class SldSheet {
         keyCount: keyCount,
         plantKeyCount: plantKeyCount,
         riserJogCount: riserJogCount,
+        riserJogEdgeIds: riserJogEdgeIds,
         glyphClashCount: glyphClashCount,
       );
 

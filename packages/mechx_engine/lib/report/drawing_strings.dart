@@ -170,6 +170,7 @@ enum DwgText {
   markerRiserUp,
   markerRiserDown,
   markerFlow,
+  markerRiserId,
   markerFixture,
 }
 
@@ -338,6 +339,8 @@ const Map<DwgText, (String, String)> kDrawingText = {
   DwgText.markerRiserUp: ('Riser naik', 'Riser up'),
   DwgText.markerRiserDown: ('Riser turun', 'Riser down'),
   DwgText.markerFlow: ('Arah aliran', 'Flow direction'),
+  DwgText.markerRiserId:
+      ('Nomor riser: kode layanan + no. riser', 'Riser id: service code + riser no.'),
   DwgText.markerFixture: ('Titik alat', 'Fixture terminal'),
 };
 

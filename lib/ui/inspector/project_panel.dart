@@ -2982,6 +2982,9 @@ Future<bool> writeSubmittalPackageToDir(
         .read(sheetsControllerProvider)
         .sheets
         .any((s) => !ref.read(sheetGridProvider(s.id)).isEmpty),
+    // Round M fix — G-003 keys the riser schematics' take-off dot, level
+    // datum and id bubble when the set issues any M-20n schematic.
+    riserSchematic: riserHeaders.isNotEmpty,
   );
   await File(out('00-cover-sheets.pdf')).writeAsBytes(
     sldSheetsToPdf(

@@ -291,6 +291,7 @@ SldSheet _withTextBounds(SldSheet sheet, List<SldPrim> prims) {
     keyCount: sheet.keyCount,
     plantKeyCount: sheet.plantKeyCount,
     riserJogCount: sheet.riserJogCount,
+    riserJogEdgeIds: sheet.riserJogEdgeIds,
     glyphClashCount: sheet.glyphClashCount,
     belowMinLabelPt: sheet.belowMinLabelPt,
   );

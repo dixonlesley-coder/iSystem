@@ -112,6 +112,10 @@ enum LegendGlyphKind {
   /// Consultant-draft round K — a structural grid line: a chain-dashed
   /// sample ending in its bubble.
   gridLine,
+
+  /// Round M fix (2026-11-28) — the riser schematics' id bubble: a circle
+  /// round a riser number.
+  riserBubble,
 }
 
 /// One row of the master legend: the [kind] of symbol to draw, the (optional)
@@ -229,6 +233,7 @@ List<MasterLegendSection> buildMasterLegendSections({
   Iterable<FixtureSymbol> fixtureSymbols = const [],
   Iterable<ElectricalSymbol> electricalSymbols = const [],
   bool gridLine = false,
+  bool riserSchematic = false,
 }) {
   final out = <MasterLegendSection>[];
   final t = DrawingStrings(language);
@@ -346,6 +351,29 @@ List<MasterLegendSection> buildMasterLegendSections({
           kind: LegendGlyphKind.none,
           code: kSettingOutLegendCode,
           meaning: marker(DwgText.settingOutLegend)),
+    ]);
+  }
+
+  // Round M fix (2026-11-28) — the set issues riser schematics (M-201..):
+  // key their own marks — the take-off dot, the level datum and the riser
+  // id bubble — beside the plan markers (each sheet keys them too).
+  if (riserSchematic) {
+    out.last = MasterLegendSection(out.last.title, [
+      ...out.last.entries,
+      MasterLegendEntry(
+          kind: LegendGlyphKind.symbol,
+          symbol: schematicSymbol(SchematicSymbol.takeOff),
+          code: kTakeOffLegendCode,
+          meaning: marker(DwgText.legendTakeOff)),
+      MasterLegendEntry(
+          kind: LegendGlyphKind.symbol,
+          symbol: schematicSymbol(SchematicSymbol.levelDatum),
+          code: kLevelDatumLegendCode,
+          meaning: marker(DwgText.legendLevelDatum)),
+      MasterLegendEntry(
+          kind: LegendGlyphKind.riserBubble,
+          code: kRiserIdLegendCode,
+          meaning: marker(DwgText.markerRiserId)),
     ]);
   }
 
@@ -709,7 +737,11 @@ SldSheet buildDrawingListSheet(
 const double kDrawingListGrowSize = 16;
 
 /// The TITLE column's text width (its rule to REV's rule, less padding).
-const double _kDrawingListTitleColW = (_sheetW - 260.0 - 12) - 6 - (_marginL + 246.0);
+/// Round M fix (2026-11-28) — 12 units of padding before REV's rule, the
+/// same as after TITLE's own rule (6 let the fire schematic's title run to
+/// the REV border without wrapping).
+const double _kDrawingListTitleColW =
+    (_sheetW - 260.0 - 12) - 12 - (_marginL + 246.0);
 
 /// Drawing-review D1 (2026-11-13) — the most Daftar Gambar rows one A3 page
 /// carries while its 11-unit text still plots at >= 7 pt (a 60+ drawing tower
@@ -804,6 +836,7 @@ SldSheet buildGeneralNotesSheet({
   Iterable<ElectricalSymbol> electricalSymbols = const [],
   bool legendOnly = false,
   bool gridLine = false,
+  bool riserSchematic = false,
 }) {
   final prims = <SldPrim>[];
   void label(double x, double y, String t, double size, {bool bold = false}) =>
@@ -847,6 +880,7 @@ SldSheet buildGeneralNotesSheet({
     fixtureSymbols: fixtureSymbols,
     electricalSymbols: electricalSymbols,
     gridLine: gridLine,
+    riserSchematic: riserSchematic,
   );
   // Consultant-draft round I — the legend flows: the right column down to
   // [kMasterLegendColumnBottom], then on in the left column under the notes
@@ -937,6 +971,7 @@ List<SldSheet> buildSubmittalFrontMatter({
   Iterable<ElectricalSymbol> electricalSymbols = const [],
   List<(GeneralNoteGroup, List<String>)>? generalNoteGroups,
   bool gridLine = false,
+  bool riserSchematic = false,
 }) =>
     [
       buildCoverSheet(
@@ -967,6 +1002,7 @@ List<SldSheet> buildSubmittalFrontMatter({
         electricalSymbols: electricalSymbols,
         legendOnly: generalNoteGroups != null,
         gridLine: gridLine,
+        riserSchematic: riserSchematic,
       ),
       // Consultant-draft round J — the G-004 GENERAL NOTES pages.
       if (generalNoteGroups != null)
@@ -1036,10 +1072,25 @@ void _addLegendGlyph(
         ..add(SldLine(cx - 16, cy, cx + 6, cy,
             dashDot: true, annotation: true))
         ..add(SldCircle(cx + 11, cy, 5));
+    case LegendGlyphKind.riserBubble:
+      // Round M fix — the schematics' bubble: a circle round the number.
+      // The number grows about the circle's centre in the plot fit, as
+      // the schematics' own bubble label does.
+      final w = helveticaTextWidth('R1', 6);
+      prims
+        ..add(SldCircle(cx, cy, 9, annotation: true))
+        ..add(SldLabel(cx - w / 2, cy + 0.36 * 6, 'R1',
+            size: 6, bold: true, growCentred: true));
     case LegendGlyphKind.none:
       break;
   }
 }
+
+/// Round M fix (2026-11-28) — the G-003 codes of the riser schematics'
+/// marks ([buildMasterLegendSections] `riserSchematic`).
+const String kTakeOffLegendCode = 'TO';
+const String kLevelDatumLegendCode = 'FFL';
+const String kRiserIdLegendCode = 'CW-R1';
 
 // ── Drawing-office component abbreviations + names (not engineering values) ──
 

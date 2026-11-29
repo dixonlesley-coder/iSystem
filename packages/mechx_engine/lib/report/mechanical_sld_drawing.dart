@@ -144,6 +144,7 @@ List<(double, double)> riserColumnRespace(Iterable<double> xs,
     required double minPitch,
     Iterable<double>? taggedXs,
     Iterable<(double, ServiceType)>? riserXs,
+    bool separateRisers = false,
     double tol = 0.5}) {
   final sorted = xs.toList()..sort();
   final v = <double>[];
@@ -174,11 +175,18 @@ List<(double, double)> riserColumnRespace(Iterable<double> xs,
           if ((r.$1 - x).abs() <= tol) r.$2,
       };
   final svcs = [for (final x in v) riserSvc(x)];
+  // Round M fix (2026-11-28) — [separateRisers] (the schematic system
+  // sheets): ANY two neighbouring riser columns keep that half pitch, the
+  // same service included. Two untagged cold-water riser columns (a
+  // transfer riser beside a booster down-feed) used to share a zero
+  // minimum, and a crowded band squeezed them onto ONE x: two risers
+  // overprinting as one line. False ⇒ the classic rule, byte-identical.
   bool apart(int i) =>
       svcs[i].isNotEmpty &&
       svcs[i + 1].isNotEmpty &&
-      !svcs[i].containsAll(svcs[i + 1]) &&
-      !svcs[i + 1].containsAll(svcs[i]);
+      (separateRisers ||
+          (!svcs[i].containsAll(svcs[i + 1]) &&
+              !svcs[i + 1].containsAll(svcs[i])));
   final p = <double>[
     0,
     for (var i = 0; i + 1 < v.length; i++)
@@ -462,8 +470,14 @@ SldSheet buildMechanicalRiserSld({
   // across another tag. A clear page is built once (byte-identical); a tall
   // page keeps the page-split rules (`paginatedRiserSheets`) instead, where
   // a 30-storey re-draw per step would cost more than the split.
+  // Round M fix — a schematic system sheet counts the floors it draws.
+  final span = style == MechRiserStyle.schematic && services != null
+      ? riserSheetFloorSpan(network, building)
+      : null;
   final floors = floorRange == null
-      ? (building?.levelCount ?? 1 << 30)
+      ? (span != null
+          ? span.hi - span.lo + 1
+          : (building?.levelCount ?? 1 << 30))
       : floorRange.hi - floorRange.lo + 1;
   if (plant == MechRiserPlant.row) {
     return riserPitchEscalation(
@@ -500,6 +514,27 @@ SldSheet buildMechanicalRiserSld({
 /// the issued per-system schematic: floor lines across the sheet with the
 /// level name and FFL on BOTH sides and a level datum (stage M-3).
 enum MechRiserStyle { classic, schematic }
+
+/// Round M fix (2026-11-28) — the floors a schematic SYSTEM sheet draws:
+/// the lowest .. highest floor holding a node of [systemNetwork] (the
+/// system's sub-network, [riserSystemNetwork]), clamped to [building]'s
+/// levels. The builder and every paginator ([paginatedRiserSheets]
+/// `firstLevel` / `levelCount`) read this ONE span. Null when the network
+/// has no node. Pure.
+({int lo, int hi})? riserSheetFloorSpan(
+    Network systemNetwork, BuildingLevels? building) {
+  if (systemNetwork.nodes.isEmpty) return null;
+  var lo = systemNetwork.nodes.first.floorIndex, hi = lo;
+  for (final n in systemNetwork.nodes) {
+    lo = math.min(lo, n.floorIndex);
+    hi = math.max(hi, n.floorIndex);
+  }
+  if (building != null && building.levelCount > 0) {
+    lo = lo.clamp(0, building.levelCount - 1);
+    hi = hi.clamp(lo, building.levelCount - 1);
+  }
+  return (lo: lo, hi: hi);
+}
 
 /// Consultant-draft round M (S3) — the riser edges of a schematic page whose
 /// run found no bubble slot (their id printed last, as a fallback); the
@@ -972,6 +1007,11 @@ SldSheet _buildMechanicalRiserSld({
       system == null ? null : (s) => riserSystemLane(system, s);
   final double? acLane = system == null ? null : kRiserSystemAcLane;
   final prims = <SldPrim>[];
+  // Round M fix (2026-11-28) — on a schematic sheet a duct tag carries its
+  // service code (`Ø500-SA`), as a pipe tag does, so the legend keys it.
+  String pipeTag(EdgeSizing? s, NetEdge e,
+          {RiserFunction? function, Length? length}) =>
+      _pipeTag(s, e, function: function, length: length, airCode: schematic);
   var lanePitch = kRiserLanePitch * pitchScale;
   // Round 16 — the solve's flow direction drives the FUNCTION suffix.
   final flowFromByEdge = flowFromBySizing(sizing);
@@ -1045,7 +1085,17 @@ SldSheet _buildMechanicalRiserSld({
   final floorsPresent = allVisible.map((n) => n.floorIndex).toSet();
   final int fullLo;
   final int fullHi;
-  if (building != null && building.levelCount > 0) {
+  // Round M fix (2026-11-28) — a schematic SYSTEM sheet draws only the
+  // floors its system occupies ([riserSheetFloorSpan]): an HVAC system on
+  // one storey of a 40-storey tower no longer issues pages of bare floor
+  // lines. The classic sheet keeps every building level.
+  final sysSpan = schematic && services != null
+      ? riserSheetFloorSpan(fullNetwork, building)
+      : null;
+  if (sysSpan != null) {
+    fullLo = sysSpan.lo;
+    fullHi = sysSpan.hi;
+  } else if (building != null && building.levelCount > 0) {
     fullLo = 0;
     fullHi = building.levelCount - 1;
   } else {
@@ -1056,7 +1106,9 @@ SldSheet _buildMechanicalRiserSld({
   final hiFloor = floorRange == null ? fullHi : math.min(fullHi, floorRange.hi);
   // The building's real top storey (the VTR / roof gating never reads a
   // page's own top floor).
-  final topFloor = fullHi;
+  final topFloor = building != null && building.levelCount > 0
+      ? building.levelCount - 1
+      : fullHi;
   final bandCount = (hiFloor - loFloor + 1).clamp(1, 999);
   // Round 21 (riser-drafting-2-7) — an ATAP (roof) datum band above the top
   // storey whenever this sheet shows it and the building is known: roof
@@ -1170,7 +1222,7 @@ SldSheet _buildMechanicalRiserSld({
                   !plantIds.contains(e.toId)) {
                 continue;
               }
-              final tag = _pipeTag(sizing[e.id], e,
+              final tag = pipeTag(sizing[e.id], e,
                   function: riserFunctionFor(network, e,
                       downfeed: downfeed, flowFrom: flowFromByEdge),
                   length: edgeLengths[e.id]);
@@ -1264,7 +1316,8 @@ SldSheet _buildMechanicalRiserSld({
             for (final id in [e.fromId, e.toId])
               if (posById[id] != null && (!rowPlant || !plantIds.contains(id)))
                 (posById[id]!.dx, e.service),
-      ]);
+      ],
+      separateRisers: schematic);
   for (final id in posById.keys.toList()) {
     final p = posById[id]!;
     posById[id] = Offset(riserRespaceAt(respace, p.dx), p.dy);
@@ -1958,7 +2011,7 @@ SldSheet _buildMechanicalRiserSld({
       final fn = riserFunctionFor(network, e,
           downfeed: downfeed, flowFrom: flowFromByEdge);
       final tag =
-          _pipeTag(sizing[e.id], e, function: fn, length: edgeLengths[e.id]);
+          pipeTag(sizing[e.id], e, function: fn, length: edgeLengths[e.id]);
       final midY = math.min(y1, y2) + (y1 - y2).abs() / 4;
       placer.place(x + 6, midY, tag,
           size: 8,
@@ -2083,7 +2136,7 @@ SldSheet _buildMechanicalRiserSld({
       for (final e in network.edges) {
         if (!crossing.contains(e.id)) continue;
         final id = phantoms.contains(e.fromId) ? e.fromId : e.toId;
-        final t = _pipeTag(sizing[e.id], e,
+        final t = pipeTag(sizing[e.id], e,
             function: riserFunctionFor(network, e,
                 downfeed: downfeed, flowFrom: flowFromByEdge));
         final l = tagOf.putIfAbsent(id, () => <String>[]);
@@ -2145,7 +2198,7 @@ SldSheet _buildMechanicalRiserSld({
         // marks stacked at the edge are never identical.
         final via = keys.length < 2
             ? ''
-            : ' (${_pipeTag(sizing[e.id], e, function: riserFunctionFor(network, e, downfeed: downfeed, flowFrom: flowFromByEdge))})';
+            : ' (${pipeTag(sizing[e.id], e, function: riserFunctionFor(network, e, downfeed: downfeed, flowFrom: flowFromByEdge))})';
         final text = plantSplit
             ? '${strings.callout(DwgText.continuedTo, {'to': floor})} - '
                 'PLANT$via'
@@ -2216,6 +2269,7 @@ SldSheet _buildMechanicalRiserSld({
   // Consultant-draft round B2 — a RISER (and its pass-through / continuation
   // / cut stubs) is THICK (`_pipeWeight`): the riser's main pen.
   var riserJogs = 0;
+  final riserJogIds = <String>[];
   for (final e in network.edges) {
     if (focus != null && e.service != focus) continue;
     final a = posById[e.fromId];
@@ -2232,7 +2286,10 @@ SldSheet _buildMechanicalRiserSld({
     // Round 17 — the run leg on the edge's own service lane (a drop at the
     // from-x first when the from node sits on another lane).
     final y = runY(e, a);
-    if (e.kind == EdgeKind.riser && (b.dx - a.dx).abs() >= 0.5) riserJogs++;
+    if (e.kind == EdgeKind.riser && (b.dx - a.dx).abs() >= 0.5) {
+      riserJogs++;
+      riserJogIds.add(e.id);
+    }
     if ((y - a.dy).abs() > 0.5) {
       prims.add(SldLine(a.dx, a.dy, a.dx, y,
           weight: _pipeWeight(e), role: role, layer: layer, dashed: dashed));
@@ -2256,7 +2313,7 @@ SldSheet _buildMechanicalRiserSld({
 
     final fn = riserFunctionFor(network, e,
         downfeed: downfeed, flowFrom: flowFromByEdge);
-    final tag = _pipeTag(sz, e, function: fn, length: edgeLengths[e.id]);
+    final tag = pipeTag(sz, e, function: fn, length: edgeLengths[e.id]);
     if (e.kind == EdgeKind.run &&
         plantIds.contains(e.fromId) &&
         plantIds.contains(e.toId)) {
@@ -2322,16 +2379,16 @@ SldSheet _buildMechanicalRiserSld({
       labelInset = _nodeBox / 2;
     } else if (schematic) {
       // Consultant-draft round M (S2) — a bare junction is no box on a
-      // schematic: nothing where a riser merely passes through (exactly two
-      // drawn riser edges of one service), else the library take-off dot.
+      // schematic: the library take-off dot marks a real TEE only.
+      // Round M fix (2026-11-28) — the dot needs three or more drawn edges:
+      // a two-edge junction (a riser passing through, an elbow from a riser
+      // into a run) and a free end draw nothing (the dot read as a branch
+      // where nothing branches).
       final drawn = [
         for (final e in network.edges)
           if ((e.fromId == n.id || e.toId == n.id) && drawsEdge(e)) e
       ];
-      final passThrough = drawn.length == 2 &&
-          drawn.every((e) => e.kind == EdgeKind.riser) &&
-          drawn[0].service == drawn[1].service;
-      if (!passThrough) {
+      if (drawn.length >= 3) {
         for (final q in symbolSldPrims(schematicSymbol(SchematicSymbol.takeOff),
             cx: p.dx, cy: p.dy, size: kRiserTakeOffSize)) {
           if (q is SldLine) {
@@ -2364,7 +2421,8 @@ SldSheet _buildMechanicalRiserSld({
           role: role,
           anchorX: p.dx,
           anchorY: p.dy,
-          candidates: _nodeLadder(label));
+          candidates: _nodeLadder(label),
+          anchorHalf: schematic ? labelInset : 0);
     }
   }
 
@@ -2512,6 +2570,7 @@ SldSheet _buildMechanicalRiserSld({
     keyCount: placer.keyOf.length,
     plantKeyCount: placer.keyOf.keys.where(plantTexts.contains).length,
     riserJogCount: riserJogs,
+    riserJogEdgeIds: riserJogIds,
     glyphClashCount: _glyphClashes([
       for (final n in nodes)
         (
@@ -2716,6 +2775,14 @@ const double kRiserBubbleMinGapRadii = 6;
 /// The step a riser bubble slides along its leg looking for a clear slot.
 const double kRiserBubbleSlideStep = 6;
 
+/// Round M fix (2026-11-28) — a riser bubble with no slot beside its leg
+/// tries [kRiserBubbleLeaderSteps] further-out slots, each
+/// [kRiserBubbleLeaderStep] drawing units out on a horizontal leader, before
+/// its id falls back to text (at most 3 x 12 = 36 units, inside the 48-unit
+/// key-leader reach, [kMechRiserMaxKeyLeaderLabelHeights] x 8).
+const int kRiserBubbleLeaderSteps = 3;
+const double kRiserBubbleLeaderStep = 12;
+
 /// The radius of the bubble round riser id [id].
 double riserBubbleRadius(String id) =>
     math.max(9.0, mechRiserLabelWidth(id, kRiserBubbleGrowSize) / 2 + 3);
@@ -2831,13 +2898,34 @@ List<({List<String> edgeIds, (double, double, String) idSlot})>
 
   final fallback =
       <({List<String> edgeIds, (double, double, String) idSlot})>[];
-  final runKeys = pieces.keys.toList()..sort();
+  // Round M fix (2026-11-28) — each stub's LIVE segments (prim indices): a
+  // pass-through stub cut round two in-line bubbles splits the segment that
+  // actually holds each gap (the second cut used to re-draw the first gap).
+  final stubSegs = <int, List<int>>{};
+  // The run's top / bottom piece: least top (greatest bottom), ties by x —
+  // geometry only, never the edge order.
+  _RiserPiece topOf(List<_RiserPiece> ps) => ps.reduce((p, q) =>
+      q.top < p.top || (q.top == p.top && q.x < p.x) ? q : p);
+  _RiserPiece bottomOf(List<_RiserPiece> ps) => ps.reduce((p, q) =>
+      q.bottom > p.bottom || (q.bottom == p.bottom && q.x < p.x) ? q : p);
+  // Round M fix — runs are placed in a GEOMETRIC order (top piece x, then
+  // its top y, then the id text), so renaming edge ids never changes which
+  // of two competing runs wins a slot.
+  final runKeys = pieces.keys.toList()
+    ..sort((a, b) {
+      final ta = topOf(pieces[a]!), tb = topOf(pieces[b]!);
+      var c = ta.x.compareTo(tb.x);
+      if (c != 0) return c;
+      c = ta.top.compareTo(tb.top);
+      if (c != 0) return c;
+      return tags[ta.edgeId]!.compareTo(tags[tb.edgeId]!);
+    });
   for (final k in runKeys) {
     final ps = pieces[k]!;
     final id = tags[ps.first.edgeId]!;
     final r = riserBubbleRadius(id);
-    final top = ps.reduce((p, q) => q.top < p.top ? q : p);
-    final bottom = ps.reduce((p, q) => q.bottom > p.bottom ? q : p);
+    final top = topOf(ps);
+    final bottom = bottomOf(ps);
     var placed = 0;
     (double, double)? topAt;
     for (final (pc, isTop) in [(top, true), (bottom, false)]) {
@@ -2845,24 +2933,53 @@ List<({List<String> edgeIds, (double, double, String) idSlot})>
       final h = isTop ? pc.topHalf : pc.bottomHalf;
       final dir = isTop ? -1.0 : 1.0;
       final stub = stubPrims[pc.edgeId];
+      // Round M fix (2026-11-28) — a bubble beside the leg is TANGENT to
+      // it (a 1-unit gap) or tied to it by a short horizontal leader
+      // (annotation pen), never floating where it reads against the
+      // neighbouring riser; and the search runs on out to
+      // [kRiserBubbleLeaderSteps] leader steps before the id falls back
+      // to text.
+      final hh = h ?? 0;
       final cands = <(double, double, bool)>[
         if (h != null) (pc.x, yEnd + dir * (h + 2 + r), false),
         if (h == null && stub != null && pc.bottom - pc.top >= 2 * r + 14)
           (pc.x, yEnd - dir * (r + 12), true),
-        (pc.x + (h ?? 0) + 4 + r, yEnd, false),
-        (pc.x - (h ?? 0) - 4 - r, yEnd, false),
+        (pc.x + hh + 4 + r, yEnd, false),
+        (pc.x - hh - 4 - r, yEnd, false),
         // Then beside the leg, sliding inward from the end along the piece
         // ([kRiserBubbleSlideStep]), right before left.
         for (var d = kRiserBubbleSlideStep;
             d <= pc.bottom - pc.top;
             d += kRiserBubbleSlideStep) ...[
-          (pc.x + 4 + r, yEnd - dir * d, false),
-          (pc.x - 4 - r, yEnd - dir * d, false),
+          (pc.x + 1 + r, yEnd - dir * d, false),
+          (pc.x - 1 - r, yEnd - dir * d, false),
+        ],
+        // Then further out on a leader, at the end, then along the leg.
+        for (var k = 1; k <= kRiserBubbleLeaderSteps; k++) ...[
+          (pc.x + hh + 4 + r + k * kRiserBubbleLeaderStep, yEnd, false),
+          (pc.x - hh - 4 - r - k * kRiserBubbleLeaderStep, yEnd, false),
+          for (var d = kRiserBubbleSlideStep;
+              d <= pc.bottom - pc.top;
+              d += kRiserBubbleSlideStep) ...[
+            (pc.x + 1 + r + k * kRiserBubbleLeaderStep, yEnd - dir * d,
+                false),
+            (pc.x - 1 - r - k * kRiserBubbleLeaderStep, yEnd - dir * d,
+                false),
+          ],
         ],
       ];
       for (final (cx, cy, inLine) in cands) {
         final x0 = cx - r, y0 = cy - r, x1 = cx + r, y1 = cy + r;
         if (y0 < bandsTop || y1 > bandsBottom) continue;
+        // The leader from the leg to the bubble's near edge, when the gap
+        // is more than a hairline (a bubble on the axis needs none).
+        final side = cx > pc.x + 0.5 ? 1.0 : (cx < pc.x - 0.5 ? -1.0 : 0.0);
+        final edgeX = cx - side * r;
+        // From the leg, or from the node symbol's edge level with it.
+        final fromX = pc.x + side * ((cy - yEnd).abs() < 0.5 ? hh : 0);
+        final leader = side != 0 && (edgeX - fromX) * side > 1.5
+            ? (fromX, cy, edgeX, cy)
+            : null;
         // A short run reads with ONE bubble: the bottom one is dropped
         // when it would sit within [kRiserBubbleMinGapRadii] radii of the
         // top one (two equal bubbles side by side read as two risers).
@@ -2870,23 +2987,43 @@ List<({List<String> edgeIds, (double, double, String) idSlot})>
             (cy - topAt.$2).abs() < kRiserBubbleMinGapRadii * r) {
           continue;
         }
-        // In line, the own stub is cut round the bubble: not an obstacle.
+        // In line, the own stub is cut round the bubble: not an obstacle;
+        // beside, the bubble is tangent to its own leg (whose ink strip,
+        // [_kInkHalfThickness] each side, it may touch).
         if (!placer.boxClear(x0, y0, x1, y1,
-            ignoreInk: inLine ? (pc.x, pc.top, pc.bottom) : null)) {
+            ignoreInk: (pc.x, pc.top, pc.bottom))) {
+          continue;
+        }
+        if (leader != null &&
+            !placer.boxClear(math.min(leader.$1, leader.$3), cy - 0.5,
+                math.max(leader.$1, leader.$3), cy + 0.5,
+                ignoreInk: (pc.x, pc.top, pc.bottom))) {
           continue;
         }
         if (inLine) {
-          final (idx, sx, sy1, sy2) = stub!;
-          final l = prims[idx] as SldLine;
-          final lo = math.min(sy1, sy2), hi = math.max(sy1, sy2);
-          SldLine part(double from, double to) => SldLine(sx, from, sx, to,
-              weight: l.weight,
-              role: l.role,
-              layer: l.layer,
-              dashed: l.dashed,
-              dashDot: l.dashDot);
-          prims[idx] = part(lo, y0);
-          prims.add(part(y1, hi));
+          final (idx, sx, _, _) = stub!;
+          final segs = stubSegs[idx] ??= [idx];
+          for (var j = 0; j < segs.length; j++) {
+            final l = prims[segs[j]] as SldLine;
+            final lo = math.min(l.y1, l.y2), hi = math.max(l.y1, l.y2);
+            if (lo > y0 + 1e-9 || hi < y1 - 1e-9) continue;
+            SldLine part(double from, double to) => SldLine(sx, from, sx, to,
+                weight: l.weight,
+                role: l.role,
+                layer: l.layer,
+                dashed: l.dashed,
+                dashDot: l.dashDot);
+            prims[segs[j]] = part(lo, y0);
+            prims.add(part(y1, hi));
+            segs.add(prims.length - 1);
+            break;
+          }
+        }
+        if (leader != null) {
+          final (lx1, ly1, lx2, ly2) = leader;
+          prims.add(SldLine(lx1, ly1, lx2, ly2,
+              weight: SldWeight.thin, annotation: true));
+          placer.reserveLeader(lx1, ly1, lx2, ly2);
         }
         prims.add(
             SldCircle(cx, cy, r, weight: SldWeight.thin, annotation: true));
@@ -3107,7 +3244,7 @@ Set<String>? _focusedNodeIds(Network network, ServiceType? focus) {
 /// as ` - x.x m` (a §10 metre figure — take-off / prefab data); null ⇒ no
 /// suffix.
 String _pipeTag(EdgeSizing? s, NetEdge edge,
-    {RiserFunction? function, Length? length}) {
+    {RiserFunction? function, Length? length, bool airCode = false}) {
   final code = riserServiceCode(edge.service);
   String tag;
   if (s == null) {
@@ -3121,6 +3258,8 @@ String _pipeTag(EdgeSizing? s, NetEdge edge,
       tag = s.isRectangular
           ? '${s.width!.inMillimeters.round()}x${s.height!.inMillimeters.round()}'
           : '\u00D8$mm'; // R5: real Ø (PDF WinAnsi 0xD8 / DXF %%c)
+      // Round M fix — [airCode] (schematic sheets): `Ø500-SA`, `400x300-RA`.
+      if (airCode) tag = '$tag-$code';
     } else {
       final base =
           '$mm-$code-${_pipeMaterialCode(edge.pipeProduct, edge.service)}';
@@ -4619,6 +4758,11 @@ class _LabelPlacer {
     _ink.addRect(_LabelRect(minX, minY, maxX, maxY, glyph: true));
   }
 
+  /// Round M fix — record a drawn LEADER (a riser bubble's tie): later
+  /// leaders may not cross it and later tags clear it.
+  void reserveLeader(double x1, double y1, double x2, double y2) =>
+      _leaders.addSeg((x1, y1, x2, y2));
+
   /// Record a drawn LINE as a thin occupied strip so a label is never struck
   /// through by the pipe / leg it sits on (X1). Only axis-aligned segments are
   /// seeded — every run/riser leg of the L-route is one.
@@ -4654,6 +4798,7 @@ class _LabelPlacer {
     required double anchorY,
     List<Offset> candidates = const [Offset(0, 0)],
     bool alwaysLead = false,
+    double anchorHalf = 0,
   }) {
     bool needsLeader(Offset c) =>
         math.sqrt(c.dx * c.dx + c.dy * c.dy) > _kLeaderThreshold;
@@ -4799,9 +4944,19 @@ class _LabelPlacer {
     if (!cleared || needsLeader(best) || alwaysLead) {
       final (ex, ey) = _leaderEnd(rect, anchorX, anchorY);
       if ((ex - anchorX).abs() > 0.5 || (ey - anchorY).abs() > 0.5) {
-        prims.add(SldLine(anchorX, anchorY, ex, ey,
+        // Round M fix (2026-11-28) — [anchorHalf] (a schematic node's
+        // symbol half-extent): the leader starts at the symbol's EDGE, not
+        // inside it across its inner lines. 0 ⇒ from the anchor, as before.
+        var sx = anchorX, sy = anchorY;
+        final m = math.max((ex - anchorX).abs(), (ey - anchorY).abs());
+        if (anchorHalf > 0 && m > anchorHalf) {
+          final t = anchorHalf / m;
+          sx = anchorX + (ex - anchorX) * t;
+          sy = anchorY + (ey - anchorY) * t;
+        }
+        prims.add(SldLine(sx, sy, ex, ey,
             weight: SldWeight.thin, role: role, annotation: true));
-        _leaders.addSeg((anchorX, anchorY, ex, ey));
+        _leaders.addSeg((sx, sy, ex, ey));
       }
     }
     prims.add(SldLabel(lx, ly, text, size: size, bold: bold, role: role));

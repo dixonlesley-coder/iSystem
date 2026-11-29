@@ -42,9 +42,15 @@ List<({int lo, int hi})> riserFloorChunks(int levelCount, int floorsPerPage) {
 /// when the whole riser prints at [kMinPlotLabelPt] or there is at most one
 /// storey, else one sheet per floor range. [build] returns the sheet for a
 /// floor range (null ⇒ the whole building).
+///
+/// Round M fix (2026-11-28) — [firstLevel]: the floors paginated are
+/// [firstLevel] .. [levelCount] - 1 (a schematic system sheet draws only
+/// the floors its system occupies, [riserSheetFloorSpan]; the extras ride
+/// [firstLevel]'s page). 0 ⇒ every floor, byte-identical.
 List<SldSheet> paginatedRiserSheets({
   required SldSheet Function(({int lo, int hi})? range) build,
   required int levelCount,
+  int firstLevel = 0,
   DrawingChrome? chrome,
   String projectName = 'Untitled project',
   String diagramTitle = 'SINGLE-LINE DIAGRAM',
@@ -100,12 +106,13 @@ List<SldSheet> paginatedRiserSheets({
   }
 
   final whole = build(null);
-  if (levelCount <= 1 || minPt(whole) >= kMinPlotLabelPt - 1e-9) {
-    if (levelCount == 1 &&
+  if (levelCount - firstLevel <= 1 ||
+      minPt(whole) >= kMinPlotLabelPt - 1e-9) {
+    if (levelCount - firstLevel == 1 &&
         buildWithoutExtras != null &&
         buildExtrasOnly != null &&
         minPt(whole) < kMinPlotLabelPt - 1e-9) {
-      final bare = buildWithoutExtras((lo: 0, hi: 0));
+      final bare = buildWithoutExtras((lo: firstLevel, hi: firstLevel));
       if (minPt(bare) > minPt(whole)) {
         return [flagged(bare), flagged(buildExtrasOnly())];
       }
@@ -120,12 +127,12 @@ List<SldSheet> paginatedRiserSheets({
   // flagged with the size it really prints at.
   var shed = false;
   if (buildWithoutExtras != null && buildExtrasOnly != null) {
-    final withX = minPt(build((lo: 0, hi: 0)));
+    final withX = minPt(build((lo: firstLevel, hi: firstLevel)));
     shed = withX < kMinPlotLabelPt - 1e-9 &&
-        minPt(buildWithoutExtras((lo: 0, hi: 0))) > withX;
+        minPt(buildWithoutExtras((lo: firstLevel, hi: firstLevel))) > withX;
   }
   SldSheet page(({int lo, int hi}) r) =>
-      shed && r.lo == 0 ? buildWithoutExtras!(r) : build(r);
+      shed && r.lo == firstLevel ? buildWithoutExtras!(r) : build(r);
 
   // Round 40 (elec-drawings-5-riser-pagination-global-cap-shrinks-all-
   // pages) — paginate GREEDILY per chunk from floor 0 upward. Each floor's
@@ -136,7 +143,7 @@ List<SldSheet> paginatedRiserSheets({
   // never every page of the set (one global floors-per-page used to print
   // the upper pages at ~6 pt where 5-floor chunks print at 7 pt).
   final singleMin = [
-    for (var f = 0; f < levelCount; f++) minPt(page((lo: f, hi: f))),
+    for (var f = firstLevel; f < levelCount; f++) minPt(page((lo: f, hi: f))),
   ];
   // Round 45 — a floor whose own page REACHES the floor targets the floor
   // itself: the plot fit caps labels at [kMinPlotLabelPt], so a legible
@@ -146,11 +153,14 @@ List<SldSheet> paginatedRiserSheets({
   // floor alone targets its own single-floor size (the 0.95 slack let a
   // multi-floor page print at 6.78 pt where the floor alone printed larger).
   double floorTarget(int f) =>
-      (singleMin[f] < kMinPlotLabelPt ? singleMin[f] : kMinPlotLabelPt) - 1e-9;
+      (singleMin[f - firstLevel] < kMinPlotLabelPt
+              ? singleMin[f - firstLevel]
+              : kMinPlotLabelPt) -
+          1e-9;
 
   final pages = <SldSheet>[];
   final ranges = <({int lo, int hi})>[];
-  var lo = 0;
+  var lo = firstLevel;
   while (lo < levelCount) {
     var hi = lo;
     var sheet = page((lo: lo, hi: lo));
@@ -192,7 +202,7 @@ List<SldSheet> paginatedRiserSheets({
     for (var i = pages.length - 1; i >= 0; i--) {
       final r = ranges[i];
       if (pages[i].overlapCount == 0 || r.hi != r.lo) continue;
-      final bare = shed && r.lo == 0;
+      final bare = shed && r.lo == firstLevel;
       final parts = [
         for (final k in [1, 2]) buildColumnPart(r, k, bare)
       ];
@@ -223,7 +233,7 @@ List<SldSheet> paginatedRiserSheets({
       if (r.hi != r.lo) continue;
       if (i + 1 < ranges.length && ranges[i + 1] == r) continue; // S4 part
       if (i > 0 && ranges[i - 1] == r) continue;
-      final bare = shed && r.lo == 0;
+      final bare = shed && r.lo == firstLevel;
       if (p0.plantKeyCount == 0) {
         // Round L (2026-11-28) — the builder already drew this page's plant
         // group in its own row (its width-bound estimate,

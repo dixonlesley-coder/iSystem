@@ -86,6 +86,8 @@ judgement about engineering content (the fixtures cover that).
     RS4: every riser id a plan prints is on its system's schematic (in a
     bubble, as fallback text or in the key table); the counts of bubbled
     ids, text fallbacks and thick non-vertical strokes are reported.
+    RS5 (round M fix): no two riser strokes on one x over a shared height
+    (two risers never print as one line).
 
 ## F. Electrical single-line, schedules, layout
 19. Every board shows name, incomer rating/poles/kA, busbar, and demand;
