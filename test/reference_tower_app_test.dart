@@ -24,6 +24,7 @@
 // that the project loads and the providers evaluate; hand-derived expected
 // values are a later task. Set REF_DUMP=1 to print every solved figure.
 import 'dart:io';
+import 'dart:math' as math;
 import 'dart:ui' show Size;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -1575,9 +1576,12 @@ void main() {
       // north of LAVa. So the branch runs east 125 − 50 (1 − 1/√2) = 75 +
       // 25 √2 = 110.355 px = 2.207107 m to its bend, then south 3.292893 m
       // to the lavatory. The dead leg starts at the last drawn vertex (the
-      // owner's rule, kept): the index run is 2.0 + 4.0 + 4.0 + 2.207107 =
+      // Round-16 rule, unchanged; whether it should read the whole bent pipe
+      // instead is an OPEN owner decision, docs/PROJECT-HISTORY.md Round L
+      // (3)): the index run is 2.0 + 4.0 + 4.0 + (1.5 + 0.5 sqrt2) =
       // 12.207107 m (was 10.0 with the straight diagonal branch).
-      expect(s.assumedReturnLengthM, closeTo(12.207107, 1e-6));
+      expect(s.assumedReturnLengthM,
+          closeTo(10 + 1.5 + 0.5 * math.sqrt2, 1e-9));
       // The heat-losing pipework is the circulated supply + the assumed
       // return. Circulated supply: 2.0 + 4.0 + 4.0 + the first leg of the
       // LAVb branch on each of the three floors (3 x 2.207107 = 6.621320)

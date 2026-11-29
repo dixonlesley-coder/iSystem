@@ -38,7 +38,7 @@ void main() {
       'drainage/elbow/40': 3 * 4,
     },
     // Office, per floor (x 4 floors): cold branches WCa, WCb (DN25) and
-    // LAVa, LAVb (DN15) bend once — the urinal's branch is straight; drains
+    // UR, LAVa (DN15) bend once — LAVb's 2.5 m branch is straight; drains
     // WCa, WCb (DN75), UR (DN50), LAVa, LAVb (DN40) bend once.
     'office': {
       'coldWater/elbow/25': 4 * 2,

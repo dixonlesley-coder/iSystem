@@ -82,6 +82,10 @@ SF1_STRIP_W = 190.0
 SF1_STRIP_GAP = 8.0
 SF1_MIN_FILL = 0.45
 
+# Round L fix 2 — FM1: the clear distance (paper mm) every run / symbol
+# stroke of an issued plan keeps from the sheet frame and the strip.
+FM1_MIN_MM = 4.0
+
 # Units / tags that stay as written in an upper-case title.
 TX1_UNIT_TOKENS = {'mm', 'm', 'cm', 'L', 'l', 'L/s', 'kPa', 'Pa', 'kW', 'W',
                    'kVA', 'V', 'A', 'kA', 'h', 's', 'min', 'pt', 'of'}
@@ -2791,6 +2795,31 @@ def run_building(root, b):
                 emit('SF1', 'PASS', lab, f'1 : 50 (fill {fill:.2f})')
             else:
                 emit('SF1', 'FAIL', lab, f'fill {fill:.2f} at 1 : {n}')
+            # FM1 (round L fix 2) — no run or symbol on the sheet border:
+            # every drawing stroke (the pipework / symbol pens; not the
+            # frame, not text) keeps FM1_MIN_MM from the frame and from the
+            # right-hand strip. The fit reserves 7.5 mm round the node
+            # extent; a symbol reaches about 2.5 mm past its node.
+            ink = []
+            for (x1, y1, x2, y2, w, col) in segs:
+                grey = (isinstance(col, (list, tuple)) and len(col) == 3 and
+                        max(col) - min(col) < 0.02 and 0.5 < col[0] < 0.8)
+                black = (not isinstance(col, (list, tuple)) or
+                         max(col) < 0.05)
+                if w < 0.6 or grey or black:
+                    continue
+                if max(x1, x2) < vx1 + 0.5:
+                    ink += [(x1, y1), (x2, y2)]
+            if not ink:
+                emit('FM1', 'N-A', lab, 'no coloured linework')
+            else:
+                gap = min(min(p[0] for p in ink) - fx0,
+                          vx1 - max(p[0] for p in ink),
+                          min(p[1] for p in ink) - fy0,
+                          fy1 - max(p[1] for p in ink)) * 25.4 / 72
+                emit('FM1', 'PASS' if gap >= FM1_MIN_MM else 'FAIL', lab,
+                     f'linework {gap:.1f} mm from the frame / strip '
+                     f'(>= {FM1_MIN_MM:.0f} mm)')
 
     # U1 (consultant-draft round E) — no issued sheet prints a placement
     # to-do list: an unplaced panel / load is a typed design issue

@@ -12,8 +12,19 @@ Moved out of `CLAUDE.md` (2026-11-09) so agents do not load it on every turn. Re
   (3) The hot-water recirculation loop is NOT bend-invariant: its dead leg is the last drawn
   edge into a fixture, so a bend on a hot branch to a fixture (drawn, auto-elbowed or
   straightened) adds the leg before the bend to the circulated length (more heat loss and
-  recirculation flow — the conservative direction). DECIDED for L-8: the rule is kept (not
-  read back to the last tee).
+  recirculation flow — the conservative direction). OPEN OWNER DECISION (fix round 2,
+  2026-11-28; it was never decided by the owner — L-8 only kept the Round-16 rule). The
+  bend-invariant alternative (dead leg = the whole pipe into a fixture, `pipeEndsByEdge`)
+  was implemented and tried in fix round 2 and backed out: it restores the tower pins
+  (10.0 m, 0.02389 L/s) and removes the L-0 exception, but a bare two-pipe node at the end
+  of a main is indistinguishable from a bend, so every hot main that ends by turning (or
+  merely passing a node) into its last fixture loses that span — the Round-26 wing drops
+  43.2 -> 33.2 m and a heater -> main -> one fixture line (Round-16 / 17 fixtures,
+  `audit_fanin_wiring_test` M14, `round17_followup_app_test`) loses its loop, its pump way
+  and its Legionella check altogether. Choose: (a) keep the last-drawn-vertex rule
+  (conservative; Straighten on a hot branch raises the recirculation flow, the bar says so),
+  or (b) the whole-pipe rule (bend-invariant; to circulate a main to its end the engineer
+  draws the return or ends the main at a tee).
   (4) L-8: the tower's 5.5 m hot branch HW-LAVb bends once on the square drawing (the first
   layout needed two bends; the re-chosen toilet core needs one), and by (3) the tower's
   recirculation pins moved: return 10.0 -> 12.207 m, flow 0.02389 -> 0.03443 L/s.
@@ -51,6 +62,18 @@ Moved out of `CLAUDE.md` (2026-11-09) so agents do not load it on every turn. Re
   (12) Residual (5) stands: the canvas riser still draws bends as junctions.
   (13) A combined riser page (two storeys) still keys plant items directly when it clears
   (the plant row / PLANT page rules act on a lone-floor page only).
+  Fix round 2 (2026-11-28, review of the full five-building set) — still open:
+  (14) A detail window still boxes only the dense part of a toilet core (office M-501, tower
+  typical): the fixtures outside it are keyed on the plan. Its frame now cuts no symbol and
+  carries no run, but a 45-degree run may still leave through a window corner.
+  (15) The square toilet cores keep two long 45-degree cold-water legs (urinal, WCa) across
+  the drain cluster; SQ1 passes and the spec allows 45-degree legs, but an orthogonal reroute
+  of the reference core (new bends, new elbow pins on office and tower) was not done.
+  (16) Two point labels on one baseline may still print side by side with only the 0.2
+  text-height gap ('LAV TK-04' on the shophouse M-103); a zero-length PRV splice's key row
+  prints no length; a plan tag displaced far from a short run gets no leader; a riser tag does
+  not say UP / DN where two sizes meet at one riser.
+
 
 - **Workflow-friction review (2026-07-30) — `WORKFLOW-FRICTION-REVIEW.md` (root),
   a post-campaign review of HOW THE WORK IS DONE — is COMPLETE: all four waves

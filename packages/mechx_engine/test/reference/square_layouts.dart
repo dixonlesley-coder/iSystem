@@ -545,7 +545,7 @@ const Pt _tS = (1300, 900);
 
 /// The hot branches (top three floors), as directions FROM each lavatory:
 /// LAVa on a straight 4.5 m run north, LAVb north then west (5.5 m, one
-/// bend) — the hot riser HW lands 3.65 m north of LAVa. The heater WH: cold
+/// bend) — the hot riser HW lands 4.5 m (225 px) north of LAVa. The heater WH: cold
 /// feed from BR straight north (2.0 m), hot outlet (read from HW) north
 /// then west (2.0 m). No diagonal leg.
 const List<Dir> _tHotA = [Dir.n];

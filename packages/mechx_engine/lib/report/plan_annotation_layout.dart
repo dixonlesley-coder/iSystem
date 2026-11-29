@@ -28,7 +28,8 @@ import '../sizing/drainage_advisory.dart' show laidGravitySlope;
 import '../sizing/network_sizing.dart' show EdgeSizing, sameBentPipeLegs;
 import '../units.dart' show Length;
 import 'drawing_chrome.dart'
-    show LabelBox, PlanKnockout, helveticaTextWidth, kMinPlotTextMm;
+    show LabelBox, PlanKnockout, helveticaTextWidth, kMinPlotTextMm,
+        kUprightAngleTolRad;
 import 'drawing_strings.dart';
 import 'lettering.dart';
 import 'plan_detail.dart';
@@ -1658,7 +1659,19 @@ PlanAnnotations layoutPlanAnnotations({
       }
     }
     void codePass({required bool fallback}) {
-      for (final e in net.edges) {
+      // Round L fix 2 — the fallback stops at a service's FIRST code, so
+      // the leg that carries it must not depend on the edge list order: its
+      // candidates run in geometric order ([compareRunsGeometrically]).
+      final ordered = fallback
+          ? ([
+              for (final e in net.edges)
+                if (e.kind == EdgeKind.run) e
+            ]..sort((p, q) {
+              final d = compareRunsGeometrically(p, q, net);
+              return d != 0 ? d : p.id.compareTo(q.id);
+            }))
+          : net.edges;
+      for (final e in ordered) {
         if (e.kind != EdgeKind.run) continue;
         if ((runHalfWidths[e.id] ?? 0) > 0) continue;
         final a = net.nodeById(e.fromId);
@@ -1690,7 +1703,11 @@ PlanAnnotations layoutPlanAnnotations({
         // The run's bearing (a → b) and the code's upright reading angle.
         final ca = dx / len, sa = dy / len;
         var up = math.atan2(dy, dx);
-        if (up > math.pi / 2 || up <= -math.pi / 2) {
+        // Round L fix 2 — within [kUprightAngleTolRad] of vertical counts as
+  // vertical (reads bottom-to-top): a leg whose ends differ by rounding
+  // noise in x must not flip to read downward.
+  if (up > math.pi / 2 + kUprightAngleTolRad ||
+      up <= -math.pi / 2 + kUprightAngleTolRad) {
           up += up > 0 ? -math.pi : math.pi;
         }
         final uc = math.cos(up), us = math.sin(up);

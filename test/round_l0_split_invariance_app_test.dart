@@ -17,7 +17,10 @@
 // bend on a hot branch to a fixture is such a vertex: the circulated length
 // grows by the leg before the bend (the conservative direction: more heat
 // loss, more recirculation flow). No topological rule can tell the two
-// apart, so the rule is kept and the consequence pinned below.
+// apart, so the rule is kept and the consequence pinned below. (Fix round
+// 2: the whole-pipe reading was tried and backed out — it deletes the loop
+// of a main that ends in a bare node before its last fixture. Open owner
+// decision, docs/PROJECT-HISTORY.md Round L (3).)
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mechx/store/design_issues_store.dart';

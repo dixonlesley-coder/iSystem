@@ -883,8 +883,11 @@ _ElecPlanFit _electricalPlanFit({
       : pageH - 2 * margin - (hasChrome ? blockH : 24.0);
   var scale = 1.0;
   if (spanX > 0 || spanY > 0) {
-    final sx = spanX > 0 ? availW / spanX : double.infinity;
-    final sy = spanY > 0 ? availH / spanY : double.infinity;
+    // Round L fix — an issued sheet keeps [kIssuedPlanFitMarginPt] clear
+    // all round when the scale is chosen (never hard against the frame).
+    final fitPad = strip ? 2 * kIssuedPlanFitMarginPt : 0.0;
+    final sx = spanX > 0 ? (availW - fitPad) / spanX : double.infinity;
+    final sy = spanY > 0 ? (availH - fitPad) / spanY : double.infinity;
     scale = math.min(sx, sy);
     if (!scale.isFinite || scale <= 0) scale = 1.0;
   } else if (strip && hasContent && metersPerPixel != null) {

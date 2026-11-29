@@ -18,7 +18,8 @@ import 'package:mechx_engine/geometry/run_straighten.dart'
     show offSquareRunIds, straightenMinLegPx;
 import 'package:mechx_engine/network/connectivity.dart';
 import 'package:mechx_engine/network/network.dart';
-import 'package:mechx_engine/network/run_chain.dart' show chainHeadByEdge;
+import 'package:mechx_engine/network/run_chain.dart'
+    show chainHeadByEdge, compareRunsGeometrically;
 import 'package:mechx_engine/report/plan_symbols.dart' show equipmentNodeTags;
 import 'package:mechx_engine/report/riser_tags.dart'
     show drainageStackBasesLackingCleanout;
@@ -169,6 +170,13 @@ class DesignIssue {
   /// (never persisted to `.mechx`); default `''` for anything unclassified.
   final String kind;
 
+  /// Round L fix 2 — the acknowledgement identity of a ROLL-UP row (one row
+  /// for several elements, e.g. `runs-off-square:<sheetId>`): when set it
+  /// replaces the element target in [key], so the acknowledgement follows
+  /// what the row states (the sheet and its count) and not whichever element
+  /// [locate] happens to jump to. Null for every per-element issue.
+  final String? ackScope;
+
   const DesignIssue({
     required this.severity,
     required this.title,
@@ -176,6 +184,7 @@ class DesignIssue {
     this.locate,
     this.isVerify = false,
     this.kind = '',
+    this.ackScope,
   });
 
   bool get isLocatable => locate != null;
@@ -199,6 +208,8 @@ class DesignIssue {
   /// direction (an acknowledgement only relaxes an advisory; it can never hide a
   /// warning/error), after which the new keys persist.
   String get key {
+    final scope = ackScope;
+    if (scope != null) return '$kind $scope';
     final loc = locate;
     final locKey = loc == null
         ? ''
@@ -974,8 +985,9 @@ final designIssuesProvider = Provider<List<DesignIssue>>((ref) {
   // sketch on the issued plan. Judge-only: the pure `offSquareRunIds` over
   // the drawn runs, ONE row per sheet (count + the first run to jump to).
   // A run the Straighten command leaves as drawn because its shorter offset
-  // is under the sheet's minimum leg (`straightenMinLegPx`) is not counted,
-  // so the row can always be cleared (Straighten, or redraw the run).
+  // is under the sheet's minimum leg (`straightenMinLegPx`) is not counted.
+  // A counted run clears by Straighten, or — where the planner skips it
+  // (locked service, no clear one-bend route, a duplicate) — by a redraw.
   // Risers, 0 px splices and runs across sheets are never off-square.
   final offSquareBySheet = <String, List<String>>{};
   for (final id in offSquareRunIds(net,
@@ -985,8 +997,10 @@ final designIssuesProvider = Provider<List<DesignIssue>>((ref) {
     (offSquareBySheet[sheetId] ??= <String>[]).add(id);
   }
   // The jump target: the run whose ends come first geometrically (west,
-  // then north) — never list order or ids, so a shuffled or renamed
-  // drawing points at the same pipe.
+  // then north), then the service and floor ([compareRunsGeometrically]) —
+  // never list order, so a shuffled drawing points at the same pipe. Only
+  // two runs of ONE service on the SAME two points (exact duplicates) fall
+  // to the id.
   List<double> offSquareKey(String id) {
     final e = net.edgeById(id)!;
     final a = net.nodeById(e.fromId)!, b = net.nodeById(e.toId)!;
@@ -1004,7 +1018,9 @@ final designIssuesProvider = Provider<List<DesignIssue>>((ref) {
         final c = kx[i].compareTo(ky[i]);
         if (c != 0) return c;
       }
-      return 0;
+      final g = compareRunsGeometrically(
+          net.edgeById(x)!, net.edgeById(y)!, net);
+      return g != 0 ? g : x.compareTo(y);
     });
     infos.add(DesignIssue(
       severity: IssueSeverity.info,
@@ -1016,6 +1032,9 @@ final designIssuesProvider = Provider<List<DesignIssue>>((ref) {
         'name': s.name,
       }),
       locate: IssueLocation(s.id, edgeId: ids.first),
+      // The acknowledgement follows the sheet and its COUNT: it stays when
+      // only the jump target changes and re-surfaces when a run is added.
+      ackScope: '${s.id}|n=${ids.length}',
     ));
   }
 

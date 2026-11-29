@@ -202,16 +202,17 @@ Future<void> loadRefDrawingSpec(ProviderContainer c, RefDrawingSpec spec,
   String? backgroundFor(String sheetId) {
     final dir = bgDir;
     if (dir == null) return null;
+    // Round L fix 2 — ONE footprint for the building: the outline wraps
+    // what is drawn on EVERY floor (all sheets share one pixel space), so
+    // the architectural background is the same on each plan and the plans
+    // issue at one scale (it used to change size floor by floor).
     final pts = <(double, double)>[
-      for (final n in b.network.nodes)
-        if (n.sheetId == sheetId) (n.x, n.y),
-      for (final r in spec.rooms)
-        if (r.sheetId == sheetId) ...[(r.ax, r.ay), (r.bx, r.by)],
+      for (final n in b.network.nodes) (n.x, n.y),
+      for (final r in spec.rooms) ...[(r.ax, r.ay), (r.bx, r.by)],
       for (final p in b.electrical.panels) ...[
-        if (p.layoutPos?.sheetId == sheetId)
-          (p.layoutPos!.x, p.layoutPos!.y),
+        if (p.layoutPos != null) (p.layoutPos!.x, p.layoutPos!.y),
         for (final w in p.circuits)
-          if (w.loadPos?.sheetId == sheetId) (w.loadPos!.x, w.loadPos!.y),
+          if (w.loadPos != null) (w.loadPos!.x, w.loadPos!.y),
       ],
     ];
     final path = '${dir.path}/$sheetId.dxf';

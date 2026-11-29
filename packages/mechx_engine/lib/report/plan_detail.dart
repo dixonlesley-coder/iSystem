@@ -588,6 +588,146 @@ List<LabelBox> planDetailCongruentRects(
   return out;
 }
 
+/// Round L fix 2 (2026-11-28) — one VISIBLE detail window made clean: [b]
+/// (sheet px) with its edges moved until no drawn symbol ([nodesPx], a
+/// square of half-side [nodeRadiusPx]) is cut by an edge and no
+/// axis-parallel run ([runsPx]) lies on or within [runClearPx] inside an
+/// edge along a shared span.
+///
+///   * [outward] — an edge moves OUT: a cut symbol is taken in whole, a
+///     riding run ends up [runClearPx] inside the window (the rules of
+///     [planDetailClusterRects], applied to one box).
+///   * inward — an edge moves IN, past the cut symbol / the riding run (they
+///     leave the window), never inside [keep] (the callout's own box, whose
+///     elements must stay); a defect that could only be cured by cutting
+///     into [keep] is left.
+///
+/// The cluster rules act on the callout BOX; the window a detail sheet
+/// shows is that box plus its label pad, so the sheet applies this to the
+/// window itself. Pure, deterministic (fixed point, at most 32 passes).
+LabelBox planDetailWindowClear(
+  LabelBox b, {
+  required List<({double x, double y})> nodesPx,
+  required double nodeRadiusPx,
+  List<({double x1, double y1, double x2, double y2})> runsPx = const [],
+  double runClearPx = 0,
+  required bool outward,
+  LabelBox? keep,
+}) {
+  final r = nodeRadiusPx;
+  final tol = 1e-9 * (1 + r + runClearPx);
+  var minX = b.minX, minY = b.minY, maxX = b.maxX, maxY = b.maxY;
+  for (var pass = 0; pass < 32; pass++) {
+    var changed = false;
+    if (r > 0) {
+      for (final p in nodesPx) {
+        final hits = p.x + r > minX + tol &&
+            p.x - r < maxX - tol &&
+            p.y + r > minY + tol &&
+            p.y - r < maxY - tol;
+        if (!hits) continue;
+        final cl = p.x - r < minX - tol, cr = p.x + r > maxX + tol;
+        final ct = p.y - r < minY - tol, cb = p.y + r > maxY + tol;
+        if (!(cl || cr || ct || cb)) continue;
+        if (outward) {
+          minX = math.min(minX, p.x - r);
+          maxX = math.max(maxX, p.x + r);
+          minY = math.min(minY, p.y - r);
+          maxY = math.max(maxY, p.y + r);
+          changed = true;
+          continue;
+        }
+        // Inward: the crossed edge with the smallest legal move.
+        var best = double.infinity;
+        var which = -1;
+        void offer(int k, double move, bool legal) {
+          if (legal && move < best) {
+            best = move;
+            which = k;
+          }
+        }
+
+        if (cl) {
+          offer(0, p.x + r - minX, keep == null || p.x + r <= keep.minX + tol);
+        }
+        if (cr) {
+          offer(1, maxX - (p.x - r), keep == null || p.x - r >= keep.maxX - tol);
+        }
+        if (ct) {
+          offer(2, p.y + r - minY, keep == null || p.y + r <= keep.minY + tol);
+        }
+        if (cb) {
+          offer(3, maxY - (p.y - r), keep == null || p.y - r >= keep.maxY - tol);
+        }
+        switch (which) {
+          case 0:
+            minX = p.x + r;
+          case 1:
+            maxX = p.x - r;
+          case 2:
+            minY = p.y + r;
+          case 3:
+            maxY = p.y - r;
+          default:
+            continue;
+        }
+        changed = true;
+      }
+    }
+    if (runClearPx > 0) {
+      for (final s in runsPx) {
+        if ((s.x1 - s.x2).abs() <= tol) {
+          final lo = math.min(s.y1, s.y2), hi = math.max(s.y1, s.y2);
+          if (math.min(hi, maxY) - math.max(lo, minY) <= tol) continue;
+          final x = s.x1;
+          if (x >= minX - tol && x - minX < runClearPx - tol) {
+            if (outward) {
+              minX = x - runClearPx;
+              changed = true;
+            } else if (keep == null || x + runClearPx <= keep.minX + tol) {
+              minX = x + runClearPx;
+              changed = true;
+            }
+          }
+          if (x <= maxX + tol && maxX - x < runClearPx - tol) {
+            if (outward) {
+              maxX = x + runClearPx;
+              changed = true;
+            } else if (keep == null || x - runClearPx >= keep.maxX - tol) {
+              maxX = x - runClearPx;
+              changed = true;
+            }
+          }
+        } else if ((s.y1 - s.y2).abs() <= tol) {
+          final lo = math.min(s.x1, s.x2), hi = math.max(s.x1, s.x2);
+          if (math.min(hi, maxX) - math.max(lo, minX) <= tol) continue;
+          final y = s.y1;
+          if (y >= minY - tol && y - minY < runClearPx - tol) {
+            if (outward) {
+              minY = y - runClearPx;
+              changed = true;
+            } else if (keep == null || y + runClearPx <= keep.minY + tol) {
+              minY = y + runClearPx;
+              changed = true;
+            }
+          }
+          if (y <= maxY + tol && maxY - y < runClearPx - tol) {
+            if (outward) {
+              maxY = y + runClearPx;
+              changed = true;
+            } else if (keep == null || y - runClearPx >= keep.maxY - tol) {
+              maxY = y - runClearPx;
+              changed = true;
+            }
+          }
+        }
+      }
+    }
+    if (!changed) break;
+  }
+  return (minX: minX, minY: minY, maxX: maxX, maxY: maxY);
+}
+
 /// The detail sheet's packing: every detail of [sizesM] (real metres) plotted
 /// at ONE scale — the largest drawing (first rung of [kDetailScaleLadder],
 /// then the coarser plan rungs) at which all their frames (the extent + [pad]

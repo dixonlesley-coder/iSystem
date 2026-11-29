@@ -479,6 +479,13 @@ enum DrawingSeries {
   final int hundreds;
 }
 
+/// Round L fix 2 (2026-11-28) — the sheet name a plan's [index]-th (0-based)
+/// DETAIL sheet of [count] is titled with: [name] itself for a lone sheet,
+/// `name (i/n)` when the plan needs several, so two sheets of one floor never
+/// share a title (register and title block read this one function).
+String detailSheetTitleName(String name, int index, int count) =>
+    count < 2 ? name : '$name (${index + 1}/$count)';
+
 /// Round 14 (drafting-visual-1 / -6) — the ONE title of each drawing in an
 /// issued set, used by BOTH the Daftar Gambar register row and that sheet's
 /// own title block / heading, so a reviewer can match register to sheet. It
@@ -1402,6 +1409,14 @@ const double kSheetStripW = kPdfTitleBlockWidth;
 /// Round H — the clear gap (points) between the drawing viewport and the
 /// right-hand strip.
 const double kSheetStripGap = 8.0;
+
+/// Round L fix 2 (2026-11-28) — the clear margin (points; 7.5 paper mm,
+/// three annotation text heights) an issued plan / electrical layout keeps
+/// between its fitted extent (node positions, background) and the viewport
+/// edge when the plotted scale is CHOSEN: an extent that would fit the
+/// viewport only hard against the frame drops to the next coarser standard
+/// scale, so no run or symbol (half-size 2.5 mm) prints on the sheet border.
+const double kIssuedPlanFitMarginPt = 7.5 * 72 / 25.4;
 
 /// Round H — the plotted scales an issued plan / electrical layout may print
 /// at: the LARGEST of 1 : 50 / 1 : 100 / 1 : 200 that fits the viewport, then
@@ -2507,6 +2522,11 @@ class EdgeLabelPlacement {
 bool _boxesOverlap(LabelBox a, LabelBox b) =>
     a.minX < b.maxX && b.minX < a.maxX && a.minY < b.maxY && b.minY < a.maxY;
 
+/// Round L fix 2 (2026-11-28) — the angular tolerance (radians) of the
+/// upright-text rule: a bearing within this of +-90 deg is VERTICAL and reads
+/// bottom-to-top, whichever side of vertical its rounding noise falls on.
+const double kUprightAngleTolRad = 1e-6;
+
 /// A7 label discipline: place [text] along the edge (ax,ay)→(bx,by) in the
 /// y-up output space, rotated to the edge bearing (flipped 180 deg past +-90
 /// so it never reads upside-down; an exactly-vertical run reads bottom-to-top,
@@ -2529,7 +2549,11 @@ EdgeLabelPlacement? placeEdgeLabel({
   final dx = bx - ax, dy = by - ay;
   var angle = (dx == 0 && dy == 0) ? 0.0 : math.atan2(dy, dx);
   // Flip past +-90 deg so the text reads upright (exactly -90 flips to +90).
-  if (angle > math.pi / 2 || angle <= -math.pi / 2) {
+  // Round L fix 2 — within [kUprightAngleTolRad] of vertical counts as
+  // vertical (reads bottom-to-top): a leg whose ends differ by rounding
+  // noise in x must not flip to read downward.
+  if (angle > math.pi / 2 + kUprightAngleTolRad ||
+      angle <= -math.pi / 2 + kUprightAngleTolRad) {
     angle += angle > 0 ? -math.pi : math.pi;
   }
   final ca = math.cos(angle), sa = math.sin(angle);

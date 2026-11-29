@@ -24,7 +24,8 @@ import '../sizing/network_sizing.dart';
 import '../units.dart';
 import 'drawing_chrome.dart';
 import 'dxf_export.dart';
-import 'plan_annotation_layout.dart' show kPlanLabelTextMm, kPlanPaperMmPerPt;
+import 'plan_annotation_layout.dart'
+    show kPlanGlyphClearMm, kPlanLabelTextMm, kPlanPaperMmPerPt;
 import 'plan_detail.dart';
 import 'plan_pdf_export.dart';
 import 'plan_symbols.dart' show fixturePlanCode, kFixturePlanCodeNames;
@@ -287,6 +288,33 @@ PlanDetailSheetPlot planDetailSheetPlot({
   final lines = <PlanMarkLine>[];
   final texts = <PlanMarkText>[];
 
+  // Round L fix 2 (2026-11-28) — the drawn symbols and axis-parallel runs of
+  // the floor: no detail WINDOW (the callout box plus its label pad) cuts a
+  // symbol or carries a run along its frame ([planDetailWindowClear]).
+  final riserEndIds = <String>{
+    for (final e in net.edges)
+      if (e.kind != EdgeKind.run) ...[e.fromId, e.toId],
+  };
+  final symbolsPx = <({double x, double y})>[
+    for (final nd in net.nodes)
+      if (onFloor(nd) &&
+          (nd.component != null ||
+              nd.fixture != null ||
+              nd.customFixtureId != null ||
+              riserEndIds.contains(nd.id)))
+        (x: nd.x, y: nd.y),
+  ];
+  final floorRunsPx = <({double x1, double y1, double x2, double y2})>[
+    for (final e in net.edges)
+      if (e.kind == EdgeKind.run)
+        if ((net.nodeById(e.fromId), net.nodeById(e.toId))
+            case (final NetNode a, final NetNode c)
+            when onFloor(a) && onFloor(c))
+          (x1: a.x, y1: a.y, x2: c.x, y2: c.y),
+  ];
+  // The frames as issued so far: packed, then adjusted detail by detail.
+  final issuedFrames = [...pack.frames];
+
   for (var i = 0; i < details.length; i++) {
     final d = details[i];
     final r = d.rectPx;
@@ -294,20 +322,129 @@ PlanDetailSheetPlot planDetailSheetPlot({
     // Fix round 6 part 2 (T7) — a 1:10 window labels its whole view.
     final labelMargin = n <= kPlanDetailLabelAllScale;
     final k = metersPerPixel * 1000 / n; // paper mm per sheet px
-    final frame = pack.frames[i];
-    final fw = frame.maxX - frame.minX, fh = frame.maxY - frame.minY;
-    final vcx = (frame.minX + frame.maxX) / 2;
-    final vcy = (frame.minY + frame.maxY) / 2;
+    final packed = pack.frames[i];
+    final fw = packed.maxX - packed.minX, fh = packed.maxY - packed.minY;
+    final vcx = (packed.minX + packed.maxX) / 2;
+    final vcy = (packed.minY + packed.maxY) / 2;
     final rcx = (r.minX + r.maxX) / 2, rcy = (r.minY + r.maxY) / 2;
-    final clip = (
+    final clip0 = (
       minX: rcx - fw / 2 / k,
       minY: rcy - fh / 2 / k,
       maxX: rcx + fw / 2 / k,
       maxY: rcy + fh / 2 / k,
     );
-    plots.add(PlanDetailPlot(d, n, frame, clip));
     double mx(double x) => vcx + (x - rcx) * k;
     double my(double y) => vcy + (y - rcy) * k;
+    // Round L fix 2 — the window is made clean. Each edge first tries to
+    // move OUT (the cut symbol is taken in whole, a riding run comes
+    // [kPlanDetailRunClearMm] inside); an edge whose frame would then leave
+    // the drawing area or crowd another detail moves IN instead (the symbol
+    // / run leaves the window), never into the callout's own box.
+    // A symbol keeps [kPlanDetailSymbolClearMm] from the frame where the
+    // sheet has the room (a run cut beside it then ends in a break mark
+    // clear of the symbol), else at least the run clear distance.
+    const tightMm = kPlanGlyphClearMm + kPlanDetailRunClearMm;
+    // What ANOTHER detail's box holds is drawn there: this window never
+    // grows to take it in (its edge steps back instead).
+    bool elsewhere(double x, double y) =>
+        details.any((o) => !identical(o, d) && o.containsPx(x, y));
+    LabelBox clear(LabelBox b,
+            {required bool outward, double symbolMm = tightMm}) =>
+        planDetailWindowClear(b,
+            nodesPx: outward
+                ? [
+                    for (final p in symbolsPx)
+                      if (!elsewhere(p.x, p.y)) p
+                  ]
+                : symbolsPx,
+            nodeRadiusPx: symbolMm / k,
+            runsPx: outward
+                ? [
+                    for (final s in floorRunsPx)
+                      if (!elsewhere(s.x1, s.y1) && !elsewhere(s.x2, s.y2)) s
+                  ]
+                : floorRunsPx,
+            runClearPx: kPlanDetailRunClearMm / k,
+            outward: outward,
+            keep: r);
+    LabelBox frameOf(LabelBox c) => (
+          minX: mx(c.minX),
+          minY: my(c.minY),
+          maxX: mx(c.maxX),
+          maxY: my(c.maxY)
+        );
+    bool fits(LabelBox f) {
+      if (f.minX < areaMm.minX - 1e-6 ||
+          f.maxX > areaMm.maxX + 1e-6 ||
+          f.minY < areaMm.minY - 1e-6 ||
+          f.maxY + capMm > areaMm.maxY + 1e-6) {
+        return false;
+      }
+      const gap = 2.0; // paper mm kept between two details
+      for (var j = 0; j < issuedFrames.length; j++) {
+        if (j == i) continue;
+        final o = issuedFrames[j];
+        if (f.minX < o.maxX + gap &&
+            o.minX < f.maxX + gap &&
+            f.minY < o.maxY + capMm + gap &&
+            o.minY < f.maxY + capMm + gap) {
+          return false;
+        }
+      }
+      return true;
+    }
+
+    // A window steps back off ANOTHER detail's box lying wholly to one side
+    // of its own box (what that box holds is drawn there; shown here it is
+    // a tangle of cut stubs in the margin).
+    var base = clip0;
+    for (final o in details) {
+      if (identical(o, d)) continue;
+      final q = o.rectPx;
+      final overY = q.minY < base.maxY && base.minY < q.maxY;
+      final overX = q.minX < base.maxX && base.minX < q.maxX;
+      if (overY && q.minX >= r.maxX && q.minX < base.maxX) {
+        base = (minX: base.minX, minY: base.minY, maxX: q.minX, maxY: base.maxY);
+      } else if (overY && q.maxX <= r.minX && q.maxX > base.minX) {
+        base = (minX: q.maxX, minY: base.minY, maxX: base.maxX, maxY: base.maxY);
+      } else if (overX && q.minY >= r.maxY && q.minY < base.maxY) {
+        base = (minX: base.minX, minY: base.minY, maxX: base.maxX, maxY: q.minY);
+      } else if (overX && q.maxY <= r.minY && q.maxY > base.minY) {
+        base = (minX: base.minX, minY: q.maxY, maxX: base.maxX, maxY: base.maxY);
+      }
+    }
+    final clip0b = base;
+    final roomy = clear(clip0b,
+        outward: true,
+        symbolMm: kPlanGlyphClearMm + kPlanDetailSymbolClearMm);
+    final grown = clear(clip0b, outward: true);
+    var clip = clip0b;
+    if (fits(frameOf(roomy))) {
+      clip = roomy;
+    } else if (fits(frameOf(grown))) {
+      clip = grown;
+    } else {
+      // Edge by edge: keep each outward move that fits on its own.
+      for (final c in [
+        (minX: grown.minX, minY: clip.minY, maxX: clip.maxX, maxY: clip.maxY),
+        (minX: clip.minX, minY: grown.minY, maxX: clip.maxX, maxY: clip.maxY),
+        (minX: clip.minX, minY: clip.minY, maxX: grown.maxX, maxY: clip.maxY),
+        (minX: clip.minX, minY: clip.minY, maxX: clip.maxX, maxY: grown.maxY),
+      ]) {
+        final t = (
+          minX: math.min(clip.minX, c.minX),
+          minY: math.min(clip.minY, c.minY),
+          maxX: math.max(clip.maxX, c.maxX),
+          maxY: math.max(clip.maxY, c.maxY)
+        );
+        if (fits(frameOf(t))) clip = t;
+      }
+    }
+    // Whatever is still cut (an edge that could not move out) moves in.
+    clip = clear(clip, outward: false);
+    final frame = frameOf(clip);
+    issuedFrames[i] = frame;
+    plots.add(PlanDetailPlot(d, n, frame, clip));
     // Round H — the background inside this window (clipped to the window's
     // view, mapped to paper mm, written y-up about the page height).
     if (bgSegs != null) {
@@ -412,11 +549,14 @@ PlanDetailSheetPlot planDetailSheetPlot({
         final toId = idOf[c.id] ?? bare(c.id, mx(x2), my(y2), floorIndex);
         // Fix round 6 part 3 (T4) — a run the window cuts ends in a break
         // mark at the window edge (it continues beyond the detail).
-        if (idOf[a.id] == null) {
+        // Round L fix 2 — only where the window really CUTS the run: an end
+        // node inside the window that another detail owns (it is drawn
+        // there) is no cut, so no break mark is stacked inside the frame.
+        if (idOf[a.id] == null && !_inside(a.x, a.y, clip)) {
           lines.addAll(planBreakMarkLines(mx(x1), my(y1), mx(x2), my(y2)));
           breaks++;
         }
-        if (idOf[c.id] == null) {
+        if (idOf[c.id] == null && !_inside(c.x, c.y, clip)) {
           lines.addAll(planBreakMarkLines(mx(x2), my(y2), mx(x1), my(y1)));
           breaks++;
         }
@@ -425,7 +565,20 @@ PlanDetailSheetPlot planDetailSheetPlot({
         // piece's neighbour); every other run the window shows is labelled
         // here (T7).
         final mx2 = (a.x + c.x) / 2, my2 = (a.y + c.y) / 2;
-        if (!d.containsPx(mx2, my2)) {
+        // Round L fix 2 — a STUB (a run the window cuts, of which less than
+        // [kPlanDetailStubMm] shows, lying outside the callout box) is
+        // context only: too short to carry its tag, which used to escape
+        // into the neighbouring detail's frame. (A 1 : 10 window keeps
+        // labelling everything it shows — T7.)
+        final cutHere = !_inside(a.x, a.y, clip) || !_inside(c.x, c.y, clip);
+        final shownMm = math.sqrt(math.pow(mx(x2) - mx(x1), 2) +
+            math.pow(my(y2) - my(y1), 2));
+        if (!labelMargin &&
+            cutHere &&
+            shownMm < kPlanDetailStubMm &&
+            !d.containsPx((x1 + x2) / 2, (y1 + y2) / 2)) {
+          unlabelled.add(id);
+        } else if (!d.containsPx(mx2, my2)) {
           if (details.any((o) => !identical(o, d) && o.containsPx(mx2, my2))) {
             unlabelled.add(id);
           } else if (!labelMargin) {
@@ -553,6 +706,17 @@ PlanDetailSheetPlot planDetailSheetPlot({
                 0, 0, 1190.55 * kPlanPaperMmPerPt, pageHmm)),
   );
 }
+
+/// Round L fix 2 (2026-11-28) — the shown paper length (mm) under which a
+/// run cut by a detail window, outside the callout box, is a STUB: drawn as
+/// context with its break mark, never tagged in this window.
+const double kPlanDetailStubMm = 3 * kPlanDetailGrazeMm;
+
+/// Round L fix 2 (2026-11-28) — the clear distance (paper mm) a detail
+/// window keeps between its frame and a drawn symbol where the sheet has
+/// room: the reach of a break mark ([kPlanDetailGrazeMm]), so a run cut at
+/// the frame beside the symbol never ends its break mark on the symbol.
+const double kPlanDetailSymbolClearMm = kPlanDetailGrazeMm;
 
 /// Consultant-draft round H — the paper length (mm) under which a run cut
 /// at BOTH ends by a detail window is a graze, not drawn: the reach of a

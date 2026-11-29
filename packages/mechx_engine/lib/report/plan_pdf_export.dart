@@ -232,8 +232,11 @@ const double _kGridBubblePad = 2 * _kGridBubbleR + 2;
       : null;
   var scale = 1.0;
   if (spanX > 0 || spanY > 0) {
-    final sx = spanX > 0 ? availW / spanX : double.infinity;
-    final sy = spanY > 0 ? availH / spanY : double.infinity;
+    // Round L fix — an issued sheet keeps [kIssuedPlanFitMarginPt] clear
+    // all round when the scale is chosen (never hard against the frame).
+    final fitPad = strip ? 2 * kIssuedPlanFitMarginPt : 0.0;
+    final sx = spanX > 0 ? (availW - fitPad) / spanX : double.infinity;
+    final sy = spanY > 0 ? (availH - fitPad) / spanY : double.infinity;
     scale = math.min(sx, sy);
     if (!scale.isFinite || scale <= 0) scale = 1.0;
   } else if (strip && hasContent && metersPerPixel != null) {
@@ -854,9 +857,18 @@ List<PlanDetailCallout> planSheetDetails({
   List<PlanDetailCallout> finalize(List<PlanDetailCallout> ds) {
     // (a) keyed clusters.
     var cur = [...ds];
+    // Round L fix 2 — a SPARSE window (one run and its terminal: at most
+    // [kPlanDetailSparseElementMax] annotated elements) is a keying
+    // candidate too: an enlargement of it shows nothing the plan does not.
+    bool sparse(PlanDetailCallout d) =>
+        [
+          for (final a in base.ann.elementAnchorsPx)
+            if (d.containsPx(a.x, a.y)) a
+        ].length <=
+        kPlanDetailSparseElementMax;
     final cand = [
       for (var i = 0; i < cur.length; i++)
-        if (planN != null && cur[i].scale! * 2 > planN) i
+        if ((planN != null && cur[i].scale! * 2 > planN) || sparse(cur[i])) i
     ];
     if (cand.isNotEmpty) {
       final baseline = mainOverlap(cur);
@@ -898,15 +910,43 @@ List<PlanDetailCallout> planSheetDetails({
     final split = kept.any((d) => d.matches.isNotEmpty);
     final cuts =
         split ? planDetailSharedCuts([for (final d in kept) d.rectPx]) : null;
+    // Round L fix 2 — letters follow the READING order of each detail sheet
+    // (rows top-down, left to right, as [planDetailMixedPack] places the
+    // frames), sheet after sheet: a sheet reads A, B, C — never C, B, A.
+    final cap = planDetailCaptionMm(kept,
+        language: chrome?.language ?? kDefaultDrawingLanguage);
+    List<int> reading(List<int> bin) {
+      if (bin.length < 2) return bin;
+      final frames = planDetailMixedPack(
+          sizesM: [for (final i in bin) sizeOf(kept[i])],
+          scales: [for (final i in bin) kept[i].scale!],
+          area: area,
+          captionMm: cap);
+      if (frames == null) return bin;
+      final idx = [for (var a = 0; a < bin.length; a++) a]..sort((a, b) {
+          final dy = frames[a].minY - frames[b].minY;
+          if (dy.abs() > 1e-6) return dy < 0 ? -1 : 1;
+          final dx = frames[a].minX - frames[b].minX;
+          if (dx.abs() > 1e-6) return dx < 0 ? -1 : 1;
+          return a.compareTo(b);
+        });
+      return [for (final a in idx) bin[a]];
+    }
+
+    final order = [for (final bin in bins) ...reading(bin)];
+    final letterAt = <int, int>{
+      for (var k = 0; k < order.length; k++) order[k]: k,
+    };
     return [
-      for (var i = 0; i < kept.length; i++)
-        kept[i].renamed(planDetailLetter(i), detailSheetRefOf(sheetOf[i]!),
+      for (final i in order)
+        kept[i].renamed(
+            planDetailLetter(letterAt[i]!), detailSheetRefOf(sheetOf[i]!),
             matches: cuts == null
                 ? const []
                 : [
                     for (final c in cuts[i])
                       PlanDetailMatch(c.x1, c.y1, c.x2, c.y2,
-                          letter: planDetailLetter(c.other),
+                          letter: planDetailLetter(letterAt[c.other]!),
                           sheetRef: detailSheetRefOf(sheetOf[c.other]!)),
                   ]),
       ...keyed,

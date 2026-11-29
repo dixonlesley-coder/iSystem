@@ -23,7 +23,7 @@ import '../sizing/network_sizing.dart' show EdgeSizing;
 import '../standards/custom_fixture.dart';
 import '../standards/sni.dart' show PlumbingFixture;
 import '../units.dart';
-import 'drawing_chrome.dart' show LabelBox, helveticaTextWidth;
+import 'drawing_chrome.dart' show LabelBox, helveticaTextWidth, kUprightAngleTolRad;
 import 'drawing_strings.dart';
 import 'number_format.dart' show signedElevationText;
 import 'sld_sheet.dart';
@@ -840,6 +840,22 @@ PlanKeyTable? placePlanKeyTable(
     layout.markUnresolved();
     plan = [(bounds.minX, bounds.minY - 2 * ts, 0, rows.length)];
   }
+  // Round L fix 2 — a split table reads in order: the blocks keep their
+  // spots and row counts, and the keys run through them in READING order
+  // (top block first, then left to right), so keys 1.. never sit under 9...
+  if (plan.length > 1) {
+    final spots = [...plan]..sort((p, q) {
+        final dy = q.$2 - p.$2; // y-up: the higher top first
+        if (dy.abs() > 1e-9) return dy < 0 ? -1 : 1;
+        final dx = p.$1 - q.$1;
+        if (dx.abs() > 1e-9) return dx < 0 ? -1 : 1;
+        return p.$3.compareTo(q.$3);
+      });
+    var next = 0;
+    plan = [
+      for (final sp in spots) (sp.$1, sp.$2, (next += sp.$4) - sp.$4, sp.$4),
+    ];
+  }
   final texts = <PlacedLabelLine>[];
   final rules = <LabelSegment>[];
   for (final (x0, yTop, i0, n) in plan) {
@@ -1527,7 +1543,11 @@ LeaderedLabelPlacement? _placePlanLabel({
   }
   final dx = bx - ax, dy = by - ay;
   var angle = (dx == 0 && dy == 0) ? 0.0 : math.atan2(dy, dx);
-  if (angle > math.pi / 2 || angle <= -math.pi / 2) {
+  // Round L fix 2 — within [kUprightAngleTolRad] of vertical counts as
+  // vertical (reads bottom-to-top): a leg whose ends differ by rounding
+  // noise in x must not flip to read downward.
+  if (angle > math.pi / 2 + kUprightAngleTolRad ||
+      angle <= -math.pi / 2 + kUprightAngleTolRad) {
     angle += angle > 0 ? -math.pi : math.pi;
   }
   final ca = math.cos(angle), sa = math.sin(angle);

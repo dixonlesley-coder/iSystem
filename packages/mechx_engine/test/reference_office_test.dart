@@ -150,7 +150,7 @@ void main() {
     double plan(String id) =>
         cal.lengthForPixels(chainPixelLength(net, id)).meters;
     // Round L (2026-11-28) — drawn square: on each of the 4 floors four cold
-    // branches (the urinal's 3.0 m branch is straight) and the five drains
+    // branches (LAVb's 2.5 m branch is straight) and the five drains
     // bend once = 9 bare bends a floor, 36 in all, each one more node and
     // one more leg.
     // Spec nodes: WM GT P1 (3) + R0..3 (4) + T, D x 4 (8) + 20 fixtures +

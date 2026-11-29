@@ -134,6 +134,57 @@ void main() {
     expect(_offSquare(c).single.message, startsWith('1 run on "Lantai 1"'));
   });
 
+  test('round L fix 2: the acknowledgement follows the sheet and its count, '
+      'not the jump target', () {
+    final row = _offSquare(_container(net())).single;
+    expect(row.ackScope, 's1|n=2');
+    expect(row.key, 'runs-off-square:s1 s1|n=2');
+    // Fixing the jump-target run d2 changes the count (2 -> 1): the row
+    // re-surfaces under a new key.
+    final c = _container(net());
+    c.read(networkControllerProvider.notifier).straightenRuns({'d2'});
+    final one = _offSquare(c).single;
+    expect(one.locate!.edgeId, 'd1');
+    expect(one.key, 'runs-off-square:s1 s1|n=1');
+    // A third off-square run that sorts FIRST (it starts further west)
+    // moves the jump target but an unchanged count keeps the key — and a
+    // changed count changes it, whichever run the row points at.
+    final n = net();
+    final more = Network(nodes: [
+      ...n.nodes,
+      _n('F6', 's1', 150, 590, fixture: PlumbingFixture.lavatory),
+    ], edges: [
+      ...n.edges,
+      _cw('d3', 'W', 'F6'),
+    ]);
+    final three = _offSquare(_container(more)).single;
+    expect(three.locate!.edgeId, 'd3');
+    expect(three.key, 'runs-off-square:s1 s1|n=3');
+  });
+
+  test('round L fix 2: two off-square runs on the same two points (hot over '
+      'cold) give the same jump target under any list order', () {
+    // Both runs W -> X (200, 60 px): the geometric key falls to the service
+    // index (cold before hot), never the list order.
+    Network twin(bool flip) {
+      final edges = [
+        _cw('c', 'W', 'X'),
+        const NetEdge(
+            id: 'h', fromId: 'W', toId: 'X', service: ServiceType.hotWater),
+      ];
+      return Network(nodes: [
+        _n('W', 's1', 100, 500),
+        _n('X', 's1', 300, 560),
+      ], edges: flip ? edges.reversed.toList() : edges);
+    }
+
+    final a = _offSquare(_container(twin(false))).single;
+    final b = _offSquare(_container(twin(true))).single;
+    expect(a.locate!.edgeId, 'c');
+    expect(b.locate!.edgeId, 'c');
+    expect(a.key, b.key);
+  });
+
   for (final spec in kRefDrawingSpecs) {
     testWidgets('${spec.key}: the square reference building raises none',
         (t) async {

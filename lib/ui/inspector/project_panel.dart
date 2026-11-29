@@ -2493,7 +2493,8 @@ IssuedPlanSheetFiles issuedPlanSheetFiles(
     var dChrome = planChrome
         .withTitle(drawingSeriesTitle(DrawingSeries.mechanicalDetail,
             language: ref.read(documentControlProvider).drawingLanguage,
-            sheetName: set.detailSheetName(sheet.id, sheet.name)))
+            sheetName: detailSheetTitleName(
+                set.detailSheetName(sheet.id, sheet.name), g, dSheets.length)))
         .withDrawingNumber(dSheets[g].number)
         .withSheetCounter(detailSheetNo, set.detailCount);
     if (typical) {
@@ -2762,15 +2763,16 @@ Future<bool> writeSubmittalPackageToDir(
         date: today,
       ),
     );
-    for (final ds in planDetailSheets[s.id] ?? const <({
-      String number,
-      List<PlanDetailCallout> callouts
-    })>[]) {
+    final dsList = planDetailSheets[s.id] ??
+        const <({String number, List<PlanDetailCallout> callouts})>[];
+    for (var g = 0; g < dsList.length; g++) {
+      final ds = dsList[g];
       drawingList.add(DrawingListEntry(
         number: ds.number,
         title: drawingSeriesTitle(DrawingSeries.mechanicalDetail,
             language: ref.read(documentControlProvider).drawingLanguage,
-            sheetName: detailSheetName(s.id, s.name)),
+            sheetName: detailSheetTitleName(
+                detailSheetName(s.id, s.name), g, dsList.length)),
         revision: rev,
         date: today,
       ));

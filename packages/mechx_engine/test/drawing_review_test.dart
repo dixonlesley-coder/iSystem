@@ -208,14 +208,20 @@ void main() {
           // key finds no clear slot on the lone-floor page. The ISSUED set
           // gives that floor's plant its own row / page and is clear
           // (pre-check 0 FAIL).
-          final residual = name == 'tower' &&
-              (range == null ||
-                  range.lo == 0 ||
-                  range.lo == 14 ||
-                  range.lo >= 27);
-          if (!residual) {
-            expect(s.overlapCount, 0, reason: '$name $range');
-          }
+          // Round L fix 2 — the residuals are PINNED exactly, so nothing
+          // can hide behind the exemption: the whole 30-storey tower on ONE
+          // page (never issued — the set paginates) leaves 75 tags without
+          // a clear slot, the lone relay-plant page (index 14) one; every
+          // other page, the ground plant floor and the roof-plant floors
+          // included, is clear.
+          final want = name != 'tower'
+              ? 0
+              : range == null
+                  ? 75
+                  : range.lo == 14
+                      ? 1
+                      : 0;
+          expect(s.overlapCount, want, reason: '$name $range');
           // A keyed sheet carries its key table; an unkeyed one none.
           final keyed = s.prims.whereType<SldCircle>().isNotEmpty;
           final table = s.prims
