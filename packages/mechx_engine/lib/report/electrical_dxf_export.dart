@@ -62,6 +62,7 @@ import 'line_weights.dart'
 import 'plan_annotation_layout.dart' show planOverlapWarning;
 import 'riser_tags.dart' show RiserSystem, riserServiceCode;
 import 'sld_plot_fit.dart';
+import 'symbol_library.dart' show kSymbolLibrary, symbolSldPrims;
 
 /// Box footprint (DXF units) for an auto-laid panel / node.
 const double _boxW = 200;
@@ -689,6 +690,23 @@ SldSheet _emitSldPage(
         d.text(layers.frame, lx + 8 + (k == 0 ? 0 : w.indentEm * em),
             frameTop + 32 + row * 14, w.lines[k],
             size: 9);
+        // Consultant-draft round M — a symbol row's swatch (the PDF's).
+        final sym = k == 0 && e.symbolKey != null
+            ? kSymbolLibrary[e.symbolKey]
+            : null;
+        if (sym != null) {
+          const sz = 10.0;
+          for (final q in symbolSldPrims(sym,
+              cx: lx + 8 + sz / 2,
+              cy: frameTop + 32 + row * 14 - 4.5,
+              size: sz)) {
+            if (q is SldLine) {
+              d.connector(layers.frame, q.x1, q.y1, q.x2, q.y2);
+            } else if (q is SldCircle) {
+              d.circle(layers.frame, q.cx, q.cy, q.r);
+            }
+          }
+        }
         row++;
       }
     }

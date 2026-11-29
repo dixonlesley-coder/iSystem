@@ -2991,7 +2991,7 @@ Future<bool> writeSubmittalPackageToDir(
       // long Daftar Gambar continues on further G-002 pages).
       diagramTitles: [
         frontMatterDiagramTitles(ref.read(documentControlProvider).drawingLanguage)[0],
-        for (var i = 0; i < drawingListPageCount(drawingList.length); i++)
+        for (var i = 0; i < drawingListPageCountOf(drawingList); i++)
           frontMatterDiagramTitles(ref.read(documentControlProvider).drawingLanguage)[1],
         frontMatterDiagramTitles(ref.read(documentControlProvider).drawingLanguage)[2],
         for (var i = 0; i < notesPageCount; i++)
@@ -2999,7 +2999,7 @@ Future<bool> writeSubmittalPackageToDir(
       ],
       drawingNumbers: [
         frontMatterNumbers[0],
-        for (var i = 0; i < drawingListPageCount(drawingList.length); i++)
+        for (var i = 0; i < drawingListPageCountOf(drawingList); i++)
           frontMatterNumbers[1],
         frontMatterNumbers[2],
         for (var i = 0; i < notesPageCount; i++) frontMatterNumbers[3],

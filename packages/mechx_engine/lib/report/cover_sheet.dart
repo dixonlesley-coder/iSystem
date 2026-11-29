@@ -643,7 +643,10 @@ SldSheet buildDrawingListSheet(
   // Column X starts (drawing space): No. | DWG NO | TITLE | REV | DATE.
   const cNo = _marginL + 10.0;
   const cNum = _marginL + 70.0;
-  const cTitle = _marginL + 230.0;
+  // Consultant-draft round M — 16 units wider DWG NO column than before:
+  // its bilingual header grows to 7 pt on a full page under a tall
+  // identity title block (it stopped at 6.54 pt at the TITLE rule).
+  const cTitle = _marginL + 246.0;
   const cRev = _sheetW - 260.0;
   const cDate = _sheetW - 190.0;
   const tableL = _marginL, tableR = _sheetW - _marginL;
@@ -661,20 +664,28 @@ SldSheet buildDrawingListSheet(
   label(cDate, headMid, t.header(DwgText.listDate), 11, bold: true);
   rowRule(headTop + rowH);
 
+  // Consultant-draft round M — a title wider than its column (the soil /
+  // waste / vent schematic's bilingual title) wraps onto a second row
+  // height instead of running into REV (it printed below 7 pt); a title
+  // that fits prints as before, one row high.
+  var yTop = headTop + rowH;
   for (var i = 0; i < drawings.length; i++) {
     final d = drawings[i];
-    final yTop = headTop + (i + 1) * rowH;
+    final tLines = drawingListTitleLines(d);
     final yMid = yTop + rowH * 0.62;
     label(cNo, yMid, (firstNo + i).toString(), 11);
     label(cNum, yMid, d.number.isEmpty ? '-' : d.number, 11, bold: true);
-    label(cTitle, yMid, d.title.isEmpty ? '-' : d.title, 11);
+    for (var k = 0; k < tLines.length; k++) {
+      label(cTitle, yMid + k * rowH / 2, tLines[k], 11);
+    }
     label(cRev, yMid, d.revision.isEmpty ? '-' : d.revision, 11);
     label(cDate, yMid, d.date.isEmpty ? '-' : d.date, 11);
-    rowRule(yTop + rowH);
+    yTop += rowH * drawingListRowUnits(d);
+    rowRule(yTop);
   }
 
   // Vertical column rules spanning the whole table.
-  final bottom = headTop + (drawings.length + 1) * rowH;
+  final bottom = yTop;
   for (final x in const [tableL, cNum - 12, cTitle - 12, cRev - 12,
     cDate - 12, tableR]) {
     prims.add(SldLine(x, headTop, x, bottom));
@@ -691,6 +702,15 @@ SldSheet buildDrawingListSheet(
   );
 }
 
+/// Consultant-draft round M — the size (sheet units) a Daftar Gambar title
+/// is measured at before it wraps: the 11-unit text grown by the plot fit to
+/// the 7 pt floor on a full ([kDrawingListRowsPerPage]-row) register page
+/// (A3 scale ~0.44: 7 / 0.44 = 16).
+const double kDrawingListGrowSize = 16;
+
+/// The TITLE column's text width (its rule to REV's rule, less padding).
+const double _kDrawingListTitleColW = (_sheetW - 260.0 - 12) - 6 - (_marginL + 246.0);
+
 /// Drawing-review D1 (2026-11-13) — the most Daftar Gambar rows one A3 page
 /// carries while its 11-unit text still plots at >= 7 pt (a 60+ drawing tower
 /// register printed at 6.8 pt on one page); longer registers continue on
@@ -701,6 +721,51 @@ const int kDrawingListRowsPerPage = 24;
 int drawingListPageCount(int rows) =>
     rows <= 0 ? 1 : (rows + kDrawingListRowsPerPage - 1) ~/ kDrawingListRowsPerPage;
 
+/// Consultant-draft round M — the printed lines of [d]'s TITLE cell: one,
+/// or the title word-wrapped to the column at [kDrawingListGrowSize] (the
+/// size the plot fit grows the row to), so a grown title never runs into
+/// REV. Pure.
+List<String> drawingListTitleLines(DrawingListEntry d) {
+  const titleW = _kDrawingListTitleColW;
+  final title = d.title.isEmpty ? '-' : d.title;
+  bool fits(String c) => helveticaTextWidth(c, kDrawingListGrowSize) <= titleW;
+  if (fits(title)) return [title];
+  // Prefer the bilingual ' / ' break when both halves fit.
+  final slash = title.indexOf(' / ');
+  if (slash > 0) {
+    final a = title.substring(0, slash + 2), b = title.substring(slash + 3);
+    if (fits(a) && fits(b)) return [a, b];
+  }
+  return _wrapWords(title, fits);
+}
+
+/// The row heights (in rows of 34) [d] takes on the register: its title
+/// lines at a half-row pitch (17), the first on the row's own baseline (21),
+/// with a descender's clearance under the last.
+int drawingListRowUnits(DrawingListEntry d) =>
+    ((21 + 17 * (drawingListTitleLines(d).length - 1) + 6) / 34).ceil();
+
+/// The number of Daftar Gambar pages [drawings] take ([drawingListPages]).
+int drawingListPageCountOf(List<DrawingListEntry> drawings) =>
+    drawingListPages(drawings).length;
+
+/// The register split into pages of at most [kDrawingListRowsPerPage] row
+/// heights (a wrapped title counts its own).
+List<List<DrawingListEntry>> drawingListPages(List<DrawingListEntry> drawings) {
+  final pages = <List<DrawingListEntry>>[[]];
+  var used = 0;
+  for (final d in drawings) {
+    final u = drawingListRowUnits(d);
+    if (used + u > kDrawingListRowsPerPage && pages.last.isNotEmpty) {
+      pages.add([]);
+      used = 0;
+    }
+    pages.last.add(d);
+    used += u;
+  }
+  return pages;
+}
+
 /// The Daftar Gambar as pages of at most [kDrawingListRowsPerPage] rows, the
 /// running No. continuing across pages, later pages headed `(LANJUTAN)`.
 List<SldSheet> buildDrawingListSheets(
@@ -708,19 +773,20 @@ List<SldSheet> buildDrawingListSheets(
   String projectName = '',
   DrawingLanguage language = kDefaultDrawingLanguage,
 }) =>
-    [
-      for (var p = 0; p < drawingListPageCount(drawings.length); p++)
-        buildDrawingListSheet(
-          drawings
-              .skip(p * kDrawingListRowsPerPage)
-              .take(kDrawingListRowsPerPage)
-              .toList(),
-          projectName: projectName,
-          firstNo: p * kDrawingListRowsPerPage + 1,
-          continued: p > 0,
-          language: language,
-        ),
-    ];
+    () {
+      final pages = drawingListPages(drawings);
+      var first = 1;
+      return [
+        for (var p = 0; p < pages.length; p++)
+          buildDrawingListSheet(
+            pages[p],
+            projectName: projectName,
+            firstNo: (first += p == 0 ? 0 : pages[p - 1].length),
+            continued: p > 0,
+            language: language,
+          ),
+      ];
+    }();
 
 /// The GENERAL NOTES + MASTER LEGEND sheet (N21 + N24): numbered general notes
 /// in the left column and the master symbol dictionary (drawn with the REAL

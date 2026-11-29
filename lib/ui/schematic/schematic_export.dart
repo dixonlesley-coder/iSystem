@@ -294,6 +294,9 @@ SldSheet buildLiveRiserSheet(
     columnPart: columnPart,
     plant: plant,
     language: i.language,
+    // Consultant-draft round M (S1) — an issued system sheet is drawn in the
+    // schematic style; the overview keeps the classic riser.
+    style: system == null ? MechRiserStyle.classic : MechRiserStyle.schematic,
   );
 }
 

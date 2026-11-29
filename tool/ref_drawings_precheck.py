@@ -279,12 +279,22 @@ def contact_sheets(bdir, ordered_pages, pngs, project):
 
 def parse_drawing_list(cover_pdf):
     rows = []
+    prev_row = False
     for l in pdftext(cover_pdf, mode='-layout').splitlines():
         m = re.match(r'^\s*(\d+)\s+([A-Z]{1,2}-\d{3})\s+(.+?)\s{2,}(\S+)\s+'
                      r'(\d{4}-\d{2}-\d{2})\s*$', l)
         if m:
             rows.append(dict(no=int(m.group(1)), number=m.group(2),
                              title=m.group(3).strip(), rev=m.group(4)))
+            prev_row = True
+        elif (prev_row and re.match(r'^\s{12,}\S', l) and
+              not re.search(r'\d{4}-\d{2}-\d{2}', l) and
+              len(l.split()) and '  ' not in l.strip()):
+            # Consultant-draft round M — a title wrapped onto the row's
+            # second line (a long bilingual riser title).
+            rows[-1]['title'] += ' ' + l.strip()
+        else:
+            prev_row = False
     return rows
 
 
@@ -3640,6 +3650,64 @@ def run_building(root, b):
     else:
         emit('RS2', 'PASS', 'combined riser', 'no combined mechanical riser '
              'sheet in the package')
+
+    # RS3 (consultant-draft round M, S1) — on every riser schematic page each
+    # floor line carries its level name and FFL on BOTH sides: an FFL token
+    # on the left with the name token just above it, and an FFL token on the
+    # same baseline on the right with the name before it on that line (left /
+    # right halves of the FFL tokens' span; the drawing is centred).
+    lines += ['', '## RS3 - level name and FFL on both sides of every floor']
+    for slot, (st, _) in sorted(riser_files.items()):
+        pdf = os.path.join(bdir, st + '.pdf')
+        if not os.path.exists(pdf):
+            continue
+        lab = short(st, project)
+        bad, nlines = [], 0
+        with pdfplumber.open(pdf) as doc:
+            for pno, pg in enumerate(doc.pages, 1):
+                W = float(pg.width)
+                toks = []
+                for t, _, chs in _page_tokens(pg):
+                    toks.append((t, chs[0]['x0'], chs[-1]['x1'],
+                                 round(chs[0]['bottom'], 1),
+                                 true_size(chs[0])))
+                ffl = [x for x in toks if x[0] == 'FFL']
+                if not ffl:
+                    continue
+                # The drawing is centred on the page at its fitted scale:
+                # left / right are read against the FFL tokens' own span.
+                lo = min(x[1] for x in ffl)
+                hi = max(x[1] for x in ffl)
+                mid = (lo + hi) / 2
+                left = [x for x in ffl if x[1] < mid and hi - lo > W * 0.2]
+                right = [x for x in ffl if x[1] >= mid and hi - lo > W * 0.2]
+                for lt in left:
+                    nlines += 1
+                    y = lt[3]
+                    above = [x for x in toks if x[1] < lt[1] + 2 and
+                             x[1] > lt[1] - 2 and
+                             x[0] != 'FFL' and 0 < y - x[3] < 3.5 * lt[4]]
+                    rt = [x for x in right if abs(x[3] - y) < 1.5]
+                    named = rt and any(
+                        x[2] <= rt[0][1] + 0.5 and x[2] > rt[0][1] - 0.6 * W
+                        and abs(x[3] - y) < 1.5 and x[0] != 'FFL'
+                        for x in toks)
+                    if not above or not rt or not named:
+                        bad.append(f'p{pno} y{y:.0f}: ' +
+                                   ('no left name; ' if not above else '') +
+                                   ('no right FFL; ' if not rt else '') +
+                                   ('no right name' if rt and not named
+                                    else ''))
+                if len(right) > len(left):
+                    bad.append(f'p{pno}: {len(right) - len(left)} right FFL '
+                               'without a left one')
+        if bad:
+            emit('RS3', 'FAIL', lab, '; '.join(bad[:6]))
+        elif nlines == 0:
+            emit('RS3', 'N-A', lab, 'no floor line with an FFL')
+        else:
+            emit('RS3', 'PASS', lab, f'{nlines} level line(s) tagged on both '
+                 'sides')
 
     # SY1 (consultant-draft round I) — every symbol kind a plan / detail /
     # electrical layout draws (its DXF's `999 SYMBOL <key> <code>` comments,

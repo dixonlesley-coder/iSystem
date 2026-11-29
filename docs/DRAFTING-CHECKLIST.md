@@ -81,6 +81,8 @@ judgement about engineering content (the fixtures cover that).
     schematic prints another system's service code. RS2: the Daftar Gambar
     M-20n rows, the riser files and their title blocks agree; no combined
     riser sheet is in the package.
+    RS3: on every riser schematic page each floor line carries its level
+    name and FFL on both sides (left gutter, right sheet edge).
 
 ## F. Electrical single-line, schedules, layout
 19. Every board shows name, incomer rating/poles/kA, busbar, and demand;

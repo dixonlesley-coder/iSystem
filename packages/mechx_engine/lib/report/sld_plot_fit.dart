@@ -82,6 +82,18 @@ _Box _labelBox(SldLabel l, double size) => _Box(
       l.y + kSldLabelDescent * size,
     );
 
+/// The left edge [l] takes at [size]: its own x, or — a [SldLabel.growLeft]
+/// label — the x that keeps its right edge where it is at its drawn size.
+double _labelLeftAt(SldLabel l, double size) => l.growLeft
+    ? l.x + helveticaTextWidth(l.text, l.size) - helveticaTextWidth(l.text, size)
+    : l.x;
+
+/// [_labelBox] of [l] grown to [size] about its anchor edge.
+_Box _grownBox(SldLabel l, double size) => l.growLeft
+    ? _labelBox(
+        SldLabel(_labelLeftAt(l, size), l.y, l.text, size: l.size), size)
+    : _labelBox(l, size);
+
 /// A non-label obstacle, reduced to segments (lines, rectangle edges) or a box
 /// (a circle's bounding square).
 class _Obstacle {
@@ -189,7 +201,7 @@ SldSheet floorSldLabels(SldSheet sheet, double floorSize) {
 
   bool clear(int i, double size) {
     final l = prims[i] as SldLabel;
-    final t = _labelBox(l, size);
+    final t = _grownBox(l, size);
     final pad = kSldLabelClearance * size;
     final b = _Box(t.l, t.t, t.r + pad, t.b);
     for (final j in labelIdx) {
@@ -230,7 +242,7 @@ SldSheet floorSldLabels(SldSheet sheet, double floorSize) {
       }
       if (size > cur + 1e-9) {
         sizeOf[i] = size;
-        boxes[i] = _labelBox(l, size);
+        boxes[i] = _grownBox(l, size);
       }
     }
   }
@@ -238,7 +250,8 @@ SldSheet floorSldLabels(SldSheet sheet, double floorSize) {
     final l = prims[i] as SldLabel;
     final size = sizeOf[i]!;
     if (size > l.size + 1e-9) {
-      out[i] = SldLabel(l.x, l.y, l.text, size: size, bold: l.bold, role: l.role);
+      out[i] = SldLabel(_labelLeftAt(l, size), l.y, l.text,
+          size: size, bold: l.bold, role: l.role, growLeft: l.growLeft);
     }
   }
   return _withTextBounds(sheet, out);

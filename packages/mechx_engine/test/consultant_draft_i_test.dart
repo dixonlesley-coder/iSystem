@@ -23,11 +23,17 @@ void main() {
       for (final e in ElectricalSymbol.values) {
         expect(kSymbolLibrary[electricalSymbolKey(e)], isNotNull, reason: '$e');
       }
+      // Consultant-draft round M — the schematic riser's level datum and
+      // take-off dot.
+      for (final m in SchematicSymbol.values) {
+        expect(kSymbolLibrary[schematicSymbolKey(m)], isNotNull, reason: '$m');
+      }
       expect(
           kSymbolLibrary.length,
           NodeComponent.values.length +
               FixtureSymbol.values.length +
-              ElectricalSymbol.values.length);
+              ElectricalSymbol.values.length +
+              SchematicSymbol.values.length);
     });
 
     test('every symbol stays inside its unit box (the reserved box)', () {

@@ -91,6 +91,15 @@ enum DwgText {
   titleRiserHvac,
   titleRiserOverview,
   statusOverviewNotIssued,
+  // Consultant-draft round M — the schematic riser's level tags.
+  levelRoof,
+  levelPlantSuffix, // {name}
+  levelFallback, // {n}
+  partOf, // {n} {m}
+  plantBand,
+  branchesHeader,
+  legendTakeOff,
+  legendLevelDatum,
   titleElectricalSld,
   titleBuildingSingleLine,
   titleElectricalRiser,
@@ -217,6 +226,14 @@ const Map<DwgText, (String, String)> kDrawingText = {
       'MECHANICAL RISER - OVERVIEW'),
   DwgText.statusOverviewNotIssued: ('IKHTISAR - TIDAK DITERBITKAN',
       'OVERVIEW - NOT ISSUED'),
+  DwgText.levelRoof: ('ATAP', 'ROOF'),
+  DwgText.levelPlantSuffix: ('{name} - PLANT', '{name} - PLANT'),
+  DwgText.levelFallback: ('Level {n}', 'Level {n}'),
+  DwgText.partOf: ('BAGIAN {n}/{m}', 'PART {n}/{m}'),
+  DwgText.plantBand: ('PLANT', 'PLANT'),
+  DwgText.branchesHeader: ('CABANG', 'BRANCHES'),
+  DwgText.legendTakeOff: ('Titik cabang', 'Take-off'),
+  DwgText.legendLevelDatum: ('Elevasi lantai', 'Floor level'),
   DwgText.titleElectricalSld: ('DIAGRAM PANEL', 'ELECTRICAL SLD'),
   DwgText.titleBuildingSingleLine: ('DIAGRAM SATU GARIS GEDUNG',
       'BUILDING SINGLE-LINE'),
@@ -504,6 +521,12 @@ class DrawingStrings {
         DrawingLanguage.bilingual =>
           id.toLowerCase() == en.toLowerCase() ? en : '$id / $en',
       };
+
+  /// A legend NAME row from the table ([nameOf]: bilingual `Id / En`).
+  String nameOfKey(DwgText k) {
+    final (id, en) = pair(k);
+    return nameOf(id, en);
+  }
 
   /// A NOTE line or callout (sentence case): bilingual prints Indonesian.
   String note(DwgText k, [Map<String, String> args = const {}]) {

@@ -81,8 +81,18 @@ class SldLabel extends SldPrim {
   final double size;
   final bool bold;
   final SldRole role;
+
+  /// Consultant-draft round M — a RIGHT-aligned label (a level tag against
+  /// the sheet edge): [x] is still its left edge as drawn, but when the plot
+  /// fit grows it to the legibility floor it keeps its RIGHT edge fixed, so it
+  /// grows into the drawing instead of past the sheet. Default false ⇒
+  /// byte-identical.
+  final bool growLeft;
   const SldLabel(this.x, this.y, this.text,
-      {this.size = 9, this.bold = false, this.role = SldRole.normal});
+      {this.size = 9,
+      this.bold = false,
+      this.role = SldRole.normal,
+      this.growLeft = false});
 }
 
 class SldCircle extends SldPrim {
@@ -102,7 +112,12 @@ class SldCircle extends SldPrim {
 class SldLegendEntry {
   final String code;
   final String meaning;
-  const SldLegendEntry(this.code, this.meaning);
+
+  /// Consultant-draft round M — a SYMBOL row: the `kSymbolLibrary` key the
+  /// legend draws as a swatch in the code's place ([code] is then blank
+  /// space that keeps the swatch's room). Null ⇒ a text row (byte-identical).
+  final String? symbolKey;
+  const SldLegendEntry(this.code, this.meaning, {this.symbolKey});
 }
 
 /// The assembled single-line: drawing-space primitives + bounds + a device

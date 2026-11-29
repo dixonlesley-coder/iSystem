@@ -37,6 +37,8 @@ import 'plan_symbols.dart'
         planSewerTerminusPrims;
 import 'riser_tags.dart';
 import 'sld_sheet.dart';
+import 'symbol_library.dart'
+    show SchematicSymbol, schematicSymbol, schematicSymbolKey, symbolSldPrims;
 
 // ── Drawing geometry (y-down drawing units) ──────────────────────────────────
 /// Round 14 (drafting-visual-4) — the PUMP-SET valve train, in flow order, as
@@ -362,6 +364,7 @@ SldSheet buildMechanicalRiserSld({
   Set<String> fireBreakTankIds = const {},
   DrawingLanguage language = kDefaultDrawingLanguage,
   Set<ServiceType>? services,
+  MechRiserStyle style = MechRiserStyle.classic,
 }) {
   assert(services == null || focus == null,
       'a system sheet (services) is never also a one-service focus');
@@ -440,6 +443,7 @@ SldSheet buildMechanicalRiserSld({
         plantSplit: plant == MechRiserPlant.split,
         language: language,
         services: services,
+        style: style,
       );
   final lone = floorRange != null && floorRange.lo == floorRange.hi;
   // Drawing backlog L-2 (2026-11-13) — a SHORT multi-floor page (at most
@@ -482,6 +486,12 @@ SldSheet buildMechanicalRiserSld({
   );
   return riserPlantRowWins(best: best, row: row) ? row : best;
 }
+
+/// Consultant-draft round M — the riser's drafting style. [classic] is the
+/// combined riser as drawn since round 21 (byte-identical); [schematic] is
+/// the issued per-system schematic: floor lines across the sheet with the
+/// level name and FFL on BOTH sides and a level datum (stage M-3).
+enum MechRiserStyle { classic, schematic }
 
 /// Drawing backlog I-2 — how a lone floor page draws its plant group:
 /// [auto] in its own row when that keys fewer plant items at no size cost
@@ -934,8 +944,10 @@ SldSheet _buildMechanicalRiserSld({
   bool plantSplit = false,
   DrawingLanguage language = kDefaultDrawingLanguage,
   Set<ServiceType>? services,
+  MechRiserStyle style = MechRiserStyle.classic,
 }) {
   final strings = DrawingStrings(language);
+  final schematic = style == MechRiserStyle.schematic;
   // Consultant-draft round M — a system sheet ([services]; the network is
   // already the system's sub-network) lanes its services on the system's own
   // table; an ad-hoc service set keeps the combined lanes.
@@ -1052,7 +1064,9 @@ SldSheet _buildMechanicalRiserSld({
         };
   String floorNameOf(int f) => (building != null && f < building.levelCount)
       ? building.floors[f].name
-      : 'Level ${f + 1}';
+      : schematic
+          ? strings.note(DwgText.levelFallback, {'n': '${f + 1}'})
+          : 'Level ${f + 1}';
 
   // Drawing backlog I-2 — the plant row's height (set below, before any
   // node is placed; 0 ⇒ no plant row).
@@ -1081,8 +1095,8 @@ SldSheet _buildMechanicalRiserSld({
   // Round 14 (drafting-visual-3) — each service on its own LANE within the
   // floor band (the shared [riserServiceLanes], mirrored by the canvas Auto
   // painter), so CW / HW and drainage / vent branches no longer overdraw.
-  final lanes = riserServiceLanes(network,
-      focus: focus, laneOf: laneOf, acLane: acLane);
+  final lanes =
+      riserServiceLanes(network, focus: focus, laneOf: laneOf, acLane: acLane);
 
   // Drawing backlog I-2 — the node's tag text (equipment tag + role word +
   // duty suffix), the one string the node loop below places.
@@ -1150,7 +1164,8 @@ SldSheet _buildMechanicalRiserSld({
           },
           lo: _gutterW + _sidePad,
           hi: _gutterW + _drawW - _sidePad,
-          componentOf: plantComponents.isEmpty ? null : (id) => plantComponents[id],
+          componentOf:
+              plantComponents.isEmpty ? null : (id) => plantComponents[id],
         );
   // The row pitch grows with the escalation's band step, so a crowded row
   // gets room above / below its pipes for the tags.
@@ -1380,63 +1395,102 @@ SldSheet _buildMechanicalRiserSld({
     // Drawing-review D5 — the floor name of a sheet y (key-table LEVEL).
     ..levelAt = (double y) {
       final rel = y - (_topPad + roofH);
-      if (rel < 0) return roofBand ? 'ATAP' : null;
+      if (rel < 0) {
+        return roofBand
+            ? (schematic ? strings.callout(DwgText.levelRoof) : 'ATAP')
+            : null;
+      }
       final i = (rel / bandH).floor();
       if (i >= bandCount) return null;
       final f = hiFloor - i;
       return (building != null && f < building.levelCount)
           ? building.floors[f].name
-          : 'Level ${f + 1}';
+          : schematic
+              ? strings.note(DwgText.levelFallback, {'n': '${f + 1}'})
+              : 'Level ${f + 1}';
     };
 
   // ── Floor bands: a baseline hairline + the FFL gutter label ─────────────────
   // Datum baselines stay THIN so a pipe run/riser (medium, below) reads as
   // distinct ink from the floor line (B4).
-  // Round 21 (riser-drafting-2-7) — the ATAP datum line + its elevation.
-  if (roofBand) {
-    prims.add(SldLine(_gutterW, roofLineY, _gutterW + _drawW, roofLineY,
-        weight: SldWeight.thin, dashed: true));
-    placer.reserveLine(_gutterW, roofLineY, _gutterW + _drawW, roofLineY);
-    placer.reserve(SldLabel(8, roofLineY - 10, 'ATAP', size: 10, bold: true));
-    placer.reserve(SldLabel(
-        8, roofLineY + 4, fflLabel(building.roofElevation.meters),
-        size: 8, role: SldRole.source));
-  }
-  for (var f = loFloor; f <= hiFloor; f++) {
-    final top = bandTop(f);
-    final yBase = top + bandH - 1;
-    prims.add(SldLine(_gutterW, yBase, _gutterW + _drawW, yBase,
-        weight: SldWeight.thin));
-    // X1: the floor datum is ink too — a riser tag whose mid-point lands on the
-    // band line used to print straight through it.
-    placer.reserveLine(_gutterW, yBase, _gutterW + _drawW, yBase);
-    // Round 34 — a leader never crosses a floor datum (a tag printed in one
-    // band pointing at a node in another reads as the wrong floor's).
-    placer.reserveHardBox(
-        _gutterW, yBase - 0.25, _gutterW + _drawW, yBase + 0.25);
-    final name = (building != null && f < building.levelCount)
-        ? building.floors[f].name
-        : 'Level ${f + 1}';
-    // Drawing backlog I-2 — the plant split's own page is '<floor> - PLANT'.
-    placer.reserve(SldLabel(8, top + 18, plantPage ? '$name - PLANT' : name,
-        size: 10, bold: true));
-    if (building != null && f < building.levelCount) {
-      final ffl = building.elevationOf(f).meters;
-      placer.reserve(
-          SldLabel(8, top + 32, fflLabel(ffl), size: 8, role: SldRole.source));
+  // Consultant-draft round M (S1) — the schematic style's level tags: each
+  // floor line runs the whole sheet width with the level name and FFL on
+  // BOTH sides (left hanging from the line, right one line right-aligned to
+  // the sheet edge) and a level datum beside each; the right tag's box per
+  // floor bounds the BRANCHES column above it.
+  final rightTagTop = <int, double>{};
+  if (schematic) {
+    _emitSchematicLevels(
+      prims: prims,
+      placer: placer,
+      strings: strings,
+      building: building,
+      roofBand: roofBand,
+      roofLineY: roofLineY,
+      loFloor: loFloor,
+      hiFloor: hiFloor,
+      bandTop: bandTop,
+      bandH: bandH,
+      plantPage: plantPage,
+      partOf: split != null && !plantSplit ? columnPart : null,
+      rightTagTop: rightTagTop,
+    );
+    if (rowPlant && !plantPage) {
+      prims.add(SldLine(_gutterW, plantRowTop, _gutterW + _drawW, plantRowTop,
+          weight: SldWeight.thin, dashed: true));
+      placer.reserveLine(_gutterW, plantRowTop, _gutterW + _drawW, plantRowTop);
+      placer.reserve(SldLabel(
+          8, plantRowTop + 16, strings.callout(DwgText.plantBand),
+          size: 8, bold: true));
     }
-    if (split != null && !plantSplit) {
-      placer.reserve(
-          SldLabel(8, top + 46, 'BAGIAN $columnPart/2', size: 8, bold: true));
+  } else {
+    // Round 21 (riser-drafting-2-7) — the ATAP datum line + its elevation.
+    if (roofBand) {
+      prims.add(SldLine(_gutterW, roofLineY, _gutterW + _drawW, roofLineY,
+          weight: SldWeight.thin, dashed: true));
+      placer.reserveLine(_gutterW, roofLineY, _gutterW + _drawW, roofLineY);
+      placer.reserve(SldLabel(8, roofLineY - 10, 'ATAP', size: 10, bold: true));
+      placer.reserve(SldLabel(
+          8, roofLineY + 4, fflLabel(building.roofElevation.meters),
+          size: 8, role: SldRole.source));
     }
-  }
-  // Drawing backlog I-2 — the plant row's own band: a thin dashed divider
-  // under the fixture band and its 'PLANT' caption in the gutter.
-  if (rowPlant && !plantPage) {
-    prims.add(SldLine(_gutterW, plantRowTop, _gutterW + _drawW, plantRowTop,
-        weight: SldWeight.thin, dashed: true));
-    placer.reserveLine(_gutterW, plantRowTop, _gutterW + _drawW, plantRowTop);
-    placer.reserve(SldLabel(8, plantRowTop + 16, 'PLANT', size: 8, bold: true));
+    for (var f = loFloor; f <= hiFloor; f++) {
+      final top = bandTop(f);
+      final yBase = top + bandH - 1;
+      prims.add(SldLine(_gutterW, yBase, _gutterW + _drawW, yBase,
+          weight: SldWeight.thin));
+      // X1: the floor datum is ink too — a riser tag whose mid-point lands on the
+      // band line used to print straight through it.
+      placer.reserveLine(_gutterW, yBase, _gutterW + _drawW, yBase);
+      // Round 34 — a leader never crosses a floor datum (a tag printed in one
+      // band pointing at a node in another reads as the wrong floor's).
+      placer.reserveHardBox(
+          _gutterW, yBase - 0.25, _gutterW + _drawW, yBase + 0.25);
+      final name = (building != null && f < building.levelCount)
+          ? building.floors[f].name
+          : 'Level ${f + 1}';
+      // Drawing backlog I-2 — the plant split's own page is '<floor> - PLANT'.
+      placer.reserve(SldLabel(8, top + 18, plantPage ? '$name - PLANT' : name,
+          size: 10, bold: true));
+      if (building != null && f < building.levelCount) {
+        final ffl = building.elevationOf(f).meters;
+        placer.reserve(SldLabel(8, top + 32, fflLabel(ffl),
+            size: 8, role: SldRole.source));
+      }
+      if (split != null && !plantSplit) {
+        placer.reserve(
+            SldLabel(8, top + 46, 'BAGIAN $columnPart/2', size: 8, bold: true));
+      }
+    }
+    // Drawing backlog I-2 — the plant row's own band: a thin dashed divider
+    // under the fixture band and its 'PLANT' caption in the gutter.
+    if (rowPlant && !plantPage) {
+      prims.add(SldLine(_gutterW, plantRowTop, _gutterW + _drawW, plantRowTop,
+          weight: SldWeight.thin, dashed: true));
+      placer.reserveLine(_gutterW, plantRowTop, _gutterW + _drawW, plantRowTop);
+      placer
+          .reserve(SldLabel(8, plantRowTop + 16, 'PLANT', size: 8, bold: true));
+    }
   }
 
   // ── Per-floor branch fan-out: the fixtures each floor distributes ───────────
@@ -1467,19 +1521,40 @@ SldSheet _buildMechanicalRiserSld({
     if (groups.isEmpty) continue;
     var y = bandTop(fo.floorIndex) + 18;
     final colTop = y - 7;
-    var colRight = fanX + _labelWidth('BRANCHES', 7);
-    placer.reserve(SldLabel(fanX, y, 'BRANCHES', size: 7, bold: true));
+    // Consultant-draft round M (S1) — the schematic header from the drawing
+    // string table; classic keeps its literal.
+    final header =
+        schematic ? strings.callout(DwgText.branchesHeader) : 'BRANCHES';
+    var colRight = fanX + _labelWidth(header, 7);
+    placer.reserve(SldLabel(fanX, y, header, size: 7, bold: true));
+    // Consultant-draft round M (S1) — on a schematic sheet the column ends
+    // above the floor's right-hand level tag: the rows that would reach it
+    // fold into the existing '+N types' overflow row (never printed through
+    // the tag). Classic: every row (N7).
+    var shown = groups.length;
+    var overflow = fo.groupOverflow;
+    final tagTop = rightTagTop[fo.floorIndex];
+    if (tagTop != null) {
+      bool fits(int rows) =>
+          y + 12 * rows + _kDescenderFraction * 7 + 2 <= tagTop - 2;
+      if (!fits(shown + (overflow > 0 ? 1 : 0))) {
+        while (shown > 0 && !fits(shown + 1)) {
+          shown--;
+        }
+        overflow += groups.length - shown;
+      }
+    }
     // N7: enumerate EVERY fixture the floor serves, grouped per type with a
     // count (`WC x3`) — no `+N more` truncation. A count of 1 stays bare.
-    for (final g in groups) {
+    for (final g in groups.take(shown)) {
       y += 12;
       final row = g.count > 1 ? '${g.label} x${g.count}' : g.label;
       placer.reserve(SldLabel(fanX + 6, y, row, size: 7));
       colRight = math.max(colRight, fanX + 6 + _labelWidth(row, 7));
     }
-    if (fo.groupOverflow > 0) {
+    if (overflow > 0) {
       y += 12;
-      final more = '+${fo.groupOverflow} types';
+      final more = '+$overflow types';
       placer
           .reserve(SldLabel(fanX + 6, y, more, size: 7, role: SldRole.source));
       colRight = math.max(colRight, fanX + 6 + _labelWidth(more, 7));
@@ -1812,9 +1887,7 @@ SldSheet _buildMechanicalRiserSld({
     final byId = {for (final n in allVisible) n.id: n};
     final topEdgeY = bandTop(hiFloor) + 2;
     final bottomEdgeY = bandTop(loFloor) + bandH - 2;
-    String floorName(int f) => (building != null && f < building.levelCount)
-        ? building.floors[f].name
-        : 'Level ${f + 1}';
+    String floorName(int f) => floorNameOf(f);
     // Fix round 6 (T3 / T8) — where each continuation mark text is printed:
     // marks of one text on risers closer than a mark's width name their pipe
     // (the riser id, else the service code), so two piled marks are never
@@ -2016,10 +2089,7 @@ SldSheet _buildMechanicalRiserSld({
           placer.reserveLine(a.dx, a.dy, a.dx, y);
         }
         prims.add(SldLine(a.dx, y, xEdge, y,
-            weight: _pipeWeight(e),
-            role: role,
-            layer: layer,
-            dashed: dashed));
+            weight: _pipeWeight(e), role: role, layer: layer, dashed: dashed));
         placer.reserveLine(a.dx, y, xEdge, y);
       }
       for (final k in keys) {
@@ -2272,9 +2342,8 @@ SldSheet _buildMechanicalRiserSld({
     // page-fixed title block below/beside it in page space).
     const left = notesLeft;
     prims.add(SldRect(left, notesTop, _notesW, notesH, weight: SldWeight.thin));
-    prims.add(
-        SldLabel(left + 6, notesTop + 12, strings.header(DwgText.notes),
-            size: 7, bold: true));
+    prims.add(SldLabel(left + 6, notesTop + 12, strings.header(DwgText.notes),
+        size: 7, bold: true));
     var y = notesTop + 24.0;
     for (final line in notes) {
       prims.add(SldLabel(left + 6, y, line, size: 7));
@@ -2324,7 +2393,15 @@ SldSheet _buildMechanicalRiserSld({
     minY: 0,
     maxX: maxX,
     maxY: maxY,
-    legend: _fittingLegend(network, focus, prims, language),
+    legend: [
+      ..._fittingLegend(network, focus, prims, language),
+      // Consultant-draft round M (S1) — the level datum every schematic
+      // floor line carries, keyed by its library swatch.
+      if (schematic)
+        SldLegendEntry(
+            kLegendSymbolCode, strings.nameOfKey(DwgText.legendLevelDatum),
+            symbolKey: schematicSymbolKey(SchematicSymbol.levelDatum)),
+    ],
     supplyNote: supplyNote,
     overlapCount: placer.unresolvedCount,
     keyCount: placer.keyOf.length,
@@ -2340,11 +2417,183 @@ SldSheet _buildMechanicalRiserSld({
   );
 }
 
+/// Consultant-draft round M (S1) — the paper size of the level-datum mark
+/// ([SchematicSymbol.levelDatum]) on a schematic riser, drawing units.
+const double kRiserLevelDatumSize = 8;
+
+/// Consultant-draft round M — the blank code of a legend SYMBOL row: room
+/// for the swatch the renderer draws in its place.
+const String kLegendSymbolCode = '     ';
+
+/// Consultant-draft round M (S1) — a schematic level tag's offsets above its
+/// floor line (drawing units): the left name's baseline, the FFL's baseline
+/// (both sides), the left wrap pitch, and the right tag's line pitch at the
+/// size the plot fit may grow it to (the 7 pt floor at a ~0.5 plot scale).
+const double kRiserLevelNameDrop = 20;
+const double kRiserLevelFflDrop = 5;
+const double kRiserLevelLinePitch = 15;
+const double kRiserRightTagGrowPitch = 15;
+
+/// The right edge of the schematic level-tag column (the left gutter less
+/// the datum's clearance): no movable tag is placed in it.
+const double kRiserLevelGutterRight = _gutterW - 12 - kRiserLevelDatumSize / 2;
+
+/// The gap between a right-hand level tag's name and its FFL.
+const String kRiserLevelTagGap = '   ';
+
+/// Consultant-draft round M (S1) — the widest a right-hand level tag runs
+/// on one line before its name wraps upward: the fan column plus a quarter
+/// of the draw band.
+const double kRiserRightTagMaxW = _fanColW + _drawW / 4;
+
+/// Consultant-draft round M (S1) — [text] word-wrapped to [maxW] at [size]
+/// ([_labelWidth]); a word wider than [maxW] stays whole on its own line,
+/// so nothing is dropped or cut. Pure.
+List<String> _wrapWords(String text, double size, double maxW) {
+  final words = text.split(' ').where((w) => w.isNotEmpty).toList();
+  if (words.isEmpty) return [text];
+  final lines = <String>[];
+  var cur = '';
+  for (final w in words) {
+    final cand = cur.isEmpty ? w : '$cur $w';
+    if (cur.isNotEmpty && _labelWidth(cand, size) > maxW) {
+      lines.add(cur);
+      cur = w;
+    } else {
+      cur = cand;
+    }
+  }
+  lines.add(cur);
+  return lines;
+}
+
+/// Consultant-draft round M (S1) — the level datum ([SchematicSymbol
+/// .levelDatum], the library's one geometry) with its apex on the floor line
+/// at ([x], [lineY]), on the annotation pen; reserved as a glyph.
+void _emitLevelDatum(
+    List<SldPrim> prims, _LabelPlacer placer, double x, double lineY) {
+  const size = kRiserLevelDatumSize;
+  // The apex is the box point (0.5, 0.9): 0.4 x size below the centre.
+  final cy = lineY - 0.4 * size;
+  for (final p in symbolSldPrims(schematicSymbol(SchematicSymbol.levelDatum),
+      cx: x, cy: cy, size: size)) {
+    if (p is SldLine) {
+      prims.add(SldLine(p.x1, p.y1, p.x2, p.y2, annotation: true));
+    }
+  }
+  placer.reserveGlyph(x - size / 2, cy - size / 2, x + size / 2, cy + size / 2);
+}
+
+/// Consultant-draft round M (S1) — the schematic riser's floor lines and level
+/// tags. Each floor (and the ATAP roof) line runs from the sheet's left edge
+/// (x 8) to the content edge; the LEFT tag hangs from it (name 10 pt bold
+/// above the FFL, `BAGIAN n/2` above a column-split part); the RIGHT tag is
+/// one line right-aligned to the content edge (bold name, an 8-unit gap, the
+/// FFL; the name alone when the building is unknown), its name wrapped
+/// upward when the line would pass [kRiserRightTagMaxW]; a level datum sits
+/// at the gutter edge and left of the right tag. Every label is reserved
+/// BEFORE any movable tag. [rightTagTop] receives each floor's right-tag top
+/// (the BRANCHES column ends above it).
+void _emitSchematicLevels({
+  required List<SldPrim> prims,
+  required _LabelPlacer placer,
+  required DrawingStrings strings,
+  required BuildingLevels? building,
+  required bool roofBand,
+  required double roofLineY,
+  required int loFloor,
+  required int hiFloor,
+  required double Function(int) bandTop,
+  required double bandH,
+  required bool plantPage,
+  required int? partOf,
+  required Map<int, double> rightTagTop,
+}) {
+  const contentMaxX = _gutterW + _drawW + _fanColW;
+  double level(double lineY, String name, String? ffl,
+      {required bool hard, int? part}) {
+    prims.add(SldLine(8, lineY, contentMaxX, lineY, weight: SldWeight.thin));
+    placer.reserveLine(8, lineY, contentMaxX, lineY);
+    if (hard) {
+      placer.reserveHardBox(
+          _gutterW, lineY - 0.25, _gutterW + _drawW, lineY + 0.25);
+    }
+    // Left: the name hangs from the line, wrapped upward to stay clear of
+    // the gutter datum; the FFL right under it, just above the line. The
+    // pitches leave room for the plot fit to grow both to the 7 pt floor.
+    const leftMaxW = _gutterW - 12 - kRiserLevelDatumSize / 2 - 4 - 8;
+    final leftLines = _wrapWords(name, 10, leftMaxW);
+    var ly = lineY - kRiserLevelNameDrop;
+    for (final l in leftLines.reversed) {
+      placer.reserve(SldLabel(8, ly, l, size: 10, bold: true));
+      ly -= kRiserLevelLinePitch;
+    }
+    if (ffl != null) {
+      placer.reserve(SldLabel(8, lineY - kRiserLevelFflDrop, ffl,
+          size: 8, role: SldRole.source));
+    }
+    if (part != null) {
+      placer.reserve(SldLabel(
+          8, ly, strings.callout(DwgText.partOf, {'n': '$part', 'm': '2'}),
+          size: 8, bold: true));
+    }
+    _emitLevelDatum(prims, placer, _gutterW - 12, lineY);
+    // Right: the datum at the line's end, the tag right-aligned before it on
+    // ONE line (name, a gap, the FFL), growing LEFT into the drawing when
+    // the plot fit enlarges it ([SldLabel.growLeft]).
+    const datumX = contentMaxX - 4 - kRiserLevelDatumSize / 2;
+    _emitLevelDatum(prims, placer, datumX, lineY);
+    const right = datumX - kRiserLevelDatumSize / 2 - 4;
+    final tail = ffl == null ? '' : '$kRiserLevelTagGap$ffl';
+    final one = '$name$tail';
+    final lines = _labelWidth(one, 8) <= kRiserRightTagMaxW
+        ? [one]
+        : () {
+            final w = _wrapWords(name, 8, kRiserRightTagMaxW);
+            return [...w.take(w.length - 1), '${w.last}$tail'];
+          }();
+    var ry = lineY - kRiserLevelFflDrop;
+    for (final l in lines.reversed) {
+      final w = _labelWidth(l, 8);
+      placer.reserve(
+          SldLabel(right - w, ry, l, size: 8, bold: true, growLeft: true));
+      ry -= kRiserRightTagGrowPitch;
+    }
+    // The tag's top at the size the plot fit may grow it to.
+    return ry + kRiserRightTagGrowPitch - kRiserRightTagGrowPitch * 0.75;
+  }
+
+  if (roofBand) {
+    level(roofLineY, strings.callout(DwgText.levelRoof),
+        fflLabel(building!.roofElevation.meters),
+        hard: false);
+  }
+  for (var f = loFloor; f <= hiFloor; f++) {
+    final yBase = bandTop(f) + bandH - 1;
+    final known = building != null && f < building.levelCount;
+    final base = known
+        ? building.floors[f].name
+        : strings.note(DwgText.levelFallback, {'n': '${f + 1}'});
+    // Drawing backlog I-2 — the plant split's own page is '<floor> - PLANT'.
+    final name = plantPage
+        ? strings.note(DwgText.levelPlantSuffix, {'name': base})
+        : base;
+    rightTagTop[f] = level(
+        yBase, name, known ? fflLabel(building.elevationOf(f).meters) : null,
+        hard: true, part: partOf);
+    // The top of the left gutter keeps the classic level-tag clearance: a
+    // movable tag (a continuation mark) parks there no more than it did when
+    // the classic name / FFL sat there, so no tag it displaces is keyed.
+    placer.reserveBox(
+        8, bandTop(f) + 7, kRiserLevelGutterRight, bandTop(f) + 36);
+  }
+}
+
 /// Consultant-draft round M — the pairs of node-symbol boxes (centre, half
 /// extent) that intersect: [SldSheet.glyphClashCount]. Order-independent.
 int _glyphClashes(List<(Offset, double)> boxes) {
-  final sorted = [...boxes]..sort((a, b) =>
-      (a.$1.dx - a.$2).compareTo(b.$1.dx - b.$2));
+  final sorted = [...boxes]
+    ..sort((a, b) => (a.$1.dx - a.$2).compareTo(b.$1.dx - b.$2));
   var n = 0;
   for (var i = 0; i < sorted.length; i++) {
     final (p, h) = sorted[i];
@@ -2372,9 +2621,8 @@ SldPrim _shiftY(SldPrim p, double dy) => switch (p) {
         SldRect(r.x, r.y + dy, r.w, r.h, weight: r.weight, role: r.role),
       final SldLabel t => SldLabel(t.x, t.y + dy, t.text,
           size: t.size, bold: t.bold, role: t.role),
-      final SldCircle c =>
-        SldCircle(c.cx, c.cy + dy, c.r,
-            weight: c.weight, role: c.role, annotation: c.annotation),
+      final SldCircle c => SldCircle(c.cx, c.cy + dy, c.r,
+          weight: c.weight, role: c.role, annotation: c.annotation),
     };
 
 /// Node ids kept when one system is focused — endpoints of that service's edges
@@ -2701,8 +2949,8 @@ List<SldLegendEntry> _fittingLegend(Network network, ServiceType? focus,
   // air service with no `SA-R1` riser id earns no key).
   for (final s in ServiceType.values) {
     if (services.contains(s) && tokens.contains(riserServiceCode(s))) {
-      out.add(SldLegendEntry(riserServiceCode(s),
-          DrawingStrings(language).serviceName(s)));
+      out.add(SldLegendEntry(
+          riserServiceCode(s), DrawingStrings(language).serviceName(s)));
     }
   }
   final keyed = {for (final e in out) e.code};
@@ -2728,7 +2976,6 @@ List<SldLegendEntry> _fittingLegend(Network network, ServiceType? focus,
   return out;
 }
 
-
 /// Re-colour a symbol-library prim list with [role] (the plan-symbol library
 /// emits geometry-only prims; the riser drawing owns the plant/source split).
 /// Normal role passes the list through untouched.
@@ -2746,9 +2993,8 @@ List<SldPrim> _withRole(List<SldPrim> prims, SldRole role) {
             annotation: l.annotation),
         final SldRect r =>
           SldRect(r.x, r.y, r.w, r.h, weight: r.weight, role: role),
-        final SldCircle c =>
-          SldCircle(c.cx, c.cy, c.r,
-              weight: c.weight, role: role, annotation: c.annotation),
+        final SldCircle c => SldCircle(c.cx, c.cy, c.r,
+            weight: c.weight, role: role, annotation: c.annotation),
         final SldLabel lb => SldLabel(lb.x, lb.y, lb.text,
             size: lb.size, bold: lb.bold, role: role),
       },
@@ -3608,8 +3854,7 @@ class _LabelPlacer {
   /// placed label, reserved ink, leader and hard box (with the placer's
   /// usual text clearance)?
   bool isClear(double x, double y, String text, double size) =>
-      _costAt(x, y, text, size, anchorX: x, anchorY: y, withLeader: false) ==
-      0;
+      _costAt(x, y, text, size, anchorX: x, anchorY: y, withLeader: false) == 0;
 
   /// Round 20 (drafting-visual-4-2) — the SECONDARY cost of the leader a slot
   /// at ([x], [y]) would need: how far it runs ALONG a reserved pipe strip
@@ -3700,8 +3945,8 @@ class _LabelPlacer {
       // A label box starts exactly AT its first glyph and the strike test
       // insets it by 0.5: one unit more on the left keeps a leader off the
       // first letter itself (a strike, not a graze).
-      if (_segmentHitsRect(ax, ay, ex, ey,
-          _LabelRect(p.minX - 1.0, p.minY, p.maxX, p.maxY))) {
+      if (_segmentHitsRect(
+          ax, ay, ex, ey, _LabelRect(p.minX - 1.0, p.minY, p.maxX, p.maxY))) {
         hard++;
       } else if (_segmentHitsRect(
           ax,

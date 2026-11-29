@@ -34,6 +34,7 @@ import 'line_weights.dart' show kLwAnnotationMm, pdfLineWidthOp;
 import 'plan_annotation_layout.dart' show planOverlapWarning;
 import 'riser_tags.dart' show riserServiceCode;
 import 'sld_plot_fit.dart';
+import 'symbol_library.dart' show kSymbolLibrary, symbolSldPrims;
 
 /// One WinAnsi text rule for every vector PDF (Round 13): see
 /// [pdfWinAnsiText] in `drawing_chrome.dart`.
@@ -533,6 +534,23 @@ String _sldPageContent({
         cs.writeln('BT /F1 7.5 Tf 0.12 0.12 0.12 rg '
             '${_n(x)} ${_n(ry)} Td '
             '(${_pdfText(w.lines[k])}) Tj ET');
+        // Consultant-draft round M — a symbol row draws its library swatch
+        // in the (blank) code's place, the same strokes the sheet draws.
+        final sym = k == 0 && e.symbolKey != null
+            ? kSymbolLibrary[e.symbolKey]
+            : null;
+        if (sym != null) {
+          const sz = 7.0;
+          final scx = x + sz / 2, scy = ry + 2.7;
+          cs.writeln('0.12 0.12 0.12 RG 0.5 w');
+          for (final q in symbolSldPrims(sym, cx: scx, cy: scy, size: sz)) {
+            // The library is y-down: mirror about the swatch centre.
+            if (q is SldLine) {
+              cs.writeln('${_n(q.x1)} ${_n(2 * scy - q.y1)} m '
+                  '${_n(q.x2)} ${_n(2 * scy - q.y2)} l S');
+            }
+          }
+        }
         row++;
       }
     }

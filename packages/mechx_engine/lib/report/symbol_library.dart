@@ -178,6 +178,11 @@ ElectricalSymbol electricalSymbolOfLoad(LoadKind k) => switch (k) {
         ElectricalSymbol.load,
     };
 
+/// Consultant-draft round M — the schematic riser's own drawing marks that
+/// stand for a MODEL element (not an annotation): the floor-level datum
+/// triangle and (stage M-4) the take-off dot.
+enum SchematicSymbol { levelDatum, takeOff }
+
 // ── Table keys ──────────────────────────────────────────────────────────────
 
 /// The table key of a component symbol.
@@ -188,6 +193,13 @@ String fixtureSymbolKey(FixtureSymbol f) => 'fixture.${f.name}';
 
 /// The table key of an electrical device symbol.
 String electricalSymbolKey(ElectricalSymbol e) => 'electrical.${e.name}';
+
+/// The table key of a schematic riser mark.
+String schematicSymbolKey(SchematicSymbol m) => 'schematic.${m.name}';
+
+/// The table entry of schematic riser mark [m].
+DrawingSymbol schematicSymbol(SchematicSymbol m) =>
+    kSymbolLibrary[schematicSymbolKey(m)]!;
 
 /// The table entry of component [c].
 DrawingSymbol componentSymbol(NodeComponent c) =>
@@ -237,6 +249,9 @@ DrawingSymbol _f(FixtureSymbol f, List<SymPrim> prims, String d) =>
 
 DrawingSymbol _e(ElectricalSymbol e, List<SymPrim> prims, String d) =>
     DrawingSymbol(electricalSymbolKey(e), prims, description: d);
+
+DrawingSymbol _s(SchematicSymbol m, List<SymPrim> prims, String d) =>
+    DrawingSymbol(schematicSymbolKey(m), prims, description: d);
 
 /// A circle with stroke letters (meter / motor / heater ...).
 List<SymPrim> _circleLetters(String t, {double r = 0.34, double h = 0.30}) =>
@@ -712,6 +727,32 @@ List<DrawingSymbol> _buildTable() => [
             SymFill([(0.44, 0.44), (0.56, 0.44), (0.56, 0.56), (0.44, 0.56)]),
           ],
           'Load point: circle with a solid centre.'),
+
+      // ── Schematic riser marks (consultant-draft round M) ───────────────
+      _s(
+          SchematicSymbol.levelDatum,
+          const [
+            SymLine(0.10, 0.10, 0.90, 0.10),
+            SymLine(0.90, 0.10, 0.50, 0.90),
+            SymLine(0.50, 0.90, 0.10, 0.10),
+          ],
+          'Floor-level datum: open triangle, apex down on the floor line '
+          '(the apex is the box point (0.5, 0.9)).'),
+      _s(
+          SchematicSymbol.takeOff,
+          const [
+            SymFill([
+              (0.50, 0.20),
+              (0.71, 0.29),
+              (0.80, 0.50),
+              (0.71, 0.71),
+              (0.50, 0.80),
+              (0.29, 0.71),
+              (0.20, 0.50),
+              (0.29, 0.29),
+            ]),
+          ],
+          'Take-off / junction: a solid dot where a branch leaves a pipe.'),
     ];
 
 // ── Stroke font (the few letters a symbol carries) ──────────────────────────
