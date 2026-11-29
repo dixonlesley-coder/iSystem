@@ -120,7 +120,7 @@ import '../../store/history_store.dart';
 import '../../store/layer_store.dart';
 import '../../store/network_store.dart';
 import '../../store/project_store.dart';
-import '../../store/reference_line_store.dart';
+import '../../store/grid_store.dart';
 import '../../store/room_air_store.dart';
 import '../../store/selection_scope.dart';
 import '../../store/selection_store.dart';
@@ -141,7 +141,6 @@ import '../electrical/electrical_export.dart'
         breakerKaByCircuit,
         containmentByCircuit,
         electricalLayoutSheetIds;
-import '../../report/reference_grid_builder.dart';
 import '../format/scale_format.dart';
 import '../shell/issued_sld_drawings.dart';
 import '../schematic/schematic_export.dart' show buildLiveRiserSheet;
@@ -2216,7 +2215,7 @@ Future<IssuedPlanSet> buildIssuedPlanSet(
         underlay: planUnderlays[sheet.id],
         minScaleDenominator: sharedPlanScale,
         edgeElevationLabels: elev0,
-        grid: buildReferenceGrid(ref.read(referenceLinesProvider), sheet.id),
+        grid: ref.read(sheetGridProvider(sheet.id)),
         edgeTags: tags0,
         nodeTags: nodeTags0,
         gravitySlope: slope0,
@@ -2407,12 +2406,10 @@ IssuedPlanSheetFiles issuedPlanSheetFiles(
     sizing: sizing,
     edgeTags: tags,
   );
-  // N4/B12: the setting-out grid from axis-aligned traced reference lines,
-  // shared by both plan formats.
-  final grid = buildReferenceGrid(
-    ref.read(referenceLinesProvider),
-    sheet.id,
-  );
+  // N4/B12 + round K: the sheet's ONE setting-out grid (the structural
+  // gridlines, else the axis-aligned traced reference lines), shared by both
+  // plan formats.
+  final grid = ref.read(sheetGridProvider(sheet.id));
   // G1/G5: the equipment tags + gravity fall, shared by both plan formats
   // (the same tokens the on-canvas plan shows).
   final nodeTags = planExportNodeTags(net, ref.read(fixtureLibraryProvider));

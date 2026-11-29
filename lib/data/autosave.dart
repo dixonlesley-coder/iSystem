@@ -21,6 +21,7 @@ import '../store/command_store.dart'
 import '../store/snap_settings_store.dart' show refLineModeProvider;
 import '../store/palette_placement_store.dart' show armedPlacementProvider;
 import '../store/fixture_library_store.dart';
+import '../store/grid_store.dart';
 import '../store/history_store.dart';
 import '../store/network_store.dart';
 import '../store/project_store.dart';
@@ -251,6 +252,8 @@ ProjectDocument buildDocument(ProviderReader read) {
     rooms: read(roomAreasProvider),
     // Traced reference lines (B12) round-trip with the project.
     referenceLines: read(referenceLinesProvider),
+    // The structural grid (round K) round-trips with the project.
+    gridLines: read(gridLinesProvider),
     // Round 28 (persist-undo-2-1 / -4) — the id counters, written only when
     // they run ahead of the live ids (a deleted top id), so a reload never
     // re-mints a deleted node / room id.
@@ -452,6 +455,10 @@ void applyDocument(ProviderReader read, ProjectDocument doc) {
   );
   // Restore traced reference lines (B12; absent on an older file ⇒ empty).
   read(referenceLinesProvider.notifier).set(doc.referenceLines);
+  // Restore the structural grid (round K; absent on an older file ⇒ empty),
+  // normalised against the loaded sheets — a duplicate-label, coincident or
+  // out-of-range entry is dropped (tolerant load).
+  read(gridLinesProvider.notifier).set(doc.gridLines, sheets: doc.sheets);
   // Drop the underlay snap caches (vector/ink/reference indices) — they are keyed
   // by sheet id / source path / reference-line ids, all of which restart
   // deterministically per project, so a new project must not inherit the previous

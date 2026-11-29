@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mechx_engine/geometry/building.dart';
 import 'package:mechx_engine/geometry/dxf_drawing.dart' show dxfUnitMetres;
 import 'package:mechx_engine/geometry/scale_calibration.dart';
+import 'package:mechx_engine/geometry/structural_grid.dart' show GridTransfer;
 import 'package:mechx_engine/units.dart';
 
 import 'floor_remap.dart';
@@ -707,6 +708,23 @@ ScaleCalibration? transferCalibration(
   final fromDxf = from.dxfPath != null, toDxf = to.dxfPath != null;
   if (!fromDxf && !toDxf) return source;
   if (fromDxf != toDxf) return null;
+  final pair = _dxfPair(from, to);
+  if (pair == null) return null;
+  final mpp =
+      source.metersPerPixel * pair.kFrom / pair.kTo * pair.unitRatio;
+  if (!mpp.isFinite || mpp <= 0) return null;
+  return ScaleCalibration(mpp);
+}
+
+/// The ONE test for "these two DXF sheets can be related through their import
+/// frames" — shared by [transferCalibration] and [gridTransferBetween], so a
+/// scale and a grid are never transferred under different rules. Returns the
+/// two content-px-per-world-unit factors and `unitRatio` = metres per drawing
+/// unit of [to] over that of [from] (1 when neither declares a unit), or null
+/// when the pair is refused: a missing frame, exactly one declared
+/// `$INSUNITS`, or two unitless frames whose extents differ by
+/// [kUnitlessFrameRatioLimit] or more.
+({double kFrom, double kTo, double unitRatio})? _dxfPair(Sheet from, Sheet to) {
   final kFrom = from.dxfContentPerWorld, kTo = to.dxfContentPerWorld;
   if (kFrom == null || kTo == null) return null;
   final uFrom = dxfUnitMetres(from.dxfInsUnits ?? 0);
@@ -724,7 +742,78 @@ ScaleCalibration? transferCalibration(
     }
   }
   final unitRatio = (uFrom != null && uTo != null) ? uTo / uFrom : 1.0;
-  final mpp = source.metersPerPixel * kFrom / kTo * unitRatio;
-  if (!mpp.isFinite || mpp <= 0) return null;
-  return ScaleCalibration(mpp);
+  return (kFrom: kFrom, kTo: kTo, unitRatio: unitRatio);
+}
+
+/// Consultant-draft round K — the map that carries a structural grid from
+/// sheet [from] to sheet [to] (`target px = source px x scale + offset`), or
+/// null when there is no honest one. `registered` says the two sheets share a
+/// frame, so the copied grid lands exactly; false means it was only SCALED
+/// about the pixel origin and may need 'Move grid'.
+///
+///  (a) the same source file and page (a sheet's own duplicate): identity;
+///  (b) two DXF sheets that pass the [transferCalibration] pair test: source
+///      px -> CAD world -> target px through each sheet's import frame — the
+///      mapping the canvas draws with (`ui/canvas/dxf_sheet_page.dart`:
+///      `x' = (x - minX) k`, `y' = (maxY - y) k`), a declared drawing unit
+///      converted between the files. Floors sharing one CAD origin register
+///      exactly;
+///  (c) otherwise, both sheets calibrated: scale by `mppFrom / mppTo` about
+///      the pixel origin (the real spacing is right, the origin is not known);
+///  (d) anything else: null.
+({GridTransfer transfer, bool registered})? gridTransferBetween(
+  Sheet from,
+  Sheet to,
+  ScaleCalibration? calFrom,
+  ScaleCalibration? calTo,
+) {
+  final fa = from.dxfFrame, fb = to.dxfFrame;
+  final sameFrame = (fa == null && fb == null) ||
+      (fa != null &&
+          fb != null &&
+          fa.minX == fb.minX &&
+          fa.minY == fb.minY &&
+          fa.maxX == fb.maxX &&
+          fa.maxY == fb.maxY);
+  final sameSource = !from.isPlaceholder &&
+      from.pdfPath == to.pdfPath &&
+      from.dxfPath == to.dxfPath &&
+      from.pageIndex == to.pageIndex &&
+      from.sizePx == to.sizePx &&
+      sameFrame;
+  if (sameSource) {
+    return (transfer: GridTransfer.identity, registered: true);
+  }
+  if (from.dxfPath != null && to.dxfPath != null) {
+    final pair = _dxfPair(from, to);
+    final fF = from.dxfFrame, fT = to.dxfFrame;
+    if (pair != null && fF != null && fT != null) {
+      // World coordinate of the target file per world coordinate of the
+      // source file: metres per source unit over metres per target unit.
+      final r = 1 / pair.unitRatio;
+      final scale = r * pair.kTo / pair.kFrom;
+      final t = GridTransfer(
+        scaleX: scale,
+        offsetX: (fF.minX * r - fT.minX) * pair.kTo,
+        scaleY: scale,
+        offsetY: (fT.maxY - fF.maxY * r) * pair.kTo,
+      );
+      if (scale.isFinite &&
+          scale > 0 &&
+          t.offsetX.isFinite &&
+          t.offsetY.isFinite) {
+        return (transfer: t, registered: true);
+      }
+    }
+  }
+  if (calFrom != null && calTo != null) {
+    final scale = calFrom.metersPerPixel / calTo.metersPerPixel;
+    if (scale.isFinite && scale > 0) {
+      return (
+        transfer: GridTransfer(scaleX: scale, scaleY: scale),
+        registered: false,
+      );
+    }
+  }
+  return null;
 }

@@ -3,6 +3,7 @@ import 'package:mechx_engine/electrical/geo_length.dart' show LayoutPos;
 import '../data/autosave.dart' show ProviderReader;
 import 'annotation_store.dart';
 import 'electrical_store.dart';
+import 'grid_store.dart';
 import 'network_store.dart';
 import 'project_store.dart';
 import 'reference_line_store.dart';
@@ -153,6 +154,13 @@ void pruneWorkOnSheets(
         if (!isGone(l.sheetId)) l,
     ]);
   }
+  final grid = read(gridLinesProvider);
+  if (grid.any((l) => isGone(l.sheetId))) {
+    read(gridLinesProvider.notifier).restoreState([
+      for (final l in grid)
+        if (!isGone(l.sheetId)) l,
+    ]);
+  }
   read(projectControllerProvider.notifier).dropCalibrationsWhere(isGone);
 }
 
@@ -177,6 +185,7 @@ Set<String> sheetIdsWithWork(ProviderReader read) {
     for (final t in read(tankAreasProvider)) t.sheetId,
     for (final m in read(measurementsProvider)) m.sheetId,
     for (final l in read(referenceLinesProvider)) l.sheetId,
+    for (final l in read(gridLinesProvider)) l.sheetId,
     // Through the notifier: the project controller calls this, and the
     // electrical project's state watches the project (a cycle otherwise).
     ...read(electricalProjectProvider.notifier).placedSheetIds(),

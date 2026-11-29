@@ -110,7 +110,8 @@ packages/mechx_engine/lib/         PURE-DART CALC ENGINE (no Flutter)
                                    curve, pressures/velocities, materials, verifyChecklist
   geometry/                        scale_calibration.dart, building.dart (floors,
                                    elevations, MountingHeights, ceiling/fixture elevations),
-                                   dxf_drawing.dart (parseDxf → DxfDrawing for the canvas background)
+                                   dxf_drawing.dart (parseDxf → DxfDrawing for the canvas background),
+                                   structural_grid.dart (GridLine, label rules, normalizedGrid)
   network/                         network.dart (NetNode w/ role+elevation+fixture+airflow,
                                    NetEdge, nodeElevation, edgeLength), pressure_solve.dart
                                    (solvePressurized upfeed + solveDownfeed roof-tank),
@@ -140,7 +141,8 @@ lib/                               FLUTTER APP
   store/                           Riverpod controllers (the app's brain):
                                    network_store (drawing + edit + undo + duplicateFloor +
                                    ortho), project_store (floors/calibration + undo),
-                                   sheets_store, selection_store, sizing_store, solve_store
+                                   sheets_store, grid_store (structural grid + sheetGridProvider),
+                                   selection_store, sizing_store, solve_store
                                    (solve/pump/fan/zones/bom/fittings/recirc), fire_store,
                                    calibration_store, app_state (brightness, schematic,
                                    feed strategy, occupancy, duct settings, load error)
@@ -347,7 +349,7 @@ result exists, so a blank launch is byte-identical (goldens shift only by the sm
 
 **Round O fix (2026-11-28)**: an electrical layout cuts the background under its symbols / tags / figures in PDF and DXF (`electricalPlanKnockoutQuads`) and, where a background would coarsen it by more than one scale rung over its devices, issues a part plan cut at a window (`electricalPlanUnderlayWindowPx`, `electricalPlanToDxf(underlayWindowPx:)`); the pipe-key table prefers a spot beside the background (`placePlanKeyTable(softAvoid:)`). Reference backgrounds: names print whole at 2.5 mm, clear of everything the issued sheets print (the export runs twice, `measureBackgroundHints` -> `ArchSheetHint`), windows fill the sheet at the content's rung with long-break lines; pre-check BG2 e / f / g.
 
-**Consultant-draft round K — structural grid (2026-11-28, in progress)**: K-1 — the pure grid model `geometry/structural_grid.dart` (`GridLine`, `GridFamily`, label rules `isValidGridLabel` / `nextGridLabel`, range rule `gridPositionAllowed`, the ONE normaliser `normalizedGrid`, `transferGrid`) and its adapter to the exporters' `ReferenceGrid` (`report/plan_setting_out.dart` `referenceGridOf`); nothing reads it yet.
+**Consultant-draft round K — structural grid (2026-11-28, in progress)**: K-1 — the pure grid model `geometry/structural_grid.dart` (`GridLine`, `GridFamily`, label rules `isValidGridLabel` / `nextGridLabel`, range rule `gridPositionAllowed`, the ONE normaliser `normalizedGrid`, `transferGrid`) and its adapter to the exporters' `ReferenceGrid` (`report/plan_setting_out.dart` `referenceGridOf`). K-2 — `store/grid_store.dart`: `gridLinesProvider` (canonical state; every intent commits only when the normaliser drops nothing, else a typed `GridRefusal` and no undo entry; `UndoDomain.gridLine`), `copyToSheets` through `gridTransferBetween` (same file / DXF frames / scale about the pixel origin), `.mechx` `gridLines` (additive, only when non-empty), and `sheetGridProvider` — the ONE grid the plan exporters read (explicit gridlines, else the axis-aligned reference lines); `duplicateSheetToFloor` is one undo step (sheet + scale + grid).
 
 ## Conventions
 

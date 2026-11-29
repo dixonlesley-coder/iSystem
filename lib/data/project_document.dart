@@ -5,6 +5,7 @@ import 'package:mechx_engine/electrical/model.dart';
 import 'package:mechx_engine/geometry/building.dart';
 import 'package:mechx_engine/geometry/dxf_drawing.dart' show DxfBounds;
 import 'package:mechx_engine/geometry/scale_calibration.dart';
+import 'package:mechx_engine/geometry/structural_grid.dart' show GridLine;
 import 'package:mechx_engine/network/network.dart';
 import 'package:mechx_engine/report/drawing_strings.dart'
     show DrawingLanguage, kDefaultDrawingLanguage;
@@ -19,6 +20,7 @@ import 'package:mechx_engine/standards/sni.dart';
 import 'package:mechx_engine/units.dart';
 
 import '../store/annotation_store.dart';
+import '../store/grid_store.dart' show gridLineFromJson, gridLineToJson;
 import '../store/models/sheet.dart';
 import '../store/reference_line_store.dart';
 import '../ui/canvas/viewport.dart';
@@ -908,6 +910,10 @@ class ProjectDocument {
   /// network; empty by default.
   final List<ReferenceLine> referenceLines;
 
+  /// Round K — the structural grid (column / row gridlines per sheet).
+  /// Additive: written only when non-empty; absent on an older file ⇒ empty.
+  final List<GridLine> gridLines;
+
   /// Optional electrical sub-model (panels + earthing system). Added in v2;
   /// null for a v1 file or a project with no electrical design yet.
   final ElectricalProject? electrical;
@@ -954,6 +960,7 @@ class ProjectDocument {
     this.tanks = const [],
     this.rooms = const [],
     this.referenceLines = const [],
+    this.gridLines = const [],
     this.assets = const {},
     this.networkNextSeq,
     this.networkTagSeq = const {},
@@ -981,6 +988,7 @@ class ProjectDocument {
         tanks: tanks,
         rooms: rooms,
         referenceLines: referenceLines,
+        gridLines: gridLines,
         assets: assets ?? this.assets,
         networkNextSeq: networkNextSeq,
         networkTagSeq: networkTagSeq,
@@ -1060,6 +1068,8 @@ class ProjectDocument {
         'rooms': [for (final r in rooms) r.toJson()],
         if (roomNextSeq != null) 'roomNextSeq': roomNextSeq,
         'referenceLines': [for (final r in referenceLines) r.toJson()],
+        if (gridLines.isNotEmpty)
+          'gridLines': [for (final g in gridLines) gridLineToJson(g)],
         if (electrical != null) 'electrical': electrical!.toJson(),
         // Embedded source plans (base64), only when present ⇒ path-only projects
         // stay byte-identical.
@@ -1232,6 +1242,17 @@ class ProjectDocument {
       for (final r in (json['referenceLines'] as List? ?? const []))
         ?ReferenceLine.fromJson(r),
     ];
+    // Structural grid (round K; additive, absent on an older file ⇒ empty).
+    // Tolerant: a malformed entry is dropped, and of entries sharing an id the
+    // first wins. Coincident / duplicate-label / out-of-range lines are
+    // dropped by the store's normaliser when the document is applied.
+    final gridLines = <GridLine>[];
+    final gridIds = <String>{};
+    final rawGrid = json['gridLines'];
+    for (final g in (rawGrid is List ? rawGrid : const [])) {
+      final line = gridLineFromJson(g);
+      if (line != null && gridIds.add(line.id)) gridLines.add(line);
+    }
     // Embedded source plans (additive; absent ⇒ empty ⇒ paths used as-is).
     final assets = <String, String>{
       for (final e in (json['assets'] as Map? ?? const {}).entries)
@@ -1256,6 +1277,7 @@ class ProjectDocument {
       tanks: tanks,
       rooms: rooms,
       referenceLines: referenceLines,
+      gridLines: gridLines,
       assets: assets,
       networkNextSeq: _seqOrNull(net['nextSeq']),
       networkTagSeq: {
