@@ -21,9 +21,10 @@ library;
 import 'dart:math' as math;
 
 import '../network/network.dart';
+import '../network/run_chain.dart' show pipeEndsOf;
 import '../sizing/network_sizing.dart';
 import 'drawing_chrome.dart';
-import 'plan_symbols.dart' show kDxfLayerGrid;
+import 'plan_symbols.dart' show kDxfLayerGrid, kDxfLayerRoomName;
 
 /// Points per paper millimetre conversion: `mm × 72 / 25.4`.
 double lwPt(double mm) => mm * 72 / 25.4;
@@ -105,20 +106,25 @@ bool planNodeIsTerminal(NetNode? n) => n != null && n.role == NodeRole.fixture;
 /// A plant node (pump, tank, air unit …).
 bool planNodeIsPlant(NetNode? n) => n != null && n.role == NodeRole.plant;
 
-/// The [PlanLineClass] of [edge] in [network] — LOCAL (its own kind, its two
-/// end nodes and its own size) and therefore order-independent; it never
-/// reads a flow:
+/// The [PlanLineClass] of [edge] in [network] — LOCAL (its own kind, the two
+/// end nodes of its PIPE and its own size) and therefore order-independent;
+/// it never reads a flow:
 ///
 /// 1. a riser → main;
 /// 2. either end a fixture / terminal node → connection;
 /// 3. either end a plant node → main;
 /// 4. a sized run in band ≥ 1 (DN > 50, duct > 250 mm) → main;
 /// 5. otherwise (incl. unsized) → branch.
+///
+/// Round L-4 — the ends are those of the bent pipe the run belongs to
+/// (`pipeEndsOf`: through its bend nodes), so every leg of one pipe strokes
+/// on ONE pen; a bend-free run reads its own two ends, as before.
 PlanLineClass planLineClassFor(
     NetEdge edge, Network network, Map<String, EdgeSizing> sizing) {
   if (edge.kind == EdgeKind.riser) return PlanLineClass.main;
-  final a = network.nodeById(edge.fromId);
-  final b = network.nodeById(edge.toId);
+  final ends = pipeEndsOf(network, edge);
+  final a = network.nodeById(ends.$1);
+  final b = network.nodeById(ends.$2);
   if (planNodeIsTerminal(a) || planNodeIsTerminal(b)) {
     return PlanLineClass.connection;
   }
@@ -151,7 +157,9 @@ String dxfClassLayerName(String baseLayer, PlanLineClass cls) => switch (cls) {
 double dxfLayerLineweightMm(String layer) {
   if (layer.endsWith(kDxfMainLayerSuffix)) return kLwMainMm;
   if (layer.endsWith(kDxfConnLayerSuffix)) return kLwConnectionMm;
-  if (layer == kDxfLayerAnno) return kLwAnnotationMm;
+  if (layer == kDxfLayerAnno || layer == kDxfLayerRoomName) {
+    return kLwAnnotationMm; // round K: room names are text only
+  }
   if (layer == kDxfLayerGrid ||
       layer == kDxfLayerDims ||
       layer == kDxfLayerUnderlay) {
@@ -161,6 +169,44 @@ double dxfLayerLineweightMm(String layer) {
   // Service layers, the neutral equipment layer, the title block (outline
   // weight), the legend (swatch weight) and the north arrow.
   return kLwBranchMm;
+}
+
+/// Round P (2026-11-28) — the four DETAIL pens of a typical installation
+/// detail (M-701 / E-701), each stated by its DXF layer suffix so the PDF
+/// stroke and the DXF layer read one class: the subject pipe / equipment
+/// main, structure (slab, wall, plinth) branch, symbols and fittings
+/// connection, hatch background. (Leaders, dimension lines, centre lines
+/// and bubbles are annotation lines, on the sheet's text layer.)
+enum DetailPen {
+  main('-DETL-MAIN', kLwMainMm),
+  medium('-DETL-MEDM', kLwBranchMm),
+  fine('-DETL-FINE', kLwConnectionMm),
+  pattern('-DETL-PATT', kLwBackgroundMm);
+
+  const DetailPen(this.suffix, this.mm);
+
+  /// The DXF layer suffix (`<discipline>-DETL-...`).
+  final String suffix;
+
+  /// The pen weight (paper mm).
+  final double mm;
+}
+
+/// Round P — the detail layer of [pen] in the [discipline] namespace
+/// (`M` / `F` / `E`): `M-DETL-MAIN`, `F-DETL-PATT`, ...
+String detailLayerName(String discipline, DetailPen pen) =>
+    '$discipline${pen.suffix}';
+
+/// Round P — the pen (paper mm) a typical-detail [layer] strokes at: 0.50 /
+/// 0.35 / 0.25 / 0.13 for a name ending `-DETL-MAIN` / `-DETL-MEDM` /
+/// `-DETL-FINE` / `-DETL-PATT`; null for every other layer (so no existing
+/// sheet, which never names a `-DETL-` layer, changes a byte).
+double? sldDetailLayerPenMm(String? layer) {
+  if (layer == null) return null;
+  for (final p in DetailPen.values) {
+    if (layer.endsWith(p.suffix)) return p.mm;
+  }
+  return null;
 }
 
 /// The `999` comment block stating each of [layers]' pen weight —

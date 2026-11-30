@@ -1,0 +1,214 @@
+# Consultant-draft round N-1 — issued-surface literals that are NOT
+# printed language (`file | literal | reason`). A stale or reason-less
+# entry fails the source guard.
+drawing_chrome | << /Length {} >>\nstream\n{}\nendstream | PDF file syntax
+drawing_chrome | << /Type /Catalog /Pages 2 0 R >> | PDF file syntax
+drawing_chrome | << /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >> | PDF file syntax
+drawing_chrome | << /Type /Page /Parent 2 0 R /MediaBox [0 0 {} {}] /Resources << /Font << /F1 5 0 R >> {}>> /Contents 4 0 R >> | PDF file syntax
+drawing_chrome | << /Type /Pages /Kids [3 0 R] /Count 1 >> | PDF file syntax
+drawing_chrome | << /Type /XObject /Subtype /Image /Width {} /Height {} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /FlateDecode /Length {} >>\nstream\n | PDF file syntax
+drawing_chrome | ADDRESS | title-block row key (titleBlockRows; printed through titleBlockLabel)
+drawing_chrome | APPROVED | title-block row key (titleBlockRows; printed through titleBlockLabel)
+drawing_chrome | CHECKED | title-block row key (titleBlockRows; printed through titleBlockLabel)
+drawing_chrome | CIRCLE | DXF group value (entity / table / linetype keyword)
+drawing_chrome | CLIENT | title-block row key (titleBlockRows; printed through titleBlockLabel)
+drawing_chrome | CONSULTANT | title-block row key (titleBlockRows; printed through titleBlockLabel)
+drawing_chrome | CONTINUOUS | DXF group value (entity / table / linetype keyword)
+drawing_chrome | DASHDOT | DXF group value (entity / table / linetype keyword)
+drawing_chrome | DASHED | DXF group value (entity / table / linetype keyword)
+drawing_chrome | DATE | title-block row key (titleBlockRows; printed through titleBlockLabel)
+drawing_chrome | DRAWN | title-block row key (titleBlockRows; printed through titleBlockLabel)
+drawing_chrome | ENDSEC | DXF group value (entity / table / linetype keyword)
+drawing_chrome | ENDTAB | DXF group value (entity / table / linetype keyword)
+drawing_chrome | F-HYD-PIPE | DXF layer name
+drawing_chrome | F-SPR-PIPE | DXF layer name
+drawing_chrome | G-ANNO-DIMS | DXF layer name
+drawing_chrome | G-ANNO-LEGN | DXF layer name
+drawing_chrome | G-ANNO-NRTH | DXF layer name
+drawing_chrome | G-ANNO-SCAL | DXF layer name
+drawing_chrome | G-ANNO-TEXT | DXF layer name
+drawing_chrome | G-ANNO-TTLB | DXF layer name
+drawing_chrome | G-ANNO-UNDR | DXF layer name
+drawing_chrome | LAYER | DXF group value (entity / table / linetype keyword)
+drawing_chrome | LINE | DXF group value (entity / table / linetype keyword)
+drawing_chrome | LTYPE | DXF group value (entity / table / linetype keyword)
+drawing_chrome | M-HVAC-EXHS | DXF layer name
+drawing_chrome | M-HVAC-RETN | DXF layer name
+drawing_chrome | M-HVAC-SUPP | DXF layer name
+drawing_chrome | OWNER | title-block row key (titleBlockRows; printed through titleBlockLabel)
+drawing_chrome | P-SAN-PIPE | DXF layer name
+drawing_chrome | P-SAN-VENT | DXF layer name
+drawing_chrome | P-STM-PIPE | DXF layer name
+drawing_chrome | PROJECT | title-block row key (titleBlockRows; printed through titleBlockLabel)
+drawing_chrome | SCALE | title-block row key (titleBlockRows; printed through titleBlockLabel)
+drawing_chrome | SECTION | DXF group value (entity / table / linetype keyword)
+drawing_chrome | SHEET | title-block row key (titleBlockRows; printed through titleBlockLabel)
+drawing_chrome | SOLID | DXF group value (entity / table / linetype keyword)
+drawing_chrome | STATUS | title-block row key (titleBlockRows; printed through titleBlockLabel)
+drawing_chrome | TABLE | DXF group value (entity / table / linetype keyword)
+drawing_chrome | TABLES | DXF group value (entity / table / linetype keyword)
+drawing_chrome | TEXT | DXF group value (entity / table / linetype keyword)
+drawing_chrome | TITLE | title-block row key (titleBlockRows; printed through titleBlockLabel)
+drawing_chrome | \nendobj\n | PDF file syntax
+drawing_chrome | \nendstream | PDF file syntax
+drawing_chrome | legend | legacy DXF layer name
+drawing_chrome | north | legacy DXF layer name
+drawing_chrome | rgbPixels must be width × height × 3 bytes of RGB8 | error message (throw / assert)
+drawing_chrome | scale | legacy DXF layer name
+drawing_chrome | startxref\n{}\n%%EOF\n | PDF file syntax
+drawing_chrome | title | legacy DXF layer name
+drawing_chrome | trailer\n<< /Size {} /Root 1 0 R >>\n | PDF file syntax
+drawing_chrome | xref\n0 {}\n | PDF file syntax
+dxf_export | $ACADVER | DXF group value (entity / table / linetype keyword)
+dxf_export | $LTSCALE | DXF group value (entity / table / linetype keyword)
+dxf_export | 999\nMECHX-TABLES\n | DXF header / comment group
+dxf_export | 999\nMECHX-UNDERLAY\n | DXF header / comment group
+dxf_export | CIRCLE | DXF group value (entity / table / linetype keyword)
+dxf_export | CONTINUOUS | DXF group value (entity / table / linetype keyword)
+dxf_export | DASHDOT | DXF group value (entity / table / linetype keyword)
+dxf_export | DASHED | DXF group value (entity / table / linetype keyword)
+dxf_export | ENDSEC | DXF group value (entity / table / linetype keyword)
+dxf_export | ENTITIES | DXF group value (entity / table / linetype keyword)
+dxf_export | HEADER | DXF group value (entity / table / linetype keyword)
+dxf_export | LINE | DXF group value (entity / table / linetype keyword)
+dxf_export | M-EQPM-NCON | DXF layer name
+dxf_export | SECTION | DXF group value (entity / table / linetype keyword)
+dxf_export | SETTING-OUT placed={} skipped={} | DXF 999 comment (machine-read count)
+dxf_export | TEXT | DXF group value (entity / table / linetype keyword)
+electrical_dxf_export | 0\nSECTION\n2\nHEADER\n9\n\$ACADVER\n1\nAC1009\n0\nENDSEC\n | DXF header / comment group
+electrical_dxf_export | CIRCLE | DXF group value (entity / table / linetype keyword)
+electrical_dxf_export | CONTINUOUS | DXF group value (entity / table / linetype keyword)
+electrical_dxf_export | DASHDOT | DXF group value (entity / table / linetype keyword)
+electrical_dxf_export | DASHED | DXF group value (entity / table / linetype keyword)
+electrical_dxf_export | E-BREAKER | DXF layer name
+electrical_dxf_export | E-ESSENTIAL | DXF layer name
+electrical_dxf_export | E-FEEDER | DXF layer name
+electrical_dxf_export | E-FRAME | DXF layer name
+electrical_dxf_export | E-TEXT | DXF layer name
+electrical_dxf_export | ENDSEC | DXF group value (entity / table / linetype keyword)
+electrical_dxf_export | ENTITIES | DXF group value (entity / table / linetype keyword)
+electrical_dxf_export | F-DETAIL | DXF layer name
+electrical_dxf_export | F-FRAME | DXF layer name
+electrical_dxf_export | F-TEXT | DXF layer name
+electrical_dxf_export | LINE | DXF group value (entity / table / linetype keyword)
+electrical_dxf_export | M-DETAIL | DXF layer name
+electrical_dxf_export | M-FRAME | DXF layer name
+electrical_dxf_export | M-TEXT | DXF layer name
+electrical_dxf_export | PROJECT | title-block row key passed to titleBlockLabelText
+electrical_dxf_export | SECTION | DXF group value (entity / table / linetype keyword)
+electrical_dxf_export | TEXT | DXF group value (entity / table / linetype keyword)
+electrical_dxf_export | TITLE | title-block row key passed to titleBlockLabelText
+electrical_dxf_export | electricalSldToDxf needs either a prebuilt sheet or project+result | error message (throw / assert)
+electrical_dxf_export | oneline | DXF layer name
+electrical_pagination | iSystem electrical building riser | PDF /Title metadata (not printed)
+electrical_pagination | iSystem electrical single-line (overview) | PDF /Title metadata (not printed)
+electrical_pdf_export | << /Length {} >>\nstream\n{}\nendstream | PDF file syntax
+electrical_pdf_export | << /Type /Catalog /Pages 2 0 R >> | PDF file syntax
+electrical_pdf_export | << /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >> | PDF file syntax
+electrical_pdf_export | << /Type /Page /Parent 2 0 R /MediaBox [0 0 {} {}] /Resources << /Font << /F1 {} 0 R >> >> /Contents {} 0 R >> | PDF file syntax
+electrical_pdf_export | << /Type /Pages /Kids [{}] /Count {} >> | PDF file syntax
+electrical_pdf_export | \nendobj\n | PDF file syntax
+electrical_pdf_export | electricalSldToPdf needs either a prebuilt sheet or project+result | error message (throw / assert)
+electrical_pdf_export | iSystem electrical single-line | PDF /Title metadata (not printed)
+electrical_pdf_export | iSystem single-line | PDF /Title metadata (not printed)
+electrical_pdf_export | startxref\n{}\n%%EOF\n | PDF file syntax
+electrical_pdf_export | trailer\n<< /Size {} /Root 1 0 R >>\n | PDF file syntax
+electrical_pdf_export | xref\n0 {}\n | PDF file syntax
+electrical_plan_export | %%MECHX-ELEC-UNDERLAY%% | internal marker comment (not printed)
+electrical_plan_export | 0\nSECTION\n2\nHEADER\n9\n\$ACADVER\n1\nAC1009\n{}0\nENDSEC\n | DXF header / comment group
+electrical_plan_export | 999\n%%MECHX-ELEC-UNDERLAY%%\n | DXF header / comment group
+electrical_plan_export | CIRCLE | DXF group value (entity / table / linetype keyword)
+electrical_plan_export | CONTINUOUS | DXF group value (entity / table / linetype keyword)
+electrical_plan_export | DASHDOT | DXF group value (entity / table / linetype keyword)
+electrical_plan_export | ENDSEC | DXF group value (entity / table / linetype keyword)
+electrical_plan_export | ENTITIES | DXF group value (entity / table / linetype keyword)
+electrical_plan_export | LINE | DXF group value (entity / table / linetype keyword)
+electrical_plan_export | PROJECT | title-block row key passed to titleBlockLabelText
+electrical_plan_export | SECTION | DXF group value (entity / table / linetype keyword)
+electrical_plan_export | TEXT | DXF group value (entity / table / linetype keyword)
+electrical_plan_export | TITLE | title-block row key passed to titleBlockLabelText
+equipment_schedule | date | report string-table placeholder name
+equipment_schedule | fixtures | report string-table placeholder name
+equipment_schedule | name | report string-table placeholder name
+equipment_schedule | phases | report string-table placeholder name
+equipment_schedule | recovery | report string-table placeholder name
+equipment_schedule | storage | report string-table placeholder name
+equipment_schedule | system | report string-table placeholder name
+equipment_schedule | tag,category,service,duty,size,model_spec,qty\n | CSV column header (data file, not a drawing)
+equipment_schedule | tank | report string-table placeholder name
+plan_detail | letter | string-table placeholder name
+plan_detail | sheet | string-table placeholder name
+plan_pdf_export | %%MECHX-UNDERLAY%% | internal marker comment (not printed)
+plan_symbols | A-AREA-IDEN | DXF layer name
+plan_symbols | G-ANNO-GRID | DXF layer name
+plan_symbols | hazard | string-table placeholder name
+plan_symbols | slope | string-table placeholder name
+plan_symbols | where | string-table placeholder name
+riser_tags | ^(?:basement|b)\s*(\d+)$ | parser of user floor names
+riser_tags | ^lantai\s*(\d+)$ | parser of user floor names
+riser_tags | atap | parser of user floor names
+riser_tags | dasar | parser of user floor names
+riser_tags | ground | parser of user floor names
+riser_tags | ground floor | parser of user floor names
+riser_tags | lantai atap | parser of user floor names
+riser_tags | lantai dasar | parser of user floor names
+riser_tags | namedLevelCodes | data key
+riser_tags | roof | parser of user floor names
+sld_export | iSystem single-line | PDF /Title metadata (not printed)
+riser_tags | HVAC | riser-system file code (`<stem>-m205-HVAC-riser-sld`), the same in every language
+electrical_sld_drawing | breaker | placeholder name of a drawing-string entry (DwgText args map key)
+electrical_sld_drawing | chem | placeholder name of a drawing-string entry (DwgText args map key)
+electrical_sld_drawing | demand | placeholder name of a drawing-string entry (DwgText args map key)
+electrical_sld_drawing | inst | placeholder name of a drawing-string entry (DwgText args map key)
+electrical_sld_drawing | load | placeholder name of a drawing-string entry (DwgText args map key)
+electrical_sld_drawing | name | placeholder name of a drawing-string entry (DwgText args map key)
+electrical_sld_drawing | names | placeholder name of a drawing-string entry (DwgText args map key)
+electrical_sld_drawing | sources | placeholder name of a drawing-string entry (DwgText args map key)
+electrical_sld_drawing | system | placeholder name of a drawing-string entry (DwgText args map key)
+electrical_sld_drawing | range | placeholder name of a drawing-string entry (DwgText args map key)
+electrical_sld_drawing | from | placeholder name of a drawing-string entry (DwgText args map key)
+electrical_sld_drawing | mvMain | source-spine node kind (data key, not printed)
+electrical_sld_drawing | supply | source-spine node kind (data key, not printed)
+electrical_sld_drawing | transformer | source-spine node kind (data key, not printed)
+electrical_sld_drawing | service-capacity-below-demand | warning code the shortfall note gates on (not printed)
+electrical_sld_drawing | \bundiv\b | legend-trigger regex over the untranslated token undiv
+electrical_sld_drawing | TRAFO | equipment tag prefix of a section transformer (TRAFO-n, like TX-n), the same in every language
+mechanical_sld_drawing | PUMP | valve-train glyph token (kPumpSetValveTrain; the pump symbol, never printed)
+mechanical_sld_drawing | a system sheet (services) is never also a one-service focus | error message (throw / assert)
+mechanical_sld_drawing | name | placeholder name of a drawing-string entry (DwgText args map key)
+sld_export | iSystem single-line | PDF /Title metadata (not printed)
+plan_symbols | water closet | English side of the fixture-code name pair (kFixturePlanCodeNames; printed through DrawingStrings.fixtureName, the Indonesian side kDrawingFixtureNamesId)
+plan_symbols | urinal | English side of the fixture-code name pair (kFixturePlanCodeNames; printed through DrawingStrings.fixtureName, the Indonesian side kDrawingFixtureNamesId)
+plan_symbols | lavatory | English side of the fixture-code name pair (kFixturePlanCodeNames; printed through DrawingStrings.fixtureName, the Indonesian side kDrawingFixtureNamesId)
+plan_symbols | shower | English side of the fixture-code name pair (kFixturePlanCodeNames; printed through DrawingStrings.fixtureName, the Indonesian side kDrawingFixtureNamesId)
+plan_symbols | bathtub | English side of the fixture-code name pair (kFixturePlanCodeNames; printed through DrawingStrings.fixtureName, the Indonesian side kDrawingFixtureNamesId)
+plan_symbols | kitchen sink | English side of the fixture-code name pair (kFixturePlanCodeNames; printed through DrawingStrings.fixtureName, the Indonesian side kDrawingFixtureNamesId)
+plan_symbols | hose bibb | English side of the fixture-code name pair (kFixturePlanCodeNames; printed through DrawingStrings.fixtureName, the Indonesian side kDrawingFixtureNamesId)
+plan_symbols | floor drain | English side of the fixture-code name pair (kFixturePlanCodeNames; printed through DrawingStrings.fixtureName, the Indonesian side kDrawingFixtureNamesId)
+plan_symbols | hydrant box | English side of the fixture-code name pair (kFixturePlanCodeNames; printed through DrawingStrings.fixtureName, the Indonesian side kDrawingFixtureNamesId)
+plan_symbols | hose reel | English side of the fixture-code name pair (kFixturePlanCodeNames; printed through DrawingStrings.fixtureName, the Indonesian side kDrawingFixtureNamesId)
+plan_detail_sheet | floors | placeholder name of a drawing-string entry (DwgText args map key)
+electrical_plan_export | name | placeholder name of a drawing-string entry (DwgText args map key)
+drawing_chrome | Dash dot _ . _ . | DXF LTYPE description (group 3; not printed on the sheet)
+drawing_chrome | Dashed __ __ __ | DXF LTYPE description (group 3; not printed on the sheet)
+drawing_chrome | Solid line | DXF LTYPE description (group 3; not printed on the sheet)
+cover_sheet | FDMP | drafting code of the fire damper (componentLegendCode), a legend CODE not a word
+equipment_schedule | detuned | report string-table placeholder name
+equipment_schedule | steps | report string-table placeholder name
+general_notes | {legend} | drawing-string placeholder name (filled with the legend sheet number)
+typical_details | pipeHanger | .mechx storage token of a typical detail
+typical_details | sleeveFireStop | .mechx storage token of a typical detail
+typical_details | floorDrainTrap | .mechx storage token of a typical detail
+typical_details | pumpSet | .mechx storage token of a typical detail
+typical_details | firePumpSet | .mechx storage token of a typical detail
+typical_details | storageTank | .mechx storage token of a typical detail
+typical_details | hydrantBox | .mechx storage token of a typical detail
+typical_details | sprinklerHead | .mechx storage token of a typical detail
+typical_details | panelEarthing | .mechx storage token of a typical detail
+typical_details | auto | .mechx storage token of a typical-detail mode
+typical_details | always | .mechx storage token of a typical-detail mode
+typical_details | never | .mechx storage token of a typical-detail mode
+typical_details | typical detail callouts overrun their column | StateError message (layout defect caught by test, never printed)
+typical_details | typical detail table overruns its caption | StateError message (layout defect caught by test, never printed)
+typical_details | schedule | drawing-string placeholder name (filled with the equipment schedule number)
+general_notes | sheets | drawing-string placeholder name (filled with the typical-detail sheet numbers)

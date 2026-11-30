@@ -28,9 +28,11 @@ import 'drawing_chrome.dart';
 import 'line_weights.dart';
 import 'plan_annotation_layout.dart';
 import 'plan_detail.dart';
-import 'plan_detail_sheet.dart' show planDetailCaptionMm, planDetailSheetPlot;
+import 'plan_detail_sheet.dart'
+    show planDetailCaptionMm, planDetailSheetPlot, planUnderlaySegmentsPx;
 import 'plan_symbols.dart';
 import 'sld_sheet.dart';
+import 'symbol_library.dart';
 
 /// Per-service stroke colour as RGB in the 0..1 range (no Flutter `Color`).
 /// Delegates to the ONE shared `serviceChromeColor` table (E2) — matches
@@ -62,11 +64,16 @@ String _n(double v) => v.toStringAsFixed(2);
 String _fs(double v) =>
     (v - v.roundToDouble()).abs() < 1e-6 ? '${v.round()}' : _n(v);
 
-/// N4 grid bubble radius (points) and the strip it occupies beyond the fitted
-/// extent: the bubble centre sits `r + 2` off the line end, so its far edge is
-/// `2r + 2` = 20 pt out.
-const double _kGridBubbleR = 9.0;
-const double _kGridBubblePad = 2 * _kGridBubbleR + 2;
+/// N4 — the strip (points) the grid bubbles occupy beyond the fitted extent:
+/// the bubble centre sits `r + 2` off the line end, so its far edge is
+/// `2r + 2` out (20 pt at the 9 pt radius of one- and two-character labels;
+/// round K: more when a label is wider, [planGridBubbleRadiusMm]).
+///
+/// Round K fix — this is what the FIT reserves ([planGridFitReserveMm]): on
+/// an issued sheet the bubbles stand in the fit margin, so only the strip's
+/// excess over that margin is taken from the viewport.
+double _gridBubblePad(ReferenceGrid? grid, {required bool issued}) =>
+    planGridFitReserveMm(grid, issued: issued) / kPlanPaperMmPerPt;
 
 /// The plan sheet's fit (shared by [planToPdf] and
 /// [planPlottedScaleDenominator]): the page, the fitted sheet-pixel extent
@@ -100,7 +107,9 @@ const double _kGridBubblePad = 2 * _kGridBubbleR + 2;
   bool strip,
   ({double x, double y}) legendOrigin,
   ({double x, double y}) scaleBarAt,
+  ({double x, double y}) northAt,
   LabelBox? keyStrip,
+  LabelBox? viewport,
 }) _planSheetFit({
   required Network net,
   required String sheetId,
@@ -138,7 +147,7 @@ const double _kGridBubblePad = 2 * _kGridBubbleR + 2;
   // spans the whole building while one service's network covers part of it, so
   // EVERY axis joins the fit (else an axis beyond the network lands off the
   // sheet, and row/column lines — drawn across the fitted extent — stop short
-  // of the axes they should cross). Its bubbles hang [_kGridBubblePad] points
+  // of the axes they should cross). Its bubbles hang [_gridBubblePad] points
   // above / left of the extent, reserved from the fit area below. No grid ⇒
   // byte-identical.
   final hasGrid = grid != null && !grid.isEmpty && hasContent;
@@ -152,7 +161,7 @@ const double _kGridBubblePad = 2 * _kGridBubbleR + 2;
       maxY = math.max(maxY, ay.position);
     }
   }
-  final gridPad = hasGrid ? _kGridBubblePad : 0.0;
+  final gridPad = hasGrid ? _gridBubblePad(grid, issued: strip) : 0.0;
   final hasChrome = chrome != null && !chrome.isEmpty;
   // The title block's TITLE/DATE rows fall back to this function's own
   // sheet-name/date params, so the issued sheet never loses them.
@@ -179,24 +188,27 @@ const double _kGridBubblePad = 2 * _kGridBubbleR + 2;
   // overprinted: the NORTH arrow (top-right) takes a right-hand column out of
   // the fit width, and the bottom band reserves the taller of the title block
   // and the LEGEND (bottom-left, growing one row per service).
-  final northBox = hasChrome
-      ? pdfNorthArrowBox(cx: pageW - margin - 18, cy: pageH - margin - 40)
-      : null;
   // Consultant-draft round H — on an issued sheet the legend, its notes and
   // the scale bar stack in the right-hand strip above the title block
   // (bottom up: title block, scale bar, legend); the drawing viewport takes
-  // the frame left of the strip, full height.
+  // the frame left of the strip, full height. Round N-7 — the anchors come
+  // from the ONE [issuedStripLayout] (the electrical layout reads it too);
+  // the north arrow stands at the strip's top left, inside the frame.
   final stripX0 = pageW - margin - kSheetStripW;
-  const stripScaleBarH = 30.0;
-  final scaleBarAt = strip
-      ? (x: stripX0 + kSheetStripW / 2 - 10, y: margin + blockH + 18)
-      : (x: pageW / 2, y: hasChrome ? margin + kScaleBarFrameInset : margin);
-  final legendOrigin = strip
-      ? (
-          x: stripX0 + kLegendFrameInset,
-          y: margin + blockH + stripScaleBarH + 10,
-        )
-      : (x: margin + kLegendFrameInset, y: margin + 28);
+  final stripLayout = strip
+      ? issuedStripLayout(
+          pageW: pageW, pageH: pageH, margin: margin, blockH: blockH)
+      : null;
+  final northAt = stripLayout?.northAt ??
+      (x: pageW - margin - 18, y: pageH - margin - 40);
+  final northBox = hasChrome
+      ? stripLayout?.northBox ??
+          pdfNorthArrowBox(cx: northAt.x, cy: northAt.y)
+      : null;
+  final scaleBarAt = stripLayout?.scaleBarAt ??
+      (x: pageW / 2, y: hasChrome ? margin + kScaleBarFrameInset : margin);
+  final legendOrigin = stripLayout?.legendOrigin ??
+      (x: margin + kLegendFrameInset, y: margin + 28);
   final legendBox = hasChrome
       ? pdfLegendBox(chrome,
           originX: legendOrigin.x,
@@ -219,20 +231,17 @@ const double _kGridBubblePad = 2 * _kGridBubbleR + 2;
   final availH = pageH - 2 * margin - bandH - gridPad;
   // Round H — the strip room between the legend's top and the north arrow
   // a pipe-key table may take (null when there is none to speak of).
-  final keyTop = (northBox?.minY ?? pageH - margin) - 6;
-  final keyBottom = (legendBox?.maxY ?? margin + blockH) + 8;
-  final keyStrip = strip && keyTop - keyBottom > 40
-      ? (
-          minX: stripX0,
-          minY: keyBottom,
-          maxX: pageW - margin - 2,
-          maxY: keyTop,
-        )
-      : null;
+  final keyStrip = stripLayout == null
+      ? null
+      : issuedStripKeyRoom(stripLayout,
+          margin: margin, blockH: blockH, legendTop: legendBox?.maxY);
   var scale = 1.0;
   if (spanX > 0 || spanY > 0) {
-    final sx = spanX > 0 ? availW / spanX : double.infinity;
-    final sy = spanY > 0 ? availH / spanY : double.infinity;
+    // Round L fix — an issued sheet keeps [kIssuedPlanFitMarginPt] clear
+    // all round when the scale is chosen (never hard against the frame).
+    final fitPad = strip ? 2 * kIssuedPlanFitMarginPt : 0.0;
+    final sx = spanX > 0 ? (availW - fitPad) / spanX : double.infinity;
+    final sy = spanY > 0 ? (availH - fitPad) / spanY : double.infinity;
     scale = math.min(sx, sy);
     if (!scale.isFinite || scale <= 0) scale = 1.0;
   } else if (strip && hasContent && metersPerPixel != null) {
@@ -331,7 +340,18 @@ const double _kGridBubblePad = 2 * _kGridBubbleR + 2;
     strip: strip,
     legendOrigin: legendOrigin,
     scaleBarAt: scaleBarAt,
+    northAt: northAt,
     keyStrip: keyStrip,
+    // Round K fix — the framed sheet's viewport (the frame, left of the
+    // right-hand strip on an issued sheet): a key-table block stays in it.
+    viewport: hasChrome
+        ? (
+            minX: margin,
+            minY: margin,
+            maxX: strip ? stripX0 - kSheetStripGap : pageW - margin,
+            maxY: pageH - margin,
+          )
+        : null,
   );
 }
 
@@ -361,7 +381,12 @@ PlanSheetPlot? planSheetPlot({
   PlanFixedFit? fixedFit,
   List<LabelBox> extraOccupiedPx = const [],
   bool inlineServiceCodes = false,
+  // Round K — the flag the PDF is issued with (its legend note joins the
+  // fit, so the frame handed to the DXF is the PDF's).
+  bool settingOut = false,
 }) {
+  chrome = planSettingOutChrome(chrome,
+      settingOut: settingOut, grid: grid, metersPerPixel: metersPerPixel);
   final f = _planSheetFit(
       inlineServiceCodes: inlineServiceCodes,
       net: net,
@@ -409,6 +434,7 @@ PlanSheetPlot? planSheetPlot({
       pointsPerMeter: f.pointsPerMeter,
       extent: (minX: f.minX, minY: f.minY, maxX: f.maxX, maxY: f.maxY),
       keyStripPt: f.keyStrip,
+      viewportPt: f.viewport,
       occupiedPt: [
         ...f.occupied,
         // The same mapping `_planPdfBuild` gives its extraOccupiedPx.
@@ -522,8 +548,14 @@ Uint8List planToPdf({
   List<LabelBox> keyTableAvoidPx = const [],
   bool inlineServiceCodes = false,
   bool inlineCodesOnePerChain = false,
+  bool settingOut = false,
+  List<PlanRoomTag> rooms = const [],
+  List<PlanGridWindow> gridWindows = const [],
 }) =>
     _planPdfBuild(
+      settingOut: settingOut,
+      rooms: rooms,
+      gridWindows: gridWindows,
       inlineServiceCodes: inlineServiceCodes,
       inlineCodesOnePerChain: inlineCodesOnePerChain,
       net: net,
@@ -584,6 +616,9 @@ List<PlanDetailCallout> planSheetDetails({
   Map<String, String>? nodeTags,
   double? gravitySlope,
   bool inlineServiceCodes = false,
+  // Round K — the SAME flag the sheet is issued with: with it on the legacy
+  // riser ties are retired, so they are not counted in these probes either.
+  bool settingOut = false,
 }) {
   if (metersPerPixel == null || metersPerPixel <= 0) return const [];
   final area = planDetailDrawingAreaMm(
@@ -592,6 +627,33 @@ List<PlanDetailCallout> planSheetDetails({
       dateString: dateString,
       chrome: chrome,
       paper: paper);
+  final floorRunsPx = <({double x1, double y1, double x2, double y2})>[
+    for (final e in net.edges)
+      if (e.kind == EdgeKind.run)
+        if ((net.nodeById(e.fromId), net.nodeById(e.toId))
+            case (final NetNode a, final NetNode c)
+            when a.sheetId == sheetId &&
+                c.sheetId == sheetId &&
+                a.floorIndex == floorIndex &&
+                c.floorIndex == floorIndex)
+          (x1: a.x, y1: a.y, x2: c.x, y2: c.y),
+  ];
+  // Round L fix — a riser marker is a drawn symbol too (never cut).
+  final riserEndIds = <String>{
+    for (final e in net.edges)
+      if (e.kind != EdgeKind.run) ...[e.fromId, e.toId],
+  };
+  // Round L fix — identical units on one floor get identical windows.
+  final floorNodeKeys = <({double x, double y, String key})>[
+    for (final nd in net.nodes)
+      if (nd.sheetId == sheetId && nd.floorIndex == floorIndex)
+        (
+          x: nd.x,
+          y: nd.y,
+          key: '${nd.role.name}|${nd.fixture?.name}|${nd.customFixtureId}|'
+              '${nd.component?.name}'
+        ),
+  ];
   ({List<PlanDetailCallout> d, int mainOverlap}) run(List<double> factors) {
     var details = <PlanDetailCallout>[];
     for (var pass = 0; pass < 6; pass++) {
@@ -617,6 +679,7 @@ List<PlanDetailCallout> planSheetDetails({
         gravitySlope: gravitySlope,
         details: details,
         layoutOnly: true,
+        settingOut: settingOut,
       );
       final ann = r.ann;
       final n = r.scaleDenominator;
@@ -633,7 +696,7 @@ List<PlanDetailCallout> planSheetDetails({
       List<LabelBox>? rects;
       var bestN = 0;
       for (final f in factors) {
-        final r = planDetailClusterRects(
+        final r = planDetailCongruentRects(planDetailClusterRects(
           seeds: seeds,
           elements: ann.elementAnchorsPx,
           linkPx: kPlanDetailLinkMm * pxPerMm * f,
@@ -645,12 +708,17 @@ List<PlanDetailCallout> planSheetDetails({
             for (final nd in net.nodes)
               if (nd.sheetId == sheetId &&
                   nd.floorIndex == floorIndex &&
-                  (nd.component == NodeComponent.pump ||
-                      nd.component == NodeComponent.boosterSet))
+                  (nd.component != null ||
+                      nd.fixture != null ||
+                      nd.customFixtureId != null ||
+                      riserEndIds.contains(nd.id)))
                 (x: nd.x, y: nd.y),
           ],
           nodeRadiusPx: kPlanGlyphClearMm * pxPerMm,
-        );
+          // Round L fix — no boundary rides on a parallel run.
+          runsPx: floorRunsPx,
+          runClearPx: kPlanDetailRunClearMm * pxPerMm,
+        ), nodes: floorNodeKeys);
         final n = planDetailPack(sizesM: [
           for (final b in r)
             (
@@ -688,7 +756,9 @@ List<PlanDetailCallout> planSheetDetails({
         areaMm: area,
         edgeTags: edgeTags,
         edgeElevationLabels: edgeElevationLabels,
-        language: chrome?.language ?? kDefaultDrawingLanguage);
+        language: chrome?.language ?? kDefaultDrawingLanguage,
+        // Round K-5 — the windows' grid bubbles are marks every tag avoids.
+        grid: grid);
     final overlap = _planPdfBuild(
     inlineServiceCodes: inlineServiceCodes,
       net: plot.net,
@@ -713,6 +783,8 @@ List<PlanDetailCallout> planSheetDetails({
       keyTableAvoidPx: plot.keyTableAvoidPx,
       fixedFit: const PlanFixedFit(),
       layoutOnly: true,
+      settingOut: settingOut,
+      gridWindows: plot.gridWindows,
     ).ann.overlapCount;
     return (
       overlap: overlap,
@@ -723,33 +795,6 @@ List<PlanDetailCallout> planSheetDetails({
   // Each candidate link schedule is laid out to the end; the one whose plan
   // AND detail sheet place the most labels clear wins (then the larger
   // detail scale, then the earlier schedule) — deterministic.
-  ({List<PlanDetailCallout> d, int cost, int n, int main})? best;
-  for (final factors in const [
-    [1.0, 0.5, 0.25],
-    [1.0],
-    [0.5],
-    [0.25],
-  ]) {
-    final r = run(factors);
-    if (r.d.isEmpty) return r.d;
-    final main = r.mainOverlap < 0 ? 1 << 20 : r.mainOverlap;
-    final e = detailEval(r.d);
-    final cost = main + e.overlap;
-    if (best == null || cost < best.cost || (cost == best.cost && e.n < best.n)) {
-      best = (d: r.d, cost: cost, n: e.n, main: main);
-    }
-    if (cost == 0) break;
-  }
-  final b = best!;
-  if (detailSheetRefOf == null) return b.d;
-
-  // Drawing backlog I-3 — the plan's details, each at the scale it was laid
-  // out and checked at: (a) a cluster whose detail would not plot at least
-  // twice as large as the plan is KEYED on the plan instead (no detail
-  // sheet) when the plan then overprints no more; (b) the rest are packed
-  // as many to a sheet as fit at their own scales (largest first), a sheet
-  // whose packed details would overprint splitting back into one per
-  // detail; letters, drawing numbers and match lines follow.
   final base = _planPdfBuild(
     inlineServiceCodes: inlineServiceCodes,
     net: net,
@@ -771,7 +816,53 @@ List<PlanDetailCallout> planSheetDetails({
     nodeTags: nodeTags,
     gravitySlope: gravitySlope,
     layoutOnly: true,
+    settingOut: settingOut,
   );
+  // Round L fix (2026-11-28) — a SPARSE window (at most
+  // [kPlanDetailSparseElementMax] annotated elements: one symbol and its
+  // stubs) is not worth an enlargement; a schedule that boxes any ranks
+  // behind one that boxes none at the same overlap cost.
+  int sparseCount(List<PlanDetailCallout> ds) => [
+        for (final d in ds)
+          if ([
+                for (final a in base.ann.elementAnchorsPx)
+                  if (d.containsPx(a.x, a.y)) a
+              ].length <=
+              kPlanDetailSparseElementMax)
+            d
+      ].length;
+  ({List<PlanDetailCallout> d, int cost, int sparse, int n, int main})? best;
+  for (final factors in const [
+    [1.0, 0.5, 0.25],
+    [1.0],
+    [0.5],
+    [0.25],
+  ]) {
+    final r = run(factors);
+    if (r.d.isEmpty) return r.d;
+    final main = r.mainOverlap < 0 ? 1 << 20 : r.mainOverlap;
+    final e = detailEval(r.d);
+    final cost = main + e.overlap;
+    final sparse = sparseCount(r.d);
+    if (best == null ||
+        cost < best.cost ||
+        (cost == best.cost &&
+            (sparse < best.sparse ||
+                (sparse == best.sparse && e.n < best.n)))) {
+      best = (d: r.d, cost: cost, sparse: sparse, n: e.n, main: main);
+    }
+    if (cost == 0 && sparse == 0) break;
+  }
+  final b = best!;
+  if (detailSheetRefOf == null) return b.d;
+
+  // Drawing backlog I-3 — the plan's details, each at the scale it was laid
+  // out and checked at: (a) a cluster whose detail would not plot at least
+  // twice as large as the plan is KEYED on the plan instead (no detail
+  // sheet) when the plan then overprints no more; (b) the rest are packed
+  // as many to a sheet as fit at their own scales (largest first), a sheet
+  // whose packed details would overprint splitting back into one per
+  // detail; letters, drawing numbers and match lines follow.
   final planN = base.scaleDenominator;
   int mainOverlap(List<PlanDetailCallout> ds) => _planPdfBuild(
     inlineServiceCodes: inlineServiceCodes,
@@ -795,6 +886,7 @@ List<PlanDetailCallout> planSheetDetails({
         gravitySlope: gravitySlope,
         details: ds,
         layoutOnly: true,
+        settingOut: settingOut,
       ).ann.overlapCount;
   ({double w, double h}) sizeOf(PlanDetailCallout d) => (
         w: (d.rectPx.maxX - d.rectPx.minX) * metersPerPixel,
@@ -803,9 +895,18 @@ List<PlanDetailCallout> planSheetDetails({
   List<PlanDetailCallout> finalize(List<PlanDetailCallout> ds) {
     // (a) keyed clusters.
     var cur = [...ds];
+    // Round L fix 2 — a SPARSE window (one run and its terminal: at most
+    // [kPlanDetailSparseElementMax] annotated elements) is a keying
+    // candidate too: an enlargement of it shows nothing the plan does not.
+    bool sparse(PlanDetailCallout d) =>
+        [
+          for (final a in base.ann.elementAnchorsPx)
+            if (d.containsPx(a.x, a.y)) a
+        ].length <=
+        kPlanDetailSparseElementMax;
     final cand = [
       for (var i = 0; i < cur.length; i++)
-        if (planN != null && cur[i].scale! * 2 > planN) i
+        if ((planN != null && cur[i].scale! * 2 > planN) || sparse(cur[i])) i
     ];
     if (cand.isNotEmpty) {
       final baseline = mainOverlap(cur);
@@ -847,15 +948,43 @@ List<PlanDetailCallout> planSheetDetails({
     final split = kept.any((d) => d.matches.isNotEmpty);
     final cuts =
         split ? planDetailSharedCuts([for (final d in kept) d.rectPx]) : null;
+    // Round L fix 2 — letters follow the READING order of each detail sheet
+    // (rows top-down, left to right, as [planDetailMixedPack] places the
+    // frames), sheet after sheet: a sheet reads A, B, C — never C, B, A.
+    final cap = planDetailCaptionMm(kept,
+        language: chrome?.language ?? kDefaultDrawingLanguage);
+    List<int> reading(List<int> bin) {
+      if (bin.length < 2) return bin;
+      final frames = planDetailMixedPack(
+          sizesM: [for (final i in bin) sizeOf(kept[i])],
+          scales: [for (final i in bin) kept[i].scale!],
+          area: area,
+          captionMm: cap);
+      if (frames == null) return bin;
+      final idx = [for (var a = 0; a < bin.length; a++) a]..sort((a, b) {
+          final dy = frames[a].minY - frames[b].minY;
+          if (dy.abs() > 1e-6) return dy < 0 ? -1 : 1;
+          final dx = frames[a].minX - frames[b].minX;
+          if (dx.abs() > 1e-6) return dx < 0 ? -1 : 1;
+          return a.compareTo(b);
+        });
+      return [for (final a in idx) bin[a]];
+    }
+
+    final order = [for (final bin in bins) ...reading(bin)];
+    final letterAt = <int, int>{
+      for (var k = 0; k < order.length; k++) order[k]: k,
+    };
     return [
-      for (var i = 0; i < kept.length; i++)
-        kept[i].renamed(planDetailLetter(i), detailSheetRefOf(sheetOf[i]!),
+      for (final i in order)
+        kept[i].renamed(
+            planDetailLetter(letterAt[i]!), detailSheetRefOf(sheetOf[i]!),
             matches: cuts == null
                 ? const []
                 : [
                     for (final c in cuts[i])
                       PlanDetailMatch(c.x1, c.y1, c.x2, c.y2,
-                          letter: planDetailLetter(c.other),
+                          letter: planDetailLetter(letterAt[c.other]!),
                           sheetRef: detailSheetRefOf(sheetOf[c.other]!)),
                   ]),
       ...keyed,
@@ -897,6 +1026,7 @@ List<PlanDetailCallout> planSheetDetails({
     nodeTags: nodeTags,
     gravitySlope: gravitySlope,
     layoutOnly: true,
+    settingOut: settingOut,
   ).ann.elementAnchorsPx;
   bool holds(LabelBox r) => anchors.any((a) =>
       a.x >= r.minX && a.x <= r.maxX && a.y >= r.minY && a.y <= r.maxY);
@@ -969,8 +1099,14 @@ const double kPlanDetailMarginMm = 4;
   List<LabelBox> keyTableAvoidPx = const [],
   bool inlineServiceCodes = false,
   bool inlineCodesOnePerChain = false,
+  bool settingOut = false,
+  List<PlanRoomTag> rooms = const [],
+  List<PlanGridWindow> gridWindows = const [],
 }) {
   bool onFloor(NetNode n) => n.sheetId == sheetId && n.floorIndex == floorIndex;
+  // Round K — the setting-out legend note, decided before the fit.
+  chrome = planSettingOutChrome(chrome,
+      settingOut: settingOut, grid: grid, metersPerPixel: metersPerPixel);
 
   final fit0 = _planSheetFit(
       inlineServiceCodes: inlineServiceCodes,
@@ -1031,7 +1167,7 @@ const double kPlanDetailMarginMm = 4;
     cs.writeln('BT /F1 10 Tf 0.25 0.25 0.25 rg '
         '${_n(margin)} ${_n(pageH - margin - 9)} Td '
         '(${_pdfText('$sheetName   -   $dateString'
-            '${counter != null ? '   -   Sheet $counter' : ''}')}) Tj ET');
+            '${counter != null ? '   -   ${chromeFrameStrings(chrome).note(DwgText.sheetLine, {'c': counter})}' : ''}')}) Tj ET');
   }
 
   void strokeColor(ServiceType s) {
@@ -1188,6 +1324,12 @@ const double kPlanDetailMarginMm = 4;
     unlabelledIds: unlabelledIds,
     optionalLabelIds: optionalLabelIds,
     keyTableAvoidPx: keyTableAvoidPx,
+    keyTableBackgroundPx:
+        underlay == null ? null : planUnderlayDrawnBoundsPx(underlay),
+    keyTableBackgroundInkPx: underlay is VectorPlanUnderlay
+        ? planUnderlaySegmentsPx(underlay)
+        : const [],
+    keyTableViewport: fit0.viewport,
     // Consultant-draft round F — a layout-only probe (the detail search)
     // reads overlap counts, anchors and the scale, none of which an inline
     // code touches (placed last, never counted): skip the pass there. The
@@ -1196,6 +1338,19 @@ const double kPlanDetailMarginMm = 4;
     inlineCodesOnePerChain: inlineCodesOnePerChain,
     language: chrome?.language ?? kDefaultDrawingLanguage,
     keyTableStrip: fit0.keyStrip,
+    // Round K — the setting-out pass (room labels + dimensions), skipped in
+    // a layout-only probe like the inline codes; the legacy-tie retirement
+    // follows the raw flag, so a probe counts what the sheet will count.
+    settingOut: settingOut,
+    settingOutProbe: layoutOnly,
+    rooms: rooms,
+    gridWindows: gridWindows,
+    lineClasses: settingOut && !layoutOnly
+        ? {
+            for (final e in net.edges)
+              if (e.kind == EdgeKind.run) e.id: planLineClassFor(e, net, sizing),
+          }
+        : const {},
   );
   final scaleDenominator = (pointsPerMeter == null || metersPerPixel == null)
       ? null
@@ -1206,18 +1361,28 @@ const double kPlanDetailMarginMm = 4;
 
   // N4: the reference setting-out grid — thin chain column/row lines with bubble
   // labels — is drawn BENEATH the network (the MEP strokes overprint it).
+  // Round K — the lines are CUT AWAY under every annotation (the knockouts
+  // the background is cut by), so no grid line strikes through a tag, a key
+  // circle, a figure or a room name; each bubble is a SOLID circle on the
+  // annotation pen with its label centred by its measured width.
+  final knockouts = planKnockoutQuads(ann);
   if (ann.grid.isNotEmpty) {
     cs.writeln('0.55 0.55 0.55 RG ${pdfLineWidthOp(kLwBackgroundMm)}');
     cs.writeln('[8 3 2 3] 0 d'); // chain linetype for a setting-out grid
     for (final g in ann.grid) {
-      cs.writeln('${_n(g.line.x1)} ${_n(g.line.y1)} m '
-          '${_n(g.line.x2)} ${_n(g.line.y2)} l S');
-      circle(g.bubbleX, g.bubbleY, g.bubbleR);
-      cs.writeln('BT /F1 8 Tf 0 0 0 rg '
-          '${_n(g.bubbleX - g.label.length * 2.2)} ${_n(g.bubbleY - 3)} Td '
-          '(${_pdfText(g.label)}) Tj ET');
+      for (final (x1, y1, x2, y2) in clipSegmentOutsideKnockouts(
+          g.line.x1, g.line.y1, g.line.x2, g.line.y2, knockouts)) {
+        cs.writeln('${_n(x1)} ${_n(y1)} m ${_n(x2)} ${_n(y2)} l S');
+      }
     }
     cs.writeln('[] 0 d'); // back to solid
+    cs.writeln('0.25 0.25 0.25 RG ${pdfLineWidthOp(kLwAnnotationMm)}');
+    for (final g in ann.grid) {
+      circle(g.bubbleX, g.bubbleY, g.bubbleR);
+      cs.writeln('BT /F1 ${_fs(g.textSize)} Tf 0 0 0 rg '
+          '${_n(g.textX)} ${_n(g.textY)} Td '
+          '(${_pdfText(g.label)}) Tj ET');
+    }
   }
 
   // Round 34 — the double-line ducts' junction-trimmed outlines.
@@ -1330,12 +1495,11 @@ const double kPlanDetailMarginMm = 4;
     final px = tx(n.x), py = ty(n.y);
     final svc = domService(n);
     final col = svc == null ? (0.20, 0.20, 0.20) : _serviceColor(svc);
-    final comp = n.component;
-    if (comp != null) {
-      strokePrims(
-          planComponentPrims(comp, cx: px, cy: py, size: glyph), py, col);
-    } else if (n.role == NodeRole.fixture) {
-      strokePrims(planFixturePrims(cx: px, cy: py, size: glyph), py, col);
+    // Consultant-draft round I — the ONE symbol table's entry for the node
+    // (component, else its fixture type).
+    final sym = planNodeSymbol(n);
+    if (sym != null) {
+      strokePrims(symbolSldPrims(sym, cx: px, cy: py, size: glyph), py, col);
     } else if (!hiddenNodeIds.contains(n.id)) {
       cs.writeln('0.20 0.20 0.20 rg');
       circle(px, py, 2, fill: true);
@@ -1347,16 +1511,34 @@ const double kPlanDetailMarginMm = 4;
   // colour), the figure staggered clear of the marker cluster.
   for (final t in ann.ties) {
     cs.writeln('0.45 0.45 0.45 RG ${pdfLineWidthOp(kLwBackgroundMm)}');
-    for (final l in [t.axisExtension, t.riserExtension, t.dimension]) {
+    for (final l in [...t.extensions, t.dimension]) {
       cs.writeln('${_n(l.x1)} ${_n(l.y1)} m ${_n(l.x2)} ${_n(l.y2)} l S');
     }
     cs.writeln(pdfLineWidthOp(kLwConnectionMm)); // round B: tie ticks
     for (final l in t.ticks) {
       cs.writeln('${_n(l.x1)} ${_n(l.y1)} m ${_n(l.x2)} ${_n(l.y2)} l S');
     }
-    cs.writeln('BT /F1 ${_fs(t.textSize)} Tf 0 0 0 rg '
-        '${_n(t.textX)} ${_n(t.textY)} Td '
-        '(${_pdfText(t.text)}) Tj ET');
+    if (t.angleDeg == 0) {
+      cs.writeln('BT /F1 ${_fs(t.textSize)} Tf 0 0 0 rg '
+          '${_n(t.textX)} ${_n(t.textY)} Td '
+          '(${_pdfText(t.text)}) Tj ET');
+    } else {
+      // Round K — a figure on a vertical dimension line reads at 90°.
+      final rad = t.angleDeg * math.pi / 180;
+      final pc = math.cos(rad), ps = math.sin(rad);
+      cs.writeln('BT /F1 ${_fs(t.textSize)} Tf 0 0 0 rg '
+          '${_n(pc)} ${_n(ps)} ${_n(-ps)} ${_n(pc)} '
+          '${_n(t.textX)} ${_n(t.textY)} Tm (${_pdfText(t.text)}) Tj ET');
+    }
+  }
+  // Round K — the room names (capitals) over their net areas: text only.
+  for (final r in ann.rooms) {
+    cs.writeln('BT /F1 ${_fs(r.nameSize)} Tf 0 0 0 rg '
+        '${_n(r.nameX)} ${_n(r.nameY)} Td (${_pdfText(r.name)}) Tj ET');
+    if (r.area != null) {
+      cs.writeln('BT /F1 ${_fs(r.areaSize)} Tf 0 0 0 rg '
+          '${_n(r.areaX)} ${_n(r.areaY)} Td (${_pdfText(r.area!)}) Tj ET');
+    }
   }
 
   // Drawing review R1 — detail boundaries (dashed) + bubbles + captions, and
@@ -1424,7 +1606,8 @@ const double kPlanDetailMarginMm = 4;
 
   // Round 24 — a sheet whose annotations could not all be placed clear says
   // so (top-left, inside the frame) instead of being issued as if clean.
-  final overlapNote = planOverlapWarning(ann.overlapCount);
+  final overlapNote = planOverlapWarning(ann.overlapCount,
+      language: chromeStampLanguage(chrome));
   if (overlapNote != null) {
     cs.writeln('BT /F1 8 Tf 0.75 0.10 0.10 rg '
         '${_n(margin + 6)} ${_n(pageH - margin - (hasChrome ? 12 : 22))} Td '
@@ -1443,12 +1626,13 @@ const double kPlanDetailMarginMm = 4;
             titleTextOverride: blockTitle,
             dateTextOverride: blockDate)
         .ops);
-    cs.write(pdfLegend(chrome,
+    // Round K fix — the setting-out note prints only with a dimension.
+    cs.write(pdfLegend(
+        planSettingOutLegendChrome(chrome, placedDimensions: ann.ties.length),
         originX: fit0.legendOrigin.x,
         originY: fit0.legendOrigin.y,
         inlineCodes: inlineServiceCodes));
-    cs.write(pdfNorthArrow(chrome,
-        cx: pageW - margin - 18, cy: pageH - margin - 40));
+    cs.write(pdfNorthArrow(chrome, cx: fit0.northAt.x, cy: fit0.northAt.y));
   }
   // The honest divided scale bar rides the calibration (A3): drawn ONLY when a
   // real points-per-metre exists — never at an arbitrary auto-fit ratio.
@@ -1473,7 +1657,7 @@ const double kPlanDetailMarginMm = 4;
                   tx: tx,
                   ty: ty,
                   pageScale: scale,
-                  knockouts: planKnockoutQuads(ann)))
+                  knockouts: knockouts))
           : cs.toString(),
       pageW: pageW,
       pageH: pageH,

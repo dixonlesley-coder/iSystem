@@ -2690,6 +2690,9 @@ Map<String, Offset> _autoNodePositions(
       for (final id in positions.keys) id: network.nodeById(id)!.floorIndex,
     },
     step: _kAutoSpreadStep,
+    // Round L fix — the same pipe-order spread the issued riser uses.
+    runNeighbours: riserRunNeighbours(network, focus: focus),
+    riserEndIds: riserEndNodeIds(network, focus: focus),
   );
   for (final e in spread.entries) {
     final p = positions[e.key]!;

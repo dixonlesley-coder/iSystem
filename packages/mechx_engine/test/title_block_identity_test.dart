@@ -17,7 +17,10 @@ import 'package:test/test.dart';
 const _address = 'Jl. Jenderal Sudirman Kav. 52-53, Senayan, Kebayoran Baru, '
     'Jakarta Selatan 12190';
 
+// Round N-4b — the structural checks below read the English labels (a
+// bilingual block prints the Indonesian ones; consultant_draft_n_test).
 const _identity = DrawingChrome(
+  language: DrawingLanguage.english,
   drawingNumber: 'M-101',
   revisionNumber: 'B',
   sheetIndex: 1,
@@ -134,7 +137,8 @@ void main() {
     });
 
     test('the revision table: header + the latest 4, oldest first', () {
-      final c = const DrawingChrome().withDocumentIdentity(revisions: [
+      final c = const DrawingChrome(language: DrawingLanguage.english)
+          .withDocumentIdentity(revisions: [
         for (var i = 0; i < 6; i++)
           ChromeRevision(
               rev: String.fromCharCode(0x41 + i),
@@ -244,6 +248,7 @@ void main() {
           ['REV', 'DATE', 'DESCRIPTION', 'A', '2026-10-01', 'Draft', //
            'B', '2026-11-01', 'Issued for tender']);
       final noRev = block(const DrawingChrome(
+              language: DrawingLanguage.english,
               drawingNumber: 'M-101',
               revisionNumber: 'B',
               sheetIndex: 1,

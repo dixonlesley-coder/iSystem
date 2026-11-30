@@ -31,6 +31,7 @@ import 'package:mechx_engine/electrical/power_factor.dart';
 import 'package:mechx_engine/electrical/power_oneline.dart';
 import 'package:mechx_engine/electrical/sources.dart';
 import 'package:mechx_engine/electrical/supply_design.dart';
+import 'package:mechx_engine/report/drawing_strings.dart';
 import 'package:mechx_engine/report/electrical_sld_drawing.dart';
 import 'package:mechx_engine/report/equipment_schedule.dart';
 import 'package:mechx_engine/standards/puil.dart';
@@ -369,9 +370,9 @@ void main() {
       expect(demandKva, greaterThan(2500)); // the premise
       final n = (demandKva / 2500).ceil();
       final v = labels(
-          buildElectricalOverview(project: p, result: r, sourceChain: true));
+          buildElectricalOverview(project: p, result: r, sourceChain: true, language: DrawingLanguage.english));
       final h = labels(buildElectricalSourceSpine(
-          project: p, result: r, horizontal: true));
+          project: p, result: r, horizontal: true, language: DrawingLanguage.english));
       for (final j in [v, h]) {
         expect(j, contains('GENSET $n x 2500 kVA'));
         expect(j, isNot(contains('GENSET 2500 kVA')));
@@ -384,7 +385,7 @@ void main() {
       final p = big(gen: const GeneratorSource(kva: ApparentPower(500000)));
       final r = computeSystem(_profile, p);
       final v = labels(
-          buildElectricalOverview(project: p, result: r, sourceChain: true));
+          buildElectricalOverview(project: p, result: r, sourceChain: true, language: DrawingLanguage.english));
       expect(v, contains('GENSET 500 kVA'));
       expect(v, isNot(contains(' x 2500')));
     });

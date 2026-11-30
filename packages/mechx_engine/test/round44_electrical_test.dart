@@ -24,6 +24,7 @@ import 'package:mechx_engine/electrical/power_oneline.dart';
 import 'package:mechx_engine/electrical/sources.dart';
 import 'package:mechx_engine/electrical/supply_design.dart';
 import 'package:mechx_engine/report/drawing_chrome.dart' show kMinPlotLabelPt;
+import 'package:mechx_engine/report/drawing_strings.dart';
 import 'package:mechx_engine/report/electrical_pagination.dart';
 import 'package:mechx_engine/report/electrical_pdf_export.dart'
     show sldSinglePageMinLabelPt;
@@ -343,7 +344,8 @@ void main() {
                   project: pr,
                   result: sys,
                   panelId: 'MDP',
-                  containmentByCircuitId: containmentByCircuitIdOf(adv))
+                  containmentByCircuitId: containmentByCircuitIdOf(adv),
+                  language: DrawingLanguage.english)
               .prims)
             if (p is SldLabel) p.text,
         ];

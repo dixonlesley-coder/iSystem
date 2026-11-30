@@ -21,6 +21,7 @@ import 'package:mechx_engine/electrical/compute.dart';
 import 'package:mechx_engine/electrical/fault.dart'
     show defaultLvUtilityFaultKa, estimatedServiceFaultLevelA;
 import 'package:mechx_engine/electrical/genset_backup.dart';
+import 'package:mechx_engine/geometry/run_straighten.dart';
 import 'package:mechx_engine/network/duct_static.dart';
 import 'package:mechx_engine/network/hot_water_pressure.dart';
 import 'package:mechx_engine/network/network.dart';
@@ -46,6 +47,7 @@ import 'package:mechx_engine/standards/sni.dart';
 import 'package:mechx_engine/units.dart';
 import 'package:test/test.dart';
 
+import 'reference/square_network.dart';
 import 'reference/tower.dart';
 
 // The app-side defaults `sizingDetailProvider` feeds the sizer (mirrored, as
@@ -180,8 +182,37 @@ void main() {
     double plan(String id) {
       final e = net.edgeById(id);
       expect(e, isNotNull, reason: id);
-      return cal.lengthForPixels(runPixelLength(e!, net)).meters;
+      // The developed plan length of the (bent) pipe.
+      return cal.lengthForPixels(chainPixelLength(net, e!.id)).meters;
     }
+
+    // Round L (2026-11-28) — drawn square. Bends: per floor nine core runs
+    // (LAVb's cold branch is straight) x 30 = 270; the BR -> T trunk on
+    // floors 27..29 (3); GT-TPS, TPS-U0 (2); the standby and jockey legs of
+    // the two fire pump rooms (8); the break-tank fill (1); WH's hot outlet
+    // (1); the hot branch to LAVb on three floors (3) = 288 bends, each one
+    // more node and one more leg.
+    // Spec nodes: WM GT TP TPS (4) + U0..29 (30) + RT A BS (3) + BR27..29
+    // (3) + GR0..29 (30) + 7 PRVs + WH (1) + HW27..29 (3) + OUT VTR (2) +
+    // 4 roof drains + RW0..29 (30) + RWOUT (1) + FT FP FPS FJ FH (5) +
+    // (Ha, Hb, HYDa, HYDb) x 30 (120) + S14..29 (16) + BT FP2 FP2S FJ2 FH2
+    // H2a H2b (7) + 6 heads + AHU1 + 8 diffusers + 5 return grilles + EF1 +
+    // 2 exhaust grilles + per floor T + 5 fixtures + D = 7 x 30 (210) = 499.
+    // Spec edges: fill 5 + 29 risers + U29-RT + RT-A (36); A-BS, BS-BR29 +
+    // 2 BR risers (4); A-GR29 (1); gravity riser 29 + 7 PRV splices (36);
+    // BR29-WH, WH-HW29 (2); 2 HW risers; 6 hot branches; per floor
+    // riser->T + 5 cold + 5 drains = 11 x 30 (330); stack 29 + D0-OUT +
+    // vent (31); rainwater 4 + 29 + 1 (34); ground pump room 6 + FH-Ha0 +
+    // FH-Hb0 (8); hydrant risers 2 x 29 (58); 60 boxes; break fill + relay
+    // room 6 + FH2-H2a + FH2-H2b (9); sprinkler FH2-S14 + 15 risers + 6
+    // head runs (22); ducts 8 + 5 + 2 (15) = 654.
+    expect(net.nodes.length, 499 + 288);
+    expect(net.edges.length, 654 + 288);
+    expect(offSquareRunIds(net), isEmpty);
+    expect(
+        planStraightenRuns(net, edgeIds: {for (final e in net.edges) e.id})
+            .runs,
+        isEmpty);
 
     final runM = <String, double>{
       'e_cw_WM_GT': 3.0,

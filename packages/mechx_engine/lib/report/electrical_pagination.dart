@@ -28,8 +28,10 @@ import 'dart:typed_data';
 import '../electrical/model.dart';
 import '../electrical/panel_results.dart' show ElectricalSystemResult;
 import '../geometry/building.dart';
-import 'drawing_chrome.dart' show DrawingChrome, kMinPlotLabelPt;
-import 'drawing_strings.dart' show kDefaultDrawingLanguage;
+import 'drawing_chrome.dart'
+    show DrawingChrome, chromeFrameStrings, kMinPlotLabelPt;
+import 'drawing_strings.dart'
+    show DrawingLanguage, DrawingStrings, DwgText, kDefaultDrawingLanguage;
 import 'electrical_pdf_export.dart'
     show electricalSldSheetsToPdf, sldSinglePageMinLabelPt;
 import 'electrical_sld_drawing.dart';
@@ -67,9 +69,18 @@ List<SldSheet> paginatedElectricalRiserSheets({
   BuildingLevels? building,
   bool sourceChain = true,
   DrawingChrome? chrome,
-  String projectName = 'Untitled project',
-  String diagramTitle = 'ELECTRICAL SINGLE-LINE DIAGRAM',
+  String? projectName,
+  String? diagramTitle,
 }) {
+  // Consultant-draft round N-2 — the fallbacks print in the sheet's
+  // drawing language (the chrome's); a chrome-less (legacy, non-issued)
+  // export keeps its English placeholder.
+  final fallbackStrings = _fallbackStrings(chrome);
+  diagramTitle ??= fallbackStrings.header(DwgText.titleElectricalSingleLine);
+  projectName ??= fallbackStrings.note(DwgText.untitledProject);
+  // (Non-null locals for the page closures below.)
+  final pageProject = projectName;
+  final pageTitle = diagramTitle;
   double minPt(SldSheet s) => sldSinglePageMinLabelPt(s,
       chrome: chrome, projectName: projectName, diagramTitle: diagramTitle);
   bool legible(SldSheet s) =>
@@ -81,7 +92,8 @@ List<SldSheet> paginatedElectricalRiserSheets({
   // so the floor order stays readable. Never a label-only page.
   final occSpan = electricalRiserOccupiedSpan(project, result, building);
   final levelNotes = electricalRiserOmittedLevelNotes(
-      building, occSpan, electricalRiserBandCount(project, result, building));
+      building, occSpan, electricalRiserBandCount(project, result, building),
+      language: chrome?.language ?? kDefaultDrawingLanguage);
   SldSheet build(({int lo, int hi})? r,
           {Set<String> hide = const {},
           Map<String, String> names = const {},
@@ -117,8 +129,8 @@ List<SldSheet> paginatedElectricalRiserSheets({
             lengths: lengths),
         levelCount: b - a + 1,
         chrome: chrome,
-        projectName: projectName,
-        diagramTitle: diagramTitle,
+        projectName: pageProject,
+        diagramTitle: pageTitle,
       );
 
   final plain = floorPages(occSpan.lo, occSpan.hi);
@@ -138,7 +150,8 @@ List<SldSheet> paginatedElectricalRiserSheets({
     if (!bandIllegible(floorOf[g.first] ?? 0)) continue;
     hide.addAll(g.skip(1));
     names[g.first] =
-        electricalTypicalName([for (final id in g) nameOf[id] ?? id]);
+        electricalTypicalName([for (final id in g) nameOf[id] ?? id],
+            language: chrome?.language ?? kDefaultDrawingLanguage);
     // Round 45 — the typical node's feeder prints its members' length range.
     final len = electricalRiserTypicalFeederLength(project, result, g);
     if (len != null) lengths[g.first] = len;
@@ -521,8 +534,8 @@ List<SldSheet> paginatedElectricalRiserSheets({
         },
         levelCount: b - a + 1,
         chrome: chrome,
-        projectName: projectName,
-        diagramTitle: diagramTitle,
+        projectName: pageProject,
+        diagramTitle: pageTitle,
       );
 
   final occupied = <int>{
@@ -580,9 +593,15 @@ List<SldSheet> paginatedElectricalRiserSheets({
 /// leaves off ([span] outside): on the top drawn band the storeys above it
 /// (highest first), on the bottom drawn band those below. Empty when the
 /// riser draws every storey or there is no building.
+///
+/// Consultant-draft round N-2 — the words come from the drawing string
+/// table in [language]; the builder appends the tab and the level list, so
+/// the riser's split at the tab is unchanged.
 Map<int, String> electricalRiserOmittedLevelNotes(
-    BuildingLevels? building, ({int lo, int hi}) span, int levels) {
+    BuildingLevels? building, ({int lo, int hi}) span, int levels,
+    {DrawingLanguage language = kDefaultDrawingLanguage}) {
   if (building == null || building.levelCount == 0) return const {};
+  final t = DrawingStrings(language);
   String name(int i) {
     final n = building.floors[i].name;
     return n.isEmpty ? 'L${i + 1}' : n;
@@ -591,9 +610,10 @@ Map<int, String> electricalRiserOmittedLevelNotes(
   String list(int a, int b) => a == b ? name(a) : '${name(a)}..${name(b)}';
   return {
     if (span.hi < levels - 1)
-      span.hi: 'TANPA PANEL, DI ATAS:\t${list(levels - 1, span.hi + 1)}',
+      span.hi: '${t.note(DwgText.elNoPanelAbove)}\t'
+          '${list(levels - 1, span.hi + 1)}',
     if (span.lo > 0)
-      span.lo: 'TANPA PANEL, DI BAWAH:\t${list(span.lo - 1, 0)}',
+      span.lo: '${t.note(DwgText.elNoPanelBelow)}\t${list(span.lo - 1, 0)}',
   };
 }
 
@@ -605,9 +625,15 @@ List<SldSheet> paginatedElectricalOverviewSheets({
   required ElectricalSystemResult result,
   bool sourceChain = true,
   DrawingChrome? chrome,
-  String projectName = 'Untitled project',
-  String diagramTitle = 'ELECTRICAL SINGLE-LINE DIAGRAM',
+  String? projectName,
+  String? diagramTitle,
 }) {
+  // Consultant-draft round N-2 — the fallbacks print in the sheet's
+  // drawing language (the chrome's); a chrome-less (legacy, non-issued)
+  // export keeps its English placeholder.
+  final fallbackStrings = _fallbackStrings(chrome);
+  diagramTitle ??= fallbackStrings.header(DwgText.titleElectricalSingleLine);
+  projectName ??= fallbackStrings.note(DwgText.untitledProject);
   double minPt(SldSheet s) => sldSinglePageMinLabelPt(s,
       chrome: chrome, projectName: projectName, diagramTitle: diagramTitle);
   final children = <String, List<String>>{};
@@ -769,8 +795,8 @@ Uint8List electricalRiserToPdf({
   bool sourceChain = true,
   DrawingChrome? chrome,
   String title = 'iSystem electrical building riser',
-  String diagramTitle = 'ELECTRICAL SINGLE-LINE DIAGRAM',
-  String projectName = 'Untitled project',
+  String? diagramTitle,
+  String? projectName,
 }) =>
     electricalSldSheetsToPdf(
       sheets: paginatedElectricalRiserSheets(
@@ -794,8 +820,8 @@ Uint8List electricalOverviewToPdf({
   bool sourceChain = true,
   DrawingChrome? chrome,
   String title = 'iSystem electrical single-line (overview)',
-  String diagramTitle = 'ELECTRICAL SINGLE-LINE DIAGRAM',
-  String projectName = 'Untitled project',
+  String? diagramTitle,
+  String? projectName,
 }) =>
     electricalSldSheetsToPdf(
       sheets: paginatedElectricalOverviewSheets(
@@ -810,3 +836,10 @@ Uint8List electricalOverviewToPdf({
       chrome: chrome,
       projectName: projectName,
     );
+
+
+/// Consultant-draft round N-2 — the strings a title / project-name FALLBACK
+/// prints in: the chrome's drawing language; no chrome (a legacy, non-issued
+/// export) ⇒ English, so those exports keep their placeholder.
+DrawingStrings _fallbackStrings(DrawingChrome? chrome) =>
+    chromeFrameStrings(chrome);

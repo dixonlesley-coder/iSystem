@@ -25,7 +25,7 @@ import '../electrical/advanced_study.dart'
         serviceSectionOfRoot,
         serviceTransformer;
 import '../electrical/cable_family.dart'
-    show cableFamilyDescription, defaultCableFamily;
+    show defaultCableFamily;
 import '../electrical/containment.dart'
     show
         ConduitSpec,
@@ -51,8 +51,9 @@ import '../electrical/power_oneline.dart';
 import '../electrical/results.dart' show BreakerResult, BusbarResult;
 import '../electrical/sources.dart'
     show
+        BatteryChemistry,
         BatteryChemistryInfo,
-        GeneratorModeInfo,
+        GeneratorMode,
         kGeneratorPf,
         GeneratorSource,
         sizeGenerator,
@@ -67,6 +68,9 @@ import 'drawing_chrome.dart' show helveticaTextWidth;
 import 'drawing_strings.dart';
 import 'number_format.dart' show groupThousands, signedElevationText;
 import 'plan_symbols.dart' show planLengthLabel;
+import 'power_oneline_text.dart'
+    show powerOneLineLabelText, powerOneLineSubText;
+import 'report_strings.dart' show ReportStrings;
 import 'sld_sheet.dart';
 
 // The drawing-primitive types (SldSheet / SldPrim / SldLine / SldRect /
@@ -179,10 +183,69 @@ bool _anyRolePrim(List<SldPrim> prims, SldRole role) =>
 
 /// Round 34 — the legend wording of the source chain: 'MV' only when an MV
 /// service is declared (an LV direct service draws no MV element).
-String _sourceLegendText(ElectricalProject project) =>
-    isDeclaredMvService(project)
-        ? 'Utility / MV supply chain'
-        : 'Utility supply chain';
+String _sourceLegendText(ElectricalProject project, DrawingStrings t) =>
+    t.note(isDeclaredMvService(project)
+        ? DwgText.elLgSourceMv
+        : DwgText.elLgSource);
+
+/// Consultant-draft round N-2 — the composed strings an SLD-family sheet
+/// both PRINTS and TESTS with a legend trigger, built once from the drawing
+/// string table: the body prints these and the legend's triggers are built
+/// from the same strings ([RegExp.escape]), so a translated body can never
+/// stop triggering its legend row.
+class _SldTokens {
+  final DrawingStrings t;
+  const _SldTokens(this.t);
+
+  /// The TOTAL footer's lead word.
+  String get total => t.note(DwgText.elTotal);
+
+  /// `TERPASANG / CONNECTED` (bilingual) — the footer's connected heading.
+  String get connected => t.header(DwgText.elConnected);
+
+  /// `KEBUTUHAN / DEMAND` (bilingual) — the footer's demand heading.
+  String get demand => t.header(DwgText.elDemandHead);
+
+  /// A whole-current revenue meter's token (`kWh direct` / `kWh langsung`).
+  String get kwhDirect => t.note(DwgText.elKwhDirect);
+
+  /// The TOTAL footer's legend code (`TERPASANG / KEBUTUHAN`).
+  String get totalsCode =>
+      '${t.note(DwgText.elConnected)} / ${t.note(DwgText.elDemandHead)}';
+
+  /// Matches a printed TOTAL footer.
+  RegExp get totalRow => RegExp(
+      '^${RegExp.escape(total)}.* ${RegExp.escape(connected)} ');
+
+  /// Matches a printed whole-current meter token.
+  RegExp get kwhDirectOnly => RegExp('^${RegExp.escape(kwhDirect)}\$');
+}
+
+/// Round N-2 — a cable family's legend meaning in the drawing language
+/// (the one table, `kDrawingCableFamilyDescriptions`; one language).
+String _cableFamilyMeaning(String family, DrawingStrings t) {
+  final (id, en) = drawingCableFamilyDescription(family);
+  return t.language == DrawingLanguage.english ? en : id;
+}
+
+/// Round N-2 — a solved system's phase label in the drawing language.
+String _systemLabel(ElectricalSystem s, DrawingStrings t) => t.note(
+    s.isThreePhase ? DwgText.elSystem3ph : DwgText.elSystem1ph);
+
+/// Round N-2 — a genset mode's label in the drawing language.
+String _gensetModeLabel(GeneratorMode m, DrawingStrings t) => t.note(
+    m == GeneratorMode.prime
+        ? DwgText.elGenModePrime
+        : DwgText.elGenModeStandby);
+
+/// Round N-2 — the sheet's supply note (`3-phase  400V  demand ...`).
+String _supplyNoteOf(SupplySummary s, DrawingStrings t) =>
+    t.note(DwgText.elSupplyNote, {
+      'system': _systemLabel(s.system, t),
+      'v': _num(s.voltage.volts),
+      'kw': _num(s.demandW / 1000),
+      'kva': _num(s.demandVa.inKilovoltAmperes),
+    });
 
 /// A connected-load (DAYA) figure: `W` under 1 kW, else `kW`.
 String _watts(double w) => w >= 1000 ? '${_num(w / 1000)}kW' : '${_num(w)}W';
@@ -241,15 +304,15 @@ String _starterCode(StarterType s) => switch (s) {
     };
 
 /// The KETERANGAN meaning of a [_starterCode] token (drafting-8).
-String _starterMeaning(StarterType s) => switch (s) {
-      StarterType.dol => 'Direct-on-line starter',
-      StarterType.starDelta => 'Star-delta starter',
-      StarterType.reversing => 'Reversing starter',
-      StarterType.softStarter => 'Soft starter',
-      StarterType.vfd => 'Variable-frequency drive',
-      StarterType.ats => 'Automatic transfer switch',
-      StarterType.pump => 'Pump control panel',
-    };
+String _starterMeaning(StarterType s, DrawingStrings t) => t.note(switch (s) {
+      StarterType.dol => DwgText.elStarterDol,
+      StarterType.starDelta => DwgText.elStarterStarDelta,
+      StarterType.reversing => DwgText.elStarterReversing,
+      StarterType.softStarter => DwgText.elStarterSoft,
+      StarterType.vfd => DwgText.elStarterVfd,
+      StarterType.ats => DwgText.elStarterAts,
+      StarterType.pump => DwgText.elStarterPump,
+    });
 
 String _curveCode(BreakerCurve c) => switch (c) {
       BreakerCurve.b => 'B',
@@ -443,9 +506,9 @@ String resolvedCableFamily(ElectricalCircuit? circuit) =>
 /// accuracy class, its direct-metering limit), so the schedule and the study
 /// can never name two different CT ratios / classes for the same board:
 /// `CT <ratio>A cl.<class>` when CT-operated, else `kWh direct`.
-String _ctLabel(double meteringA) {
+String _ctLabel(double meteringA, _SldTokens tok) {
   final spec = meterFor(Current(meteringA));
-  if (spec.metering == MeteringKind.direct) return 'kWh direct';
+  if (spec.metering == MeteringKind.direct) return tok.kwhDirect;
   return 'CT ${spec.ctRatio}A cl.${spec.ctClass}';
 }
 
@@ -523,7 +586,13 @@ SldSheet buildElectricalSld({
   ({int lo, int hi})? wayRange,
   Set<String>? adsFailedCircuitIds,
   ({int first, int last})? totalSheets,
+  DrawingLanguage language = kDefaultDrawingLanguage,
 }) {
+  // Consultant-draft round N-2 — every word the schedule prints comes from
+  // the drawing string table in [language] (one language per cell: the
+  // columns have fixed widths); the legend triggers read [tok].
+  final t = DrawingStrings(language);
+  final tok = _SldTokens(t);
   final modelById = {for (final p in project.panels) p.id: p};
   final circuitById = <String, ElectricalCircuit>{
     for (final p in project.panels)
@@ -668,10 +737,10 @@ SldSheet buildElectricalSld({
     final chunkNote = range == null || wayIdx.isEmpty
         ? ''
         : firstChunk
-            ? ' · W1-W${wayIdx.last + 1} (LANJUT)'
-            : ' · LANJUTAN W${wayIdx.first + 1}-W${wayIdx.last + 1}';
+            ? ' · ${t.note(DwgText.elWaysFirst, {'range': 'W1-W${wayIdx.last + 1}'})}'
+            : ' · ${t.note(DwgText.elWaysContinued, {'range': 'W${wayIdx.first + 1}-W${wayIdx.last + 1}'})}';
     prims.add(SldLabel(blockX + 8, blockY + 16,
-        '${p.name}$tag${isEssential ? ' · ESSENTIAL (GENSET)' : ''}$chunkNote',
+        '${p.name}$tag${isEssential ? ' · ${t.note(DwgText.elEssentialMark)}' : ''}$chunkNote',
         size: 13, bold: true, role: frameRole));
     final v = model?.voltage.volts ?? (p.system.isThreePhase ? 400 : 230);
     // Round 38 (elec-protection-icw-label-not-1s) — Icw is conventionally
@@ -688,11 +757,15 @@ SldSheet buildElectricalSld({
       prims.add(SldLabel(
           blockX + 8,
           blockY + 32,
-          'Incomer ${breakerLabel(p.incomer.breaker, p.incomer.poles)}$kaSuffix'
-          '${incomerOverRangeSuffix(p.incomer)}  '
-          '${p.system.label}  ${_num(v)}V  '
-          'Cu bus ${_busSpec(p.busbar)}$icw  '
-          'demand ${_boardDemandCurrent(p)}',
+          t.note(DwgText.elIncomerLine, {
+            'breaker': '${breakerLabel(p.incomer.breaker, p.incomer.poles)}'
+                '$kaSuffix'
+                '${incomerOverRangeSuffix(p.incomer, language: language)}',
+            'system': _systemLabel(p.system, t),
+            'v': _num(v),
+            'bus': '${_busSpec(p.busbar)}$icw',
+            'demand': _boardDemandCurrent(p),
+          }),
           size: 8));
     // The trip-curve legend is about MCB characteristics only — an MCCB carries
     // no B/C/D curve (N12), so don't seed a curve legend entry from one.
@@ -723,7 +796,7 @@ SldSheet buildElectricalSld({
       // incomer/busbar were sized for (`meteringCurrent`), so a daya-floored
       // entrance board never prints a CT that saturates at subscribed load.
       prims.add(SldLabel(
-          mx + 4, blockY + my + 13, _ctLabel(p.meteringCurrent.amperes),
+          mx + 4, blockY + my + 13, _ctLabel(p.meteringCurrent.amperes, tok),
           size: 8));
     } else if (firstChunk && (model?.submeter ?? false)) {
       // Round 43 (electrical-sim-8-tenant-submeter-flag-ignored) — a
@@ -732,7 +805,7 @@ SldSheet buildElectricalSld({
       // BOM buys ('kWh direct' whole-current, else 'CT x/5A cl.').
       anySubmeter = true;
       prims.add(SldLabel(blockX + _blockW - 220, blockY + 25,
-          _ctLabel(p.meteringCurrent.amperes),
+          _ctLabel(p.meteringCurrent.amperes, tok),
           size: 8));
     }
 
@@ -762,11 +835,11 @@ SldSheet buildElectricalSld({
     final headY = busTop + _rowH - 7;
     void colHead(double x, String t, {SldRole role = SldRole.normal}) => prims
         .add(SldLabel(blockX + x, headY, t, size: 7, bold: true, role: role));
-    colHead(_colGrup, 'GRUP');
-    colHead(_colDevice, 'DEVICE');
-    colHead(_colPenghantar, 'PENGHANTAR');
-    colHead(_colDaya, 'DAYA');
-    colHead(_colKeterangan, 'KETERANGAN');
+    colHead(_colGrup, t.note(DwgText.elColWay));
+    colHead(_colDevice, t.note(DwgText.elColDevice));
+    colHead(_colPenghantar, t.note(DwgText.elColConductor));
+    colHead(_colDaya, t.note(DwgText.elColLoad));
+    colHead(_colKeterangan, t.note(DwgText.elColRemarks));
     // The R/S/T heads sit centred over their ruled cells, like the figures.
     colHead(_centredInCell(_cellRL, _cellRR, 'R', 7), 'R',
         role: SldRole.phaseR);
@@ -831,7 +904,7 @@ SldSheet buildElectricalSld({
               circuit.lifeSafety &&
               (circuit.loadKind == LoadKind.motor ||
                   circuit.loadKind == LoadKind.pump)
-          ? ' · no-OL trip (fire)'
+          ? ' · ${t.note(DwgText.elNoOlTrip)}'
           : '';
       // `VD!` on the SAME gate as compute.dart's warnings: the way's OWN drop
       // over its limit, OR (a final way, never a feeder — a feeder's cumulative
@@ -883,7 +956,7 @@ SldSheet buildElectricalSld({
       final conduit = conduitMm != null
           ? ' · ${conduitCount}PVC ${conduitMm}mm'
           : clipped
-              ? ' · clipped'
+              ? ' · ${t.note(DwgText.elClipped)}'
               : ' · tray';
       // Round 39 (elec-props-5) — a SPARE (CADANGAN) way has no load and no
       // cable to pull (the BOM buys none): its PENGHANTAR cell is '-', like
@@ -911,7 +984,7 @@ SldSheet buildElectricalSld({
               // connection, each on Ib/√3); the starter sits in the board,
               // so the breaker → starter link is internal wiring and is not
               // a PENGHANTAR run.
-              ? 'leads ${cableRunLabel(circuit, c.motorLeads!.csaMm2, true, cores: 4, runs: 2 * (c.motorLeads!.runsPerPhase ?? 1), peCsaMm2: c.motorLeadsPeCsaMm2)}'
+              ? '${t.note(DwgText.elLeads, {'cable': cableRunLabel(circuit, c.motorLeads!.csaMm2, true, cores: 4, runs: 2 * (c.motorLeads!.runsPerPhase ?? 1), peCsaMm2: c.motorLeadsPeCsaMm2)})}'
                   '$conduit$length'
               : '${cableRunLabel(circuit, c.cable.csaMm2, c.threePhase, cores: c.grounding.cores, runs: c.cable.runsPerPhase, peCsaMm2: c.grounding.peCsaMm2, neutralCsaMm2: c.grounding.neutralCsaMm2)}'
                   '$conduit$length';
@@ -1011,7 +1084,7 @@ SldSheet buildElectricalSld({
       // balance — and so the TOTAL footer — carries), never its worst line
       // on all three phases.
       final lines = c.lineCurrentsA;
-      final (r, s, t) = c.phase == PhaseAssignment.threePhase &&
+      final (r, s, tc) = c.phase == PhaseAssignment.threePhase &&
               lines != null &&
               lines.length == 3 &&
               !capacitorCurrent
@@ -1031,9 +1104,9 @@ SldSheet buildElectricalSld({
             blockX + _centredInCell(_cellSL, _cellSR, s, rowSize), rowY + 3, s,
             size: rowSize, role: SldRole.phaseS));
       }
-      if (t.isNotEmpty) {
+      if (tc.isNotEmpty) {
         prims.add(SldLabel(
-            blockX + _centredInCell(_cellTL, _cellTR, t, rowSize), rowY + 3, t,
+            blockX + _centredInCell(_cellTL, _cellTR, tc, rowSize), rowY + 3, tc,
             size: rowSize, role: SldRole.phaseT));
       }
       if (feeds != null) {
@@ -1048,7 +1121,8 @@ SldSheet buildElectricalSld({
       prims.add(SldLine(bx + 4, rowY, bx + 28, rowY));
       prims.add(SldLabel(blockX + _colGrup, rowY + 3, 'W${ways + s + 1}',
           size: rowSize));
-      prims.add(SldLabel(blockX + _colKeterangan, rowY + 3, 'CADANGAN (spare)',
+      prims.add(SldLabel(
+          blockX + _colKeterangan, rowY + 3, t.note(DwgText.elSpare),
           size: rowSize));
     }
 
@@ -1069,7 +1143,7 @@ SldSheet buildElectricalSld({
     // a real number (`isFinite` — the engine's own balancer never produces
     // NaN/Infinity, but the drawing layer never trusts that silently).
     final imbalance = p.system.isThreePhase && p.imbalancePercent.isFinite
-        ? '  ·  imbalance ${_num(p.imbalancePercent)}%'
+        ? '  ·  ${t.note(DwgText.elImbalance, {'p': _num(p.imbalancePercent)})}'
         : '';
     final footerY = busBot + _rowH / 2 + 3;
     // Drawing review F8 (2026-11-13, checklist item 21) — the TOTAL line is
@@ -1085,7 +1159,7 @@ SldSheet buildElectricalSld({
     final covers = range == null || firstChunk
         ? ''
         : ' (W1-W$ways'
-            '${totalSheets != null ? ', LEMBAR / SHEETS ${totalSheets.first}-${totalSheets.last}' : ''})';
+            '${totalSheets != null ? ', ${t.header(DwgText.elSheets)} ${totalSheets.first}-${totalSheets.last}' : ''})';
     final boardDiv =
         p.isDiversified ? ' (div ${_factor(p.diversityFactor)})' : '';
     // The TOTAL line carries the diversified current only; the undiversified
@@ -1098,8 +1172,8 @@ SldSheet buildElectricalSld({
       prims.add(SldLabel(
           blockX + 8,
           footerY,
-          'TOTAL$covers  TERPASANG / CONNECTED ${_wattsId(connectedRowsW)}'
-          '  ·  KEBUTUHAN / DEMAND$boardDiv '
+          '${tok.total}$covers  ${tok.connected} ${_wattsId(connectedRowsW)}'
+          '  ·  ${tok.demand}$boardDiv '
           '${_watts(p.demandW)} / $totalCurrent$imbalance',
           size: 8.5,
           bold: true));
@@ -1179,33 +1253,33 @@ SldSheet buildElectricalSld({
   // ── Device legend (KETERANGAN) entries for the symbols actually used ────────
   final legend = <SldLegendEntry>[];
   if (anyEssential) {
-    legend.add(const SldLegendEntry(
-        'Essential', 'Board on the genset-backed (essential) supply'));
+    legend.add(SldLegendEntry(t.note(DwgText.elCodeEssential),
+        t.note(DwgText.elLgEssentialBoard)));
   }
   if (usedClasses.contains(BreakerClass.mcb)) {
-    legend.add(const SldLegendEntry('MCB', 'Miniature circuit breaker'));
+    legend.add(SldLegendEntry('MCB', t.note(DwgText.elLgMcb)));
   }
   if (usedClasses.contains(BreakerClass.mccb)) {
-    legend.add(const SldLegendEntry('MCCB', 'Moulded-case circuit breaker'));
+    legend.add(SldLegendEntry('MCCB', t.note(DwgText.elLgMccb)));
   }
   if (usedClasses.contains(BreakerClass.acb)) {
-    legend.add(const SldLegendEntry('ACB', 'Air circuit breaker'));
+    legend.add(SldLegendEntry('ACB', t.note(DwgText.elLgAcb)));
   }
   for (final cv in [BreakerCurve.b, BreakerCurve.c, BreakerCurve.d]) {
     if (usedCurves.contains(cv)) {
       legend.add(SldLegendEntry(
-          'Curve ${_curveCode(cv)}',
-          switch (cv) {
-            BreakerCurve.b => 'Resistive / lighting trip',
-            BreakerCurve.c => 'General / mixed trip',
-            BreakerCurve.d => 'Motor / high-inrush trip',
-          }));
+          t.note(DwgText.elCodeCurve, {'c': _curveCode(cv)}),
+          t.note(switch (cv) {
+            BreakerCurve.b => DwgText.elLgCurveB,
+            BreakerCurve.c => DwgText.elLgCurveC,
+            BreakerCurve.d => DwgText.elLgCurveD,
+          })));
     }
   }
   for (final f in usedFamilies.toList()..sort()) {
     // N24: each family carries its OWN construction description (voltage / use),
     // never the ambiguous shared "Cable construction" against NYY and NYM alike.
-    legend.add(SldLegendEntry(f, cableFamilyDescription(f)));
+    legend.add(SldLegendEntry(f, _cableFamilyMeaning(f, t)));
   }
   // Round 20 (drafting-visual-4-4) — the remaining keys follow the PRINTED
   // text, never the data behind it: no 'Ib' (the R/S/T cells print bare
@@ -1219,85 +1293,73 @@ SldSheet buildElectricalSld({
   ];
   bool printedMatch(RegExp re) => printed.any(re.hasMatch);
   if (printedMatch(RegExp(r'(^|\s)VD!'))) {
-    legend.add(const SldLegendEntry('VD!', 'Voltage drop over limit'));
+    legend.add(SldLegendEntry('VD!', t.note(DwgText.elLgVd)));
   }
   if (printedMatch(RegExp(r'(^|\s)Iz!'))) {
-    legend.add(const SldLegendEntry(
-        'Iz!', 'Breaker In above the cable Iz - conductor unprotected'));
+    legend.add(SldLegendEntry('Iz!', t.note(DwgText.elLgIz)));
   }
   if (printedMatch(RegExp(r'(^|\s)Zs!'))) {
-    legend.add(const SldLegendEntry(
-        'Zs!', 'Earth-fault loop too high - no disconnection in time (ADS)'));
+    legend.add(SldLegendEntry('Zs!', t.note(DwgText.elLgZs)));
   }
   if (printedMatch(RegExp(r'\bundiv\b'))) {
-    legend.add(const SldLegendEntry('div / undiv',
-        'Demand current with / without the board diversity factor'));
+    legend.add(SldLegendEntry('div / undiv', t.note(DwgText.elLgDiv)));
   }
   // Drawing review F8 — the TOTAL line's two figures + the row markers that
   // let a reader reproduce the demand from the rows.
-  if (printedMatch(RegExp(r'^TOTAL.* TERPASANG / CONNECTED '))) {
-    legend.add(const SldLegendEntry('TERPASANG / KEBUTUHAN',
-        'TOTAL: connected = sum of the DAYA rows; demand = DAYA x DF x board div, standby ways excluded'));
+  if (printedMatch(tok.totalRow)) {
+    legend.add(SldLegendEntry(tok.totalsCode,
+        t.note(DwgText.elLgTotals, {'load': t.note(DwgText.elColLoad)})));
   }
   if (printedMatch(RegExp(r' DF \d'))) {
-    legend.add(const SldLegendEntry(
-        'DF', 'Way demand factor (rows without DF count at 1)'));
+    legend.add(SldLegendEntry('DF', t.note(DwgText.elLgDf)));
   }
   if (printedMatch(RegExp(r'\(STANDBY\)'))) {
-    legend.add(const SldLegendEntry(
-        'STANDBY', 'Standby way (DF 0) - excluded from the demand'));
+    legend.add(SldLegendEntry('STANDBY', t.note(DwgText.elLgStandby)));
   }
   if (printedMatch(RegExp(r'\d cap$'))) {
-    legend.add(const SldLegendEntry(
-        'cap', 'Capacitor-bank current (excluded from the TOTAL balance)'));
+    legend.add(SldLegendEntry('cap', t.note(DwgText.elLgCap)));
   }
   // The breaking-capacity + metering conventions, listed only when they were
   // actually drawn on a device / board (N9 / N11) — the kA source may be the
   // chosen device Icu or the prospective fault, so the note states the
   // selection rule the two share (Icu >= fault). // VERIFY.
   if (anyIcuKa) {
-    legend.add(const SldLegendEntry('kA', 'Breaking capacity Icu'));
+    legend.add(SldLegendEntry('kA', t.note(DwgText.elLgKa)));
   }
   // Round 40 — the device-rating shortfall marks, keyed only when printed.
   if (printedMatch(RegExp(r'\dkA!'))) {
-    legend.add(const SldLegendEntry('kA!',
-        'Icu below the bus fault: back-up (cascade) protection by the upstream device required'));
+    legend.add(SldLegendEntry('kA!', t.note(DwgText.elLgKaShort)));
   }
   if (printedMatch(RegExp(r'\bIcs100\b'))) {
-    legend.add(const SldLegendEntry('Ics100',
-        'Specify a 100 % Ics device (service capacity below the bus fault)'));
+    legend.add(SldLegendEntry('Ics100', t.note(DwgText.elLgIcs100)));
   }
-  if (anySubmeter && printedMatch(RegExp(r'^kWh direct$'))) {
-    legend.add(const SldLegendEntry(
-        'kWh direct', 'Tenant kWh meter, whole-current (sub-metered board)'));
+  if (anySubmeter && printedMatch(tok.kwhDirectOnly)) {
+    legend.add(SldLegendEntry(tok.kwhDirect, t.note(DwgText.elLgKwhDirect)));
   }
   if (anyMetering || anySubmeter) {
     if (anyMetering) {
-      legend.add(
-          const SldLegendEntry('V / A / Hz', 'Panel metering instruments'));
+      legend.add(SldLegendEntry('V / A / Hz', t.note(DwgText.elLgMeters)));
     }
     if (printedMatch(RegExp(r'^CT '))) {
-      legend.add(
-          const SldLegendEntry('CT', 'Metering current transformer (x/5A)'));
+      legend.add(SldLegendEntry('CT', t.note(DwgText.elLgCt)));
     }
   }
   // drafting-8: every remaining row abbreviation, keyed only when printed.
   if (anyRcd) {
-    legend.add(const SldLegendEntry(
-        'RCD', 'Residual current device (rated mA, RCD type)'));
+    legend.add(SldLegendEntry('RCD', t.note(DwgText.elLgRcd)));
   }
   if (anyRcdS) {
-    legend.add(const SldLegendEntry('S', 'Time-delayed RCD (selective)'));
+    legend.add(SldLegendEntry('S', t.note(DwgText.elLgRcdS)));
   }
   if (anyConduit) {
-    legend.add(const SldLegendEntry('PVC', 'PVC conduit, outer diameter mm'));
+    legend.add(SldLegendEntry('PVC', t.note(DwgText.elLgPvc)));
   }
   if (anyTray) {
-    legend.add(const SldLegendEntry('tray', 'Run on cable tray / ladder'));
+    legend.add(SldLegendEntry('tray', t.note(DwgText.elLgTray)));
   }
   for (final st in StarterType.values) {
     if (usedStarters.contains(st)) {
-      legend.add(SldLegendEntry(_starterCode(st), _starterMeaning(st)));
+      legend.add(SldLegendEntry(_starterCode(st), _starterMeaning(st, t)));
     }
   }
   // A separately-run earth conductor family (`NYA` / `BC`) when any label
@@ -1308,13 +1370,11 @@ SldSheet buildElectricalSld({
   };
   for (final f in const ['NYA', 'BC']) {
     if (rowTokens.contains(f) && !usedFamilies.contains(f)) {
-      legend.add(SldLegendEntry(f, cableFamilyDescription(f)));
+      legend.add(SldLegendEntry(f, _cableFamilyMeaning(f, t)));
     }
   }
 
-  final s = result.supply;
-  final supplyNote = '${s.system.label}  ${_num(s.voltage.volts)}V  '
-      'demand ${_num(s.demandW / 1000)} kW / ${_num(s.demandVa.inKilovoltAmperes)} kVA';
+  final supplyNote = _supplyNoteOf(result.supply, t);
 
   return SldSheet(
     prims: prims,
@@ -1340,6 +1400,7 @@ SldSheet buildElectricalPanelDetail({
   Map<String, double>? breakerKaByCircuitId,
   Map<String, ConduitSpec>? containmentByCircuitId,
   Set<String>? adsFailedCircuitIds,
+  DrawingLanguage language = kDefaultDrawingLanguage,
 }) =>
     buildElectricalSld(
       project: project,
@@ -1349,6 +1410,7 @@ SldSheet buildElectricalPanelDetail({
       breakerKaByCircuitId: breakerKaByCircuitId,
       containmentByCircuitId: containmentByCircuitId,
       adsFailedCircuitIds: adsFailedCircuitIds,
+      language: language,
     );
 
 /// The utility SOURCE-SPINE only, as a standalone `SldSheet` for painting a
@@ -1384,16 +1446,53 @@ bool _hasCapacitorBank(ElectricalProject project) {
 /// RECOMMENDED APFC bank, labelled distinctly (`APFC (RECOMMENDED)`) so it is
 /// never mistaken for installed gear. Null ⇒ no node (byte-identical when no
 /// bank is installed on the bus and none is recommended).
-({String head, String sub, String compact})? _spineCapacitor(
+({
+  String head,
+  String sub,
+  String compact,
+  String? installed,
+  String? recommended,
+})? _spineCapacitor(
         ElectricalProject project, ElectricalSystemResult result) =>
     // Fix round F7 — the ONE arrangement the power one-line also draws.
     serviceArrangementOf(project, result).capacitor;
+
+/// Consultant-draft round N-2 — the spine capacitor node's three captions in
+/// the drawing language, composed from the arrangement's structured twins
+/// (the English side of each table entry is the arrangement's own English
+/// string, so an English sheet prints exactly what it printed before).
+({String head, String sub, String compact})? _spineCapacitorText(
+    ElectricalProject project,
+    ElectricalSystemResult result,
+    DrawingStrings t) {
+  final c = _spineCapacitor(project, result);
+  if (c == null) return null;
+  final inst = c.installed, rec = c.recommended;
+  if (inst != null) {
+    return (
+      head: t.note(DwgText.elCapBank),
+      sub: rec == null
+          ? inst
+          : t.note(DwgText.elCapInstalledPlusRec, {'inst': inst, 'rec': rec}),
+      compact: rec == null
+          ? 'CAP $inst'
+          : t.note(DwgText.elCapCompactPlusRec, {'inst': inst, 'rec': rec}),
+    );
+  }
+  return (
+    head: t.note(DwgText.elApfcRecommended),
+    sub: rec ?? c.sub,
+    compact: t.note(DwgText.elApfcCompact, {'rec': rec ?? c.sub}),
+  );
+}
 
 SldSheet buildElectricalSourceSpine({
   required ElectricalProject project,
   required ElectricalSystemResult result,
   bool horizontal = false,
+  DrawingLanguage language = kDefaultDrawingLanguage,
 }) {
+  final t = DrawingStrings(language);
   final hasSource = project.sources != null ||
       project.dualTransformer ||
       project.transformerKva != null ||
@@ -1414,8 +1513,8 @@ SldSheet buildElectricalSourceSpine({
   }
 
   final spine = horizontal
-      ? _buildSourceSpineH(project, result)
-      : _buildSourceSpine(project, result, _ovW);
+      ? _buildSourceSpineH(project, result, t)
+      : _buildSourceSpine(project, result, _ovW, t);
   // Bounds over the spine prims (it extends right for the GENSET / CAPACITOR
   // side nodes and down to the LV main).
   var minX = double.infinity, minY = double.infinity;
@@ -1458,18 +1557,19 @@ SldSheet buildElectricalSourceSpine({
     // The spine always draws the system-earthing mark (the earth symbol was
     // drawn ⇒ the 'Earth' legend entry is included).
     legend: [
-      const SldLegendEntry('Source', 'Utility supply chain'),
-      const SldLegendEntry('Earth', 'System earthing point'),
+      SldLegendEntry(
+          t.note(DwgText.elCodeSource), t.note(DwgText.elLgSource)),
+      SldLegendEntry(t.note(DwgText.elCodeEarth), t.note(DwgText.elLgEarth)),
       // Round 65 r2 — a sectioned service's normally-open bus couplers.
-      if (_hasOpenCoupler(spine.prims)) _kCouplerLegend,
+      if (_hasOpenCoupler(spine.prims)) _couplerLegend(t),
     ],
     supplyNote: '',
   );
 }
 
 /// Round 65 r2 — the legend key for a sectioned service's bus coupler.
-const SldLegendEntry _kCouplerLegend = SldLegendEntry(
-    'N.O.', 'Bus coupler, normally open (sections never paralleled)');
+SldLegendEntry _couplerLegend(DrawingStrings t) =>
+    SldLegendEntry('N.O.', t.note(DwgText.elLgCoupler));
 
 /// Whether [prims] carry a normally-open bus coupler ([_emitOpenCoupler]).
 bool _hasOpenCoupler(List<SldPrim> prims) => prims
@@ -1631,10 +1731,12 @@ bool _parentIsThreePhase(
 /// (the basis `computeSystem` sums into the supply note), so a single-root
 /// sheet prints ONE apparent power for one demand (the node used W / 0.85 =
 /// 44.9 kVA beside a 44.1 kVA supply note). The flat PF is the fallback only.
-String _compactNodeSubLine(ElectricalPanelResult p, {ElectricalPanel? model}) {
+String _compactNodeSubLine(ElectricalPanelResult p,
+    {ElectricalPanel? model, DrawingLanguage? language}) {
   // Round 23 (elec-drafting-2-5) — a saturated incomer says so on the node.
   final head = '${_num(p.incomer.breaker.ratingA.amperes)}A '
-      '${p.incomer.poles}P${incomerOverRangeSuffix(p.incomer, withNeeds: false)}';
+      '${p.incomer.poles}P'
+      '${incomerOverRangeSuffix(p.incomer, withNeeds: false, language: language)}';
   // Round 23 (elec-drafting-2-7) — a capacitor-only board carries no real
   // power (Round 11): print its bank rating, never '0 kW / 0 kVA'. The bank's
   // kvar is the MODEL way's rating (the solved way carries 0 W by design).
@@ -1909,8 +2011,12 @@ bool _isMvService(ElectricalProject project) => isDeclaredMvService(project);
 /// E-301 / E-401 when (and only when) that warning fired: the declared
 /// connection capacity beside the solved demand. Two lines joined by '\n';
 /// null when the judge is silent or no capacity is declared (never invented).
+///
+/// Consultant-draft round N-2 — printed in [language] (the sheet's).
 String? supplyCapacityShortfallNote(
-    ElectricalProject project, ElectricalSystemResult result) {
+    ElectricalProject project, ElectricalSystemResult result,
+    {DrawingLanguage language = kDefaultDrawingLanguage}) {
+  final t = DrawingStrings(language);
   final cap = project.supplyCapacityVa;
   if (cap == null || !(cap.inKilovoltAmperes > 0)) return null;
   const code = 'service-capacity-below-demand';
@@ -1920,9 +2026,9 @@ String? supplyCapacityShortfallNote(
   final capKva = _num(cap.inKilovoltAmperes);
   final demKva = result.supply.demandVa.inKilovoltAmperes;
   final head = demKva > cap.inKilovoltAmperes
-      ? 'DEMAND ${_num(demKva)} kVA > DECLARED $capKva kVA'
-      : 'WORST PHASE ABOVE DECLARED $capKva kVA';
-  return '$head\nRAISE THE SUBSCRIBED DAYA';
+      ? t.note(DwgText.elWarnDemand, {'d': _num(demKva), 'c': capKva})
+      : t.note(DwgText.elWarnPhase, {'c': capKva});
+  return '$head\n${t.note(DwgText.elWarnRaise)}';
 }
 
 /// The SUPPLY-head node name for the project's primary supply kind, with the
@@ -1930,7 +2036,7 @@ String? supplyCapacityShortfallNote(
 /// compact `PLN 197 kVA`). PLN with no capacity keeps today's exact labels ⇒
 /// byte-identical defaults. [mv] marks a declared MV service — only then is
 /// the PLN head an "MV STATION"; an LV direct service reads plain `PLN`.
-String _supplyHeadLabel(ElectricalProject project,
+String _supplyHeadLabel(ElectricalProject project, DrawingStrings t,
     {required bool compact, bool mv = true}) {
   final cap = project.supplyCapacityVa == null
       ? ''
@@ -1940,9 +2046,14 @@ String _supplyHeadLabel(ElectricalProject project,
     // supply design's PLN TM figure, `mvVoltageV`, the one the report prints).
     SupplyKind.pln => compact || !mv
         ? 'PLN$cap'
-        : 'PLN MV STATION ${_num(mvVoltageV / 1000)} kV$cap',
-    SupplyKind.generator => compact ? 'GENSET$cap' : 'GENSET SUPPLY$cap',
-    SupplyKind.solar => compact ? 'PV$cap' : 'SOLAR PV SUPPLY$cap',
+        : t.note(DwgText.elSrcPlnMv,
+            {'kv': _num(mvVoltageV / 1000), 'cap': cap}),
+    SupplyKind.generator => t.note(
+        compact ? DwgText.elSrcGensetCompact : DwgText.elSrcGenset,
+        {'cap': cap}),
+    SupplyKind.solar => compact
+        ? 'PV$cap'
+        : t.note(DwgText.elSrcSolar, {'cap': cap}),
   };
 }
 
@@ -2042,11 +2153,15 @@ void _emitOpenCoupler(
 /// print the set's RATING against the demand ('backs 70% of load' for an
 /// 800 kVA set: 640 kW / 914.9 kW), which no other surface printed and
 /// which read as the backed share. Null without a demand or a backed load.
-String? _gensetBackupPctLabel(double backupW, double demandW) {
+String? _gensetBackupPctLabel(
+    double backupW, double demandW, DrawingStrings t) {
   if (demandW <= 0 || backupW <= 0) return null;
   final pct = math.min(100.0, backupW / demandW * 100).round();
-  return 'backs ${(backupW / 1000).toStringAsFixed(1)} of '
-      '${(demandW / 1000).toStringAsFixed(1)} kW ($pct%)';
+  return t.note(DwgText.elBacks, {
+    'a': (backupW / 1000).toStringAsFixed(1),
+    'b': (demandW / 1000).toStringAsFixed(1),
+    'p': '$pct',
+  });
 }
 
 /// The BATTERY node labels: headline (+ sized bank kWh when the demand gives an
@@ -2056,30 +2171,34 @@ String? _gensetBackupPctLabel(double backupW, double demandW) {
 ///
 /// Round 16 — the critical load is the REAL demand W ([demandW]) when known
 /// (the same basis the power one-line now sizes on), not demandVa × 0.8.
-(String, String) _batteryNodeLabels(
-    ElectricalProject project, ApparentPower demandVa, double demandW) {
+(String, String) _batteryNodeLabels(ElectricalProject project,
+    ApparentPower demandVa, double demandW, DrawingStrings t) {
   final batt = project.sources!.battery!;
-  var head = 'BATTERY';
+  var head = t.note(DwgText.elBattery);
   if (demandVa.voltAmperes > 0) {
     final sized = sizeBattery(
       Power(demandW > 0 ? demandW : demandVa.voltAmperes * kGeneratorPf),
       autonomyHours: batt.autonomyHours,
       chemistry: batt.chemistry,
     );
-    head = 'BATTERY ${_num(sized.installedKwh.inKilowattHours)} kWh';
+    head = t.note(DwgText.elBatteryKwh,
+        {'k': _num(sized.installedKwh.inKilowattHours)});
   }
-  final sub =
-      '${batt.chemistry.label} · ${_num(batt.autonomyHours)} h autonomy';
+  final chem = batt.chemistry == BatteryChemistry.leadAcid
+      ? t.note(DwgText.elChemLeadAcid)
+      : batt.chemistry.label;
+  final sub = t.note(DwgText.elAutonomy,
+      {'chem': chem, 'h': _num(batt.autonomyHours)});
   return (head, sub);
 }
 
 /// The SOLAR PV node labels: headline with the installed array kWp (input
 /// arithmetic: panels × Wp) and the panel-count sub-line.
-(String, String) _solarNodeLabels(ElectricalProject project) {
+(String, String) _solarNodeLabels(ElectricalProject project, DrawingStrings t) {
   final solar = project.sources!.solar!;
   final kwp = solar.panels * solar.panelWp / 1000;
   return (
-    'SOLAR PV ${_num(kwp)} kWp',
+    t.note(DwgText.elSolarKwp, {'k': _num(kwp)}),
     '${solar.panels} x ${solar.panelWp} Wp',
   );
 }
@@ -2141,6 +2260,7 @@ _Spine _buildSourceSpine(
   ElectricalProject project,
   ElectricalSystemResult result,
   double centreX,
+  DrawingStrings t,
 ) {
   final prims = <SldPrim>[];
   final nodeX = centreX - _ovW / 2;
@@ -2159,15 +2279,22 @@ _Spine _buildSourceSpine(
   final txFig = _transformerFig(project, result);
   // Fix round F7 — the label comes from the ONE arrangement the power
   // one-line (E-501) draws its transformer from.
-  final txLabel =
-      serviceArrangementOf(project, result).transformer ?? 'TRANSFORMER';
+  // Round N-2 — composed in the drawing language from the arrangement's
+  // structured figure (its English side is the arrangement's own label).
+  final txKva = serviceArrangementOf(project, result).transformerKva;
+  final txLabel = txKva == null
+      ? t.note(DwgText.elTransformer)
+      : t.note(DwgText.elTransformerKva, {'kva': txKva});
   // Fix round 3 (O3) — the standby genset's transfer switch (ATS / COS) and
   // the board(s) it transfers, from the ONE declared service arrangement the
   // power one-line draws.
   final transfer = serviceArrangementOf(project, result).transfer;
   // Backlog E-3 — the MV transformer feeder's device (HV HRC fuse, or MV CB
   // + relay on its CT), printed beside the MV main.
-  final mvDevice = isMv ? serviceMvProtection(project, result)?.device : null;
+  final mvDeviceEn =
+      isMv ? serviceMvProtection(project, result)?.device : null;
+  // Round N-2 — the device text's fixed phrases in the drawing language.
+  final mvDevice = mvDeviceEn == null ? null : _P1Text(t).phrases(mvDeviceEn);
 
   // The vertical spine, top -> bottom. The MV station chain exists ONLY on a
   // declared MV service — an LV direct service is just its supply head.
@@ -2175,18 +2302,27 @@ _Spine _buildSourceSpine(
   // single-line device, not a labelled box.
   final spine = <({String name, String? sub, String kind})>[
     (
-      name: _supplyHeadLabel(project, compact: false, mv: isMv),
-      sub: supplyCapacityShortfallNote(project, result),
+      name: _supplyHeadLabel(project, t, compact: false, mv: isMv),
+      sub: supplyCapacityShortfallNote(project, result,
+          language: t.language),
       kind: 'supply'
     ),
     if (isMv) ...[
-      (name: 'PANEL UTAMA TEGANGAN MENENGAH', sub: 'MV main', kind: 'bus'),
+      (
+        name: t.note(DwgText.elMvMainName),
+        sub: t.note(DwgText.elMvMainSub),
+        kind: 'mvMain'
+      ),
       // Round 65 r2 — a SECTIONED service draws one transformer + one LV
       // section per section below the MV main (after this loop), never one
       // 'n x kVA' unit on one LV main.
       if (!sectioned) ...[
         (name: txLabel, sub: null, kind: 'transformer'),
-        (name: 'PANEL UTAMA TEGANGAN RENDAH', sub: 'LV main', kind: 'bus'),
+        (
+          name: t.note(DwgText.elLvMainName),
+          sub: t.note(DwgText.elLvMainSub),
+          kind: 'bus'
+        ),
       ],
     ],
   ];
@@ -2233,6 +2369,7 @@ _Spine _buildSourceSpine(
           }
         }
       case 'bus':
+      case 'mvMain':
       default:
         // A distribution board: a labelled BOX (the DXF convention), with the
         // tier sub below it.
@@ -2245,7 +2382,7 @@ _Spine _buildSourceSpine(
               SldLabel(nodeX, y + _ovH + 7, node.sub!, size: 7.5, role: role));
         }
         // Backlog E-3 — right of the riser leg, under the MV main box.
-        if (node.sub == 'MV main' && mvDevice != null) {
+        if (node.kind == 'mvMain' && mvDevice != null) {
           prims.add(SldLabel(centreX + 6, y + _ovH + 7, mvDevice,
               size: 7.5, role: role));
         }
@@ -2284,9 +2421,10 @@ _Spine _buildSourceSpine(
           size: 8.5, bold: true, role: role));
       prims.add(
           SldLine(x, txY + _ovH, x, lvY, weight: SldWeight.medium, role: role));
-      _emitPanelBox(
-          prims, x, lvMid, _ovW, _ovH - 8, 'LV SECTION ${i + 1}', role);
-      prims.add(SldLabel(x - _ovW / 2, lvY + _ovH + 7, 'LV main section',
+      _emitPanelBox(prims, x, lvMid, _ovW, _ovH - 8,
+          t.note(DwgText.elLvSection, {'n': '${i + 1}'}), role);
+      prims.add(SldLabel(
+          x - _ovW / 2, lvY + _ovH + 7, t.note(DwgText.elLvSectionSub),
           size: 7.5, role: role));
     }
     // Normally-open bus couplers between adjacent sections: an open blade
@@ -2328,17 +2466,18 @@ _Spine _buildSourceSpine(
       final gy = lvMidY - _ovH - 8;
       final gcy = gy + _ovH / 2;
       _emitGenerator(prims, sideX + 14, gcy, 13, SldRole.source);
-      prims.add(SldLabel(sideX + 34, gcy - 2, 'GENSET ${genFig.text} kVA',
+      prims.add(SldLabel(sideX + 34, gcy - 2,
+          t.note(DwgText.elGensetKva, {'kva': genFig.text}),
           size: 8.5, bold: true, role: SldRole.source));
       prims.add(SldLabel(sideX + 34, gcy + 12,
-          _gensetModeLine(gen.mode.label, transfer),
+          _gensetModeLine(_gensetModeLabel(gen.mode, t), transfer, t),
           size: 7.5, role: SldRole.source));
       // What fraction of the building's diversified demand this set can carry —
       // the honest coverage figure (capped at 100%), printed only when a demand
       // exists to compare against.
       final pct =
-          _gensetBackupPctLabel(
-          gensetBackupDemandW(project, result).watts, result.supply.demandW);
+          _gensetBackupPctLabel(gensetBackupDemandW(project, result).watts,
+              result.supply.demandW, t);
       if (pct != null) {
         prims.add(SldLabel(sideX + 34, gcy + 24, pct,
             size: 7.5, role: SldRole.source));
@@ -2363,7 +2502,7 @@ _Spine _buildSourceSpine(
     // a generic PF-correction bank" proxy is gone: declaring a genset or solar
     // array added a piece of plant to the issued single-line that the design
     // never specified (and the PF study may say none is needed).
-    final spineCap = _spineCapacitor(project, result);
+    final spineCap = _spineCapacitorText(project, result, t);
     if (spineCap != null) {
       final cy = lvMidY + 8 + _ovH / 2;
       final capSub = spineCap.sub;
@@ -2386,7 +2525,7 @@ _Spine _buildSourceSpine(
     // nodes — absent sources leave every existing coordinate untouched).
     var sideY = lvMidY + 8 + _ovH / 2 + 54;
     if (project.sources?.solar != null) {
-      final (head, sub) = _solarNodeLabels(project);
+      final (head, sub) = _solarNodeLabels(project, t);
       _emitPvArray(prims, sideX + 14, sideY, SldRole.source);
       prims.add(SldLabel(sideX + 34, sideY - 2, head,
           size: 8.5, bold: true, role: SldRole.source));
@@ -2400,7 +2539,7 @@ _Spine _buildSourceSpine(
     }
     if (project.sources?.battery != null) {
       final (head, sub) =
-          _batteryNodeLabels(project, demandVa, result.supply.demandW);
+          _batteryNodeLabels(project, demandVa, result.supply.demandW, t);
       _emitBattery(prims, sideX + 14, sideY, SldRole.source);
       prims.add(SldLabel(sideX + 34, sideY - 2, head,
           size: 8.5, bold: true, role: SldRole.source));
@@ -2430,7 +2569,7 @@ _Spine _buildSourceSpine(
     // solar, battery; each glyph carries its top/bottom lead offsets so the
     // drop connectors meet the symbols exactly.
     final dropX = sideX + 14;
-    final spineCap = _spineCapacitor(project, result);
+    final spineCap = _spineCapacitorText(project, result, t);
     final hasCap = spineCap != null;
     final anySide = project.sources?.generator != null ||
         hasCap ||
@@ -2471,14 +2610,16 @@ _Spine _buildSourceSpine(
           connectTo(13, 13);
         }
         _emitGenerator(prims, dropX, cy, 13, SldRole.source);
-        prims.add(SldLabel(dropX + 20, cy - 2, 'GENSET ${genFig.text} kVA',
+        prims.add(SldLabel(dropX + 20, cy - 2,
+            t.note(DwgText.elGensetKva, {'kva': genFig.text}),
             size: 8.5, bold: true, role: SldRole.source));
         prims.add(SldLabel(dropX + 20, cy + 12,
-            _gensetModeLine(gen.mode.label, transfer),
+            _gensetModeLine(_gensetModeLabel(gen.mode, t), transfer, t),
             size: 7.5, role: SldRole.source));
-        final pct =
-            _gensetBackupPctLabel(
-          gensetBackupDemandW(project, result).watts, result.supply.demandW);
+        final pct = _gensetBackupPctLabel(
+            gensetBackupDemandW(project, result).watts,
+            result.supply.demandW,
+            t);
         if (pct != null) {
           prims.add(SldLabel(dropX + 20, cy + 24, pct,
               size: 7.5, role: SldRole.source));
@@ -2502,7 +2643,7 @@ _Spine _buildSourceSpine(
         cy += 58;
       }
       if (project.sources?.solar != null) {
-        final (head, sub) = _solarNodeLabels(project);
+        final (head, sub) = _solarNodeLabels(project, t);
         connectTo(14, 7);
         _emitPvArray(prims, dropX, cy, SldRole.source);
         prims.add(SldLabel(dropX + 20, cy - 2, head,
@@ -2514,7 +2655,7 @@ _Spine _buildSourceSpine(
       }
       if (project.sources?.battery != null) {
         final (head, sub) =
-            _batteryNodeLabels(project, demandVa, result.supply.demandW);
+            _batteryNodeLabels(project, demandVa, result.supply.demandW, t);
         connectTo(13, 13);
         _emitBattery(prims, dropX, cy, SldRole.source);
         prims.add(SldLabel(dropX + 20, cy - 2, head,
@@ -2565,6 +2706,7 @@ _Spine _buildSourceSpine(
 _Spine _buildSourceSpineH(
   ElectricalProject project,
   ElectricalSystemResult result,
+  DrawingStrings t,
 ) {
   final prims = <SldPrim>[];
   const role = SldRole.source;
@@ -2580,10 +2722,10 @@ _Spine _buildSourceSpineH(
   final txLabel = sectioned
       ? _sectionTxName(txFig, 0, prefix: 'TRAFO')
       : (txFig != null && txFig.totalKva > 0)
-          ? 'TRAFO ${txFig.text} kVA'
-          : 'TRAFO';
+          ? t.note(DwgText.elTrafoKva, {'kva': txFig.text})
+          : t.note(DwgText.elTrafo);
   final chain = <({String name, String kind})>[
-    (name: _supplyHeadLabel(project, compact: true), kind: 'supply'),
+    (name: _supplyHeadLabel(project, t, compact: true), kind: 'supply'),
     if (isMv) ...[
       (name: 'MVMDP', kind: 'bus'),
       (name: txLabel, kind: 'transformer'),
@@ -2667,7 +2809,7 @@ _Spine _buildSourceSpineH(
       final names = bySection[i];
       if (names == null || names.isEmpty) continue;
       prims.add(SldLabel(lvX + boxW / 2 + 6, yMid + i * rowPitch - 4,
-          'feeds ${names.join(', ')}',
+          t.note(DwgText.elFeeds, {'names': names.join(', ')}),
           size: 7, role: role));
     }
   }
@@ -2713,22 +2855,23 @@ _Spine _buildSourceSpineH(
           weight: SldWeight.medium, role: role));
     }
     _emitGenerator(prims, lvX, gcy, 13, role);
-    prims.add(SldLabel(lvX - 104, gcy - 1, 'GENSET ${genFig.text} kVA',
+    prims.add(SldLabel(lvX - 104, gcy - 1,
+        t.note(DwgText.elGensetKva, {'kva': genFig.text}),
         size: 7.5, bold: true, role: role));
-    prims.add(SldLabel(
-        lvX - 104, gcy + 11, _gensetModeLine(gen.mode.label, transfer),
+    prims.add(SldLabel(lvX - 104, gcy + 11,
+        _gensetModeLine(_gensetModeLabel(gen.mode, t), transfer, t),
         size: 7, role: role));
     // The honest coverage figure — this set against the building's diversified
     // demand, capped at 100%; printed only when a demand exists.
     final pct = _gensetBackupPctLabel(
-          gensetBackupDemandW(project, result).watts, result.supply.demandW);
+        gensetBackupDemandW(project, result).watts, result.supply.demandW, t);
     if (pct != null) {
       prims.add(SldLabel(lvX - 104, gcy + 23, pct, size: 7, role: role));
     }
     prevBottom = gcy + 13;
     nextCy += 58;
   }
-  final spineCap = _spineCapacitor(project, result);
+  final spineCap = _spineCapacitorText(project, result, t);
   if (spineCap != null) {
     final ccy = nextCy;
     prims.add(SldLine(lvX, prevBottom, lvX, ccy - 11,
@@ -2740,7 +2883,7 @@ _Spine _buildSourceSpineH(
     nextCy += 58;
   }
   if (project.sources?.solar != null) {
-    final (head, sub) = _solarNodeLabels(project);
+    final (head, sub) = _solarNodeLabels(project, t);
     final scy = nextCy;
     prims.add(SldLine(lvX, prevBottom, lvX, scy - 14,
         weight: SldWeight.medium, role: role));
@@ -2753,7 +2896,7 @@ _Spine _buildSourceSpineH(
   }
   if (project.sources?.battery != null) {
     final (head, sub) =
-        _batteryNodeLabels(project, demandVa, result.supply.demandW);
+        _batteryNodeLabels(project, demandVa, result.supply.demandW, t);
     final bcy = nextCy;
     prims.add(SldLine(lvX, prevBottom, lvX, bcy - 13,
         weight: SldWeight.medium, role: role));
@@ -2919,7 +3062,8 @@ SldSheet buildElectricalOverview({
     final g = typicalOnPage[id];
     if (g == null) return result.panels[id]?.name ?? id;
     return electricalTypicalName(
-        [for (final m in g) result.panels[m]?.name ?? m]);
+        [for (final m in g) result.panels[m]?.name ?? m],
+        language: language);
   }
   // A sub-tree page never repeats the building's source spine.
   if (subtreeRootId != null) sourceChain = false;
@@ -3026,7 +3170,7 @@ SldSheet buildElectricalOverview({
       cMaxX = _ovW;
     }
     final centreX = (cMinX + cMaxX) / 2;
-    spine = _buildSourceSpine(project, result, centreX);
+    spine = _buildSourceSpine(project, result, centreX, strings);
     sourceOffsetY = spine.height + _ovTierH; // push the tree below the LV main
     prims.addAll(spine.prims);
   }
@@ -3260,7 +3404,10 @@ SldSheet buildElectricalOverview({
     prims.add(SldLabel(x + 7, y + 17, typ ? nodeName(id) : '${p.name}$tag',
         size: typ ? 8 : 10, bold: true, role: role));
     prims.add(SldLabel(
-        x + 7, y + 33, _compactNodeSubLine(p, model: panelModelById[id]),
+        x + 7,
+        y + 33,
+        _compactNodeSubLine(p,
+            model: panelModelById[id], language: strings.language),
         size: 7.5, role: role));
     // Page match notes (Round 23): a board whose sub-tree was cut continues
     // on its own diagram; a sub-tree page's root names the board feeding it.
@@ -3295,7 +3442,8 @@ SldSheet buildElectricalOverview({
     } else if (siblingChunk.isNotEmpty) {
       String nm(String k) => typicalGroups.containsKey(k)
           ? electricalTypicalName(
-              [for (final m in typicalGroups[k]!) result.panels[m]?.name ?? m])
+              [for (final m in typicalGroups[k]!) result.panels[m]?.name ?? m],
+              language: language)
           : result.panels[k]?.name ?? k;
       final range = siblingChunk.length == 1
           ? nm(siblingChunk.first)
@@ -3407,9 +3555,11 @@ SldSheet buildElectricalOverview({
             tx,
             ty,
             c == 0
-                ? 'TABEL ${nodeName(e.key)} - FEEDER PER PANEL'
-                : '(LANJUTAN / CONTINUED)',
+                ? strings.note(
+                    DwgText.elFeederTableTitle, {'name': nodeName(e.key)})
+                : '(${strings.note(DwgText.listContinued)})',
             part,
+            strings,
             role: role);
         prims.addAll(tPrims);
         tx += tw + 16;
@@ -3436,10 +3586,7 @@ SldSheet buildElectricalOverview({
     }
   }
 
-  final s = result.supply;
-  final supplyNote = '${s.system.label}  ${_num(s.voltage.volts)}V  '
-      'demand ${_num(s.demandW / 1000)} kW / '
-      '${_num(s.demandVa.inKilovoltAmperes)} kVA';
+  final supplyNote = _supplyNoteOf(result.supply, strings);
 
   return SldSheet(
     prims: prims,
@@ -3449,21 +3596,25 @@ SldSheet buildElectricalOverview({
     maxY: maxY,
     legend: [
       if (_anyRolePrim(prims, SldRole.normal))
-        const SldLegendEntry('Normal', 'Normal supply'),
+        SldLegendEntry(strings.note(DwgText.elCodeNormal),
+            strings.note(DwgText.elLgNormalSupply)),
       if (_anyEssentialPrim(prims))
-        const SldLegendEntry('Essential', 'Essential / emergency supply'),
+        SldLegendEntry(strings.note(DwgText.elCodeEssential),
+            strings.note(DwgText.elLgEssentialSupply)),
       // Round 40 (elec-drawings-5-riser-page-legend-keys-unprinted-source) —
       // keyed only when the spine is actually DRAWN on this sheet (a
       // paginated page without the root band carries no source prims).
       if (sourceChain && _anyRolePrim(prims, SldRole.source))
-        SldLegendEntry('Source', _sourceLegendText(project)),
+        SldLegendEntry(strings.note(DwgText.elCodeSource),
+            _sourceLegendText(project, strings)),
       // The source spine draws the system-earthing mark, so surface it too.
       if (sourceChain && _anyRolePrim(prims, SldRole.source))
-        const SldLegendEntry('Earth', 'System earthing point'),
+        SldLegendEntry(strings.note(DwgText.elCodeEarth),
+            strings.note(DwgText.elLgEarth)),
       // Round 65 r2 — a sectioned spine draws its bus couplers on this sheet.
-      if (sourceChain && _hasOpenCoupler(prims)) _kCouplerLegend,
+      if (sourceChain && _hasOpenCoupler(prims)) _couplerLegend(strings),
       // Fix round 3 (O3) — the genset's transfer switch, keyed when drawn.
-      ..._transferLegend(prims),
+      ..._transferLegend(prims, strings),
     ],
     supplyNote: supplyNote,
   );
@@ -4069,7 +4220,7 @@ SldSheet buildElectricalRiser({
     final sec = _isMvService(project) ? serviceSections(project) : 1;
     final spineCentreX = math.max(_riserGutterW + 2 * _ovW,
         _riserGutterW + 40 + (sec - 1) / 2 * _sectionColPitch + _ovW / 2);
-    spine = _buildSourceSpine(project, result, spineCentreX);
+    spine = _buildSourceSpine(project, result, spineCentreX, strings);
     contentOffsetY = spine.height + _ovTierH;
     prims.addAll(spine.prims);
   }
@@ -4291,7 +4442,7 @@ SldSheet buildElectricalRiser({
   final spineGroup = <SldPrim>{};
   final spineRowY = spineBeside ? busTrackOf['s:$spineRoot'] : null;
   if (spineBeside && spineRowY != null) {
-    final raw = _buildSourceSpine(project, result, 0);
+    final raw = _buildSourceSpine(project, result, 0, strings);
     var sMaxX = -double.infinity;
     for (final pr in raw.prims) {
       sMaxX = math.max(
@@ -4642,7 +4793,9 @@ SldSheet buildElectricalRiser({
     } else {
       // Tier-fallback gutter: Tier n, root tier at the top.
       final tier = topIndex - i; // band i is depth `tier`
-      prims.add(SldLabel(6, y + 17, 'Tier ${tier + 1}', size: 10, bold: true));
+      prims.add(SldLabel(
+          6, y + 17, strings.note(DwgText.elTier, {'n': '${tier + 1}'}),
+          size: 10, bold: true));
     }
     // Round 44 — a width-bound band split into board COLUMN pages names the
     // boards drawn on the other sheets.
@@ -4733,7 +4886,10 @@ SldSheet buildElectricalRiser({
     prims.add(SldLabel(x + 7, y + 17, typicalNames[id] ?? '${p.name}$tag',
         size: 10, bold: true, role: role));
     prims.add(SldLabel(
-        x + 7, y + 33, _compactNodeSubLine(p, model: panelModelById[id]),
+        x + 7,
+        y + 33,
+        _compactNodeSubLine(p,
+            model: panelModelById[id], language: strings.language),
         size: 7.5, role: role));
 
     // Per-floor branch fan-out: the panel's NON-FEEDER outgoing load ways as a
@@ -4778,7 +4934,8 @@ SldSheet buildElectricalRiser({
       final sy = y + _ovH + _fanTopGap + row * _fanRowH;
       prims.add(
           SldLine(x + 8, sy, x + 22, sy, weight: SldWeight.thin, role: role));
-      prims.add(SldLabel(x + 26, sy + 3, '+$more more',
+      prims.add(SldLabel(
+          x + 26, sy + 3, strings.note(DwgText.elMore, {'n': '$more'}),
           size: _fanLabelSize, role: role));
     }
   }
@@ -4797,7 +4954,7 @@ SldSheet buildElectricalRiser({
         final n = building.floors[i].name;
         return n.isEmpty ? 'L${i + 1}' : n;
       }
-      return 'Tier ${topIndex - i + 1}';
+      return strings.note(DwgText.elTier, {'n': '${topIndex - i + 1}'});
     }
 
     final keepSpine = spineRoot != null &&
@@ -4964,10 +5121,7 @@ SldSheet buildElectricalRiser({
   }
   if (maxX <= minX) maxX = minX + 1;
 
-  final s = result.supply;
-  final supplyNote = '${s.system.label}  ${_num(s.voltage.volts)}V  '
-      'demand ${_num(s.demandW / 1000)} kW / '
-      '${_num(s.demandVa.inKilovoltAmperes)} kVA';
+  final supplyNote = _supplyNoteOf(result.supply, strings);
 
   return SldSheet(
     prims: prims,
@@ -4977,22 +5131,26 @@ SldSheet buildElectricalRiser({
     maxY: maxY,
     legend: [
       if (_anyRolePrim(prims, SldRole.normal))
-        const SldLegendEntry('Normal', 'Normal supply'),
+        SldLegendEntry(strings.note(DwgText.elCodeNormal),
+            strings.note(DwgText.elLgNormalSupply)),
       if (_anyEssentialPrim(prims))
-        const SldLegendEntry('Essential', 'Essential / emergency supply'),
-      const SldLegendEntry('FFL', 'Finished floor level (m)'),
+        SldLegendEntry(strings.note(DwgText.elCodeEssential),
+            strings.note(DwgText.elLgEssentialSupply)),
+      SldLegendEntry('FFL', strings.note(DwgText.elLgFfl)),
       // Round 40 (elec-drawings-5-riser-page-legend-keys-unprinted-source) —
       // keyed only when the spine is actually DRAWN on this sheet (a
       // paginated page without the root band carries no source prims).
       if (sourceChain && _anyRolePrim(prims, SldRole.source))
-        SldLegendEntry('Source', _sourceLegendText(project)),
+        SldLegendEntry(strings.note(DwgText.elCodeSource),
+            _sourceLegendText(project, strings)),
       // The source spine draws the system-earthing mark, so surface it too.
       if (sourceChain && _anyRolePrim(prims, SldRole.source))
-        const SldLegendEntry('Earth', 'System earthing point'),
+        SldLegendEntry(strings.note(DwgText.elCodeEarth),
+            strings.note(DwgText.elLgEarth)),
       // Round 65 r2 — a sectioned spine draws its bus couplers on this sheet.
-      if (sourceChain && _hasOpenCoupler(prims)) _kCouplerLegend,
+      if (sourceChain && _hasOpenCoupler(prims)) _couplerLegend(strings),
       // Fix round 3 (O3) — the genset's transfer switch, keyed when drawn.
-      ..._transferLegend(prims),
+      ..._transferLegend(prims, strings),
     ],
     supplyNote: supplyNote,
     overlapCount: stubOverlaps + feederLineOverlaps.length,
@@ -5127,21 +5285,23 @@ Map<String, List<String>> electricalRiserTypicalGroups(
 /// Drawing backlog C-3 — a typical node's per-board feeder table at
 /// ([x], [y] = its top): a title, a PANEL | FEEDER header and one row per
 /// member, framed. Returns the prims, width and height (sheet units).
-(List<SldPrim>, double, double) _typicalFeederTable(
-    double x, double y, String title, List<(String, String)> rows,
+(List<SldPrim>, double, double) _typicalFeederTable(double x, double y,
+    String title, List<(String, String)> rows, DrawingStrings t,
     {SldRole role = SldRole.normal}) {
+  final colPanel = t.note(DwgText.elColPanel);
+  final colFeeder = t.note(DwgText.elColFeeder);
   const pad = 4.0;
   // Cells are sized for the text grown to the plotted floor on a sheet fitted
   // at down to ~0.7 scale ([fitSldSheetForPlot] grows a label only into
   // clear paper, never across the cell rules).
   const sz = _ovTableTextSize * 1.45;
   final c1 = [
-        _riserLabelWidth('PANEL', sz),
+        _riserLabelWidth(colPanel, sz),
         for (final r in rows) _riserLabelWidth(r.$1, sz),
       ].reduce(math.max) +
       2 * pad;
   final c2 = [
-        _riserLabelWidth('FEEDER (KABEL · PENGAMAN · PANJANG)', sz),
+        _riserLabelWidth(colFeeder, sz),
         for (final r in rows) _riserLabelWidth(r.$2, sz),
       ].reduce(math.max) +
       2 * pad;
@@ -5155,9 +5315,8 @@ Map<String, List<String>> electricalRiserTypicalGroups(
     SldLine(x + c1, top, x + c1, top + h, weight: SldWeight.thin, role: role),
     SldLine(x, top + _ovTableRowH, x + w, top + _ovTableRowH,
         weight: SldWeight.thin, role: role),
-    SldLabel(x + pad, top + _ovTableRowH - 3, 'PANEL', size: tsz, role: role),
-    SldLabel(x + c1 + pad, top + _ovTableRowH - 3,
-        'FEEDER (KABEL · PENGAMAN · PANJANG)',
+    SldLabel(x + pad, top + _ovTableRowH - 3, colPanel, size: tsz, role: role),
+    SldLabel(x + c1 + pad, top + _ovTableRowH - 3, colFeeder,
         size: tsz, role: role),
   ];
   for (var i = 0; i < rows.length; i++) {
@@ -5232,7 +5391,9 @@ Map<String, List<String>> electricalOverviewTypicalGroups(
 
 /// Round 45 — the fan-out rows a riser node prints (way name + rating
 /// [+ 3ph], the first [kRiserFanMax], then '+N more'), untruncated: the
-/// TIPIKAL key compares what the node would print.
+/// TIPIKAL key compares what the node would print. Round N-2 — a grouping
+/// KEY, never printed: the overflow row is the bare count (`+N`), the same
+/// in every drawing language.
 List<String> _riserFanOutRows(
     ElectricalPanelResult p, Set<String> feederCircuitIds) {
   final ways = [
@@ -5243,7 +5404,7 @@ List<String> _riserFanOutRows(
     for (final cr in ways.take(kRiserFanMax))
       '${cr.name} ${_num(cr.breaker.ratingA.amperes)}A'
           '${cr.threePhase ? ' 3ph' : ''}',
-    if (ways.length > kRiserFanMax) '+${ways.length - kRiserFanMax} more',
+    if (ways.length > kRiserFanMax) '+${ways.length - kRiserFanMax}',
   ];
 }
 
@@ -5270,7 +5431,10 @@ String? electricalRiserTypicalFeederLength(ElectricalProject project,
 /// The typical-node name for [names] (≥ 2, riser order): the shared prefix
 /// up to its last space, then `<first>..<last> (TIPIKAL xN)` —
 /// 'PHB UNIT 101..116 (TIPIKAL x16)'.
-String electricalTypicalName(List<String> names) {
+///
+/// Round N-2 — the TIPIKAL word prints in [language].
+String electricalTypicalName(List<String> names,
+    {DrawingLanguage language = kDefaultDrawingLanguage}) {
   final a = names.first, b = names.last;
   var n = 0;
   while (n < a.length && n < b.length && a[n] == b[n]) {
@@ -5281,7 +5445,8 @@ String electricalTypicalName(List<String> names) {
   final range = pre > 0
       ? '${a.substring(0, pre)}${a.substring(pre)}..${b.substring(pre)}'
       : '$a..$b';
-  return '$range (TIPIKAL x${names.length})';
+  return DrawingStrings(language)
+      .note(DwgText.elTypical, {'range': range, 'n': '${names.length}'});
 }
 
 int electricalRiserBandCount(ElectricalProject project,
@@ -5315,17 +5480,112 @@ typedef _PolBox = ({double l, double t, double r, double b});
 
 /// The label (name + optional sub) beside a SYMBOL node (utility / generator),
 /// placed to the right of the glyph so all content stays inside the footprint.
-void _polSymLabel(
-    List<SldPrim> out, double x, double cy, PowerNode n, SldRole role,
+void _polSymLabel(List<SldPrim> out, double x, double cy, PowerNode n,
+    SldRole role, _P1Text tx,
     {required double maxW}) {
-  out.add(SldLabel(x, cy - 3, n.label, size: 9, bold: true, role: role));
-  if (n.sub != null && n.sub!.isNotEmpty) {
-    final lines = wrapPowerOneLineCaption(n.sub!, 7, maxW);
+  out.add(
+      SldLabel(x, cy - 3, tx.label(n.label), size: 9, bold: true, role: role));
+  final sub = tx.subOf(n);
+  if (sub != null && sub.isNotEmpty) {
+    final lines = wrapPowerOneLineCaption(sub, 7, maxW);
     for (var k = 0; k < lines.length; k++) {
       out.add(SldLabel(x, cy + 9 + 9.0 * k, lines[k], size: 7, role: role));
     }
   }
 }
+
+/// Consultant-draft round N-2 — the E-501 sheet's text in the drawing
+/// language. A node LABEL reads the calc report's own map
+/// ([powerOneLineLabelText] through [ReportStrings.forDrawing]); a SUB the
+/// calc report's own sub map ([powerOneLineSubText]); whatever English is
+/// left (a composed caption, an edge label) has its FIXED phrases replaced
+/// whole-word from the drawing string table ([_kP1Phrases], each entry's
+/// English side the model's own phrase). Figures are never parsed, and an
+/// English sheet prints the model verbatim.
+class _P1Text {
+  final DrawingStrings t;
+  final ReportStrings rs;
+  final List<(RegExp, String)> _phrases;
+  _P1Text(this.t)
+      : rs = ReportStrings.forDrawing(t.language),
+        _phrases = t.language == DrawingLanguage.english
+            ? const []
+            : _phraseTable();
+
+  static List<(RegExp, String)> _phraseTable() {
+    final pairs = [for (final k in _kP1Phrases) kDrawingText[k]!]
+      ..sort((a, b) => b.$2.length.compareTo(a.$2.length));
+    return [
+      for (final (id, en) in pairs)
+        (RegExp('(?<![A-Za-z])${RegExp.escape(en)}(?![A-Za-z])'), id),
+    ];
+  }
+
+  bool get _english => t.language == DrawingLanguage.english;
+
+  /// [s] with every fixed phrase in the drawing language.
+  String phrases(String s) {
+    var out = s;
+    for (final (re, id) in _phrases) {
+      out = out.replaceAll(re, id);
+    }
+    return out;
+  }
+
+  String label(String l) =>
+      _english ? l : phrases(powerOneLineLabelText(l, rs));
+
+  String? sub(String? s) =>
+      s == null || _english ? s : phrases(powerOneLineSubText(s, rs));
+
+  /// Round N fix (2026-11-28) — node [n]'s sub in the drawing language with
+  /// its project-data tail ([PowerNode.subData], a user's board name) printed
+  /// verbatim: a board named `EV charge` never reads `EV pengisian`.
+  String? subOf(PowerNode n) {
+    final s = n.sub, data = n.subData;
+    if (s == null || _english || data == null || !s.endsWith(data)) {
+      return sub(s);
+    }
+    final head = s.substring(0, s.length - data.length);
+    if (head.isEmpty) return data;
+    const sep = ' · ';
+    if (head.endsWith(sep)) {
+      return '${sub(head.substring(0, head.length - sep.length))}$sep$data';
+    }
+    return '${sub(head)}$data';
+  }
+}
+
+/// The fixed English phrases the power one-line model composes its labels,
+/// captions and edge labels from (the table's English side), replaced
+/// whole-word on an Indonesian / bilingual E-501 (and in the E-301 spine's
+/// MV device line).
+const List<DwgText> _kP1Phrases = [
+  DwgText.p1GensetSupply,
+  DwgText.p1PvSupply,
+  DwgText.p1LvSection,
+  DwgText.elTransformer,
+  DwgText.elCapBank,
+  DwgText.elApfcRecommended,
+  DwgText.p1PhMvSupply,
+  DwgText.p1PhMvMain,
+  DwgText.p1PhMvViaTx,
+  DwgText.p1PhVoltsLv,
+  DwgText.p1PhDemand,
+  DwgText.p1PhGensetBasis,
+  DwgText.p1PhStartDip,
+  DwgText.p1PhOver,
+  DwgText.p1PhManualChangeover,
+  DwgText.p1PhTransferSwitch,
+  DwgText.p1PhMains,
+  DwgText.p1PhNormal,
+  DwgText.p1PhSectioned,
+  DwgText.p1PhRec,
+  DwgText.p1PhAcGrid,
+  DwgText.p1PhCharge,
+  DwgText.p1PhHvFuse,
+  DwgText.p1PhMvCbRelay,
+];
 
 /// Fix round 3 (S1, 2026-11-13) — a power one-line caption broken at words
 /// so no line is wider than [maxW] at [size] (real Helvetica widths): a long
@@ -5395,19 +5655,23 @@ void _emitTransferSwitch(
 }
 
 /// Fix round 3 (O3) — the legend rows of a transfer switch the sheet draws.
-List<SldLegendEntry> _transferLegend(List<SldPrim> prims) => [
+List<SldLegendEntry> _transferLegend(
+        List<SldPrim> prims, DrawingStrings t) =>
+    [
       if (_printsCode(prims, 'ATS'))
-        const SldLegendEntry('ATS', 'Automatic transfer switch (mains / genset)'),
+        SldLegendEntry('ATS', t.note(DwgText.elLgAts)),
       if (_printsCode(prims, 'COS'))
-        const SldLegendEntry('COS', 'Manual changeover switch (mains / genset)'),
+        SldLegendEntry('COS', t.note(DwgText.elLgCos)),
     ];
 
 /// Fix round 3 (O3) — the genset's mode line names its transfer switch and
 /// the board(s) it transfers (`Standby - ATS ke PP-E`).
-String _gensetModeLine(
-    String mode, ({String label, List<String> boards})? transfer) {
+String _gensetModeLine(String mode,
+    ({String label, List<String> boards})? transfer, DrawingStrings t) {
   if (transfer == null) return mode;
-  final to = transfer.boards.isEmpty ? '' : ' ke ${transfer.boards.join(', ')}';
+  final to = transfer.boards.isEmpty
+      ? ''
+      : ' ${t.note(DwgText.elTransferTo, {'boards': transfer.boards.join(', ')})}';
   return '$mode - ${transfer.label}$to';
 }
 
@@ -5424,12 +5688,22 @@ String _gensetModeLine(
 /// panel) is a labelled board box. Every SUPPLY node carries `SldRole.source`;
 /// only the main panel (the load side) is `normal`, so a renderer's role-colour
 /// split reads the supply chain as one.
-SldSheet buildPowerOneLineSheet(PowerOneLine oneLine) {
+///
+/// Consultant-draft round N-2 — the sheet prints in [language]: the
+/// [PowerOneLine] model is NOT changed (it stays English for the app panel,
+/// the calc report and the export); its fixed node labels and sub-captions
+/// are localized here ([_P1Text]: the calc report's own label / sub map,
+/// then the sheet's fixed phrases), and its structural matches (the coupler
+/// edge, the TX feeds, `COS`) keep reading the English model.
+SldSheet buildPowerOneLineSheet(PowerOneLine oneLine,
+    {DrawingLanguage language = kDefaultDrawingLanguage}) {
+  final t = DrawingStrings(language);
+  final tx = _P1Text(t);
   // Fix round 3 (S1/S2) — the extra caption lines a box node's wrapped
   // sub-label prints below the node's sub strip (symbol captions wrap inside
   // the node's own height).
   int extraSubLines(PowerNode n) {
-    final sub = n.sub;
+    final sub = tx.subOf(n);
     if (sub == null || sub.isEmpty) return 0;
     final sym = n.kind == PowerNodeKind.utility ||
         n.kind == PowerNodeKind.generator ||
@@ -5584,7 +5858,9 @@ SldSheet buildPowerOneLineSheet(PowerOneLine oneLine) {
     final ay = a.y + _polH;
     final zx = z.x + _polW / 2;
     final zy = z.y;
-    final label = (e.label != null && e.label!.isNotEmpty) ? e.label! : null;
+    final modelLabel =
+        (e.label != null && e.label!.isNotEmpty) ? e.label! : null;
+    final label = modelLabel == null ? null : tx.phrases(modelLabel);
     final skip = tier[e.to]! - tier[e.from]! > 1;
     if (!skip) {
       final midY = (ay + zy) / 2;
@@ -5613,8 +5889,8 @@ SldSheet buildPowerOneLineSheet(PowerOneLine oneLine) {
       // Round 65 r2 — the section transformers' MV feeds ('TX-i' into an LV
       // section bus) all leave ONE utility: they share one lane (an MV trunk
       // teeing to each transformer) instead of nesting lanes that cross.
-      final txFeed = label != null &&
-          label.startsWith('TX-') &&
+      final txFeed = modelLabel != null &&
+          modelLabel.startsWith('TX-') &&
           byId[e.to]!.kind == PowerNodeKind.bus;
       final shared = txFeed ? txLaneOf[e.from] : null;
       final rightSide = shared?.right ?? ax > colMid;
@@ -5662,29 +5938,30 @@ SldSheet buildPowerOneLineSheet(PowerOneLine oneLine) {
       case PowerNodeKind.utility:
         final symX = at.x + _polSymR + 8;
         _emitBowtie(prims, symX, cy, _polSymR, role);
-        _polSymLabel(prims, symX + _polSymR + 12, cy, n, role,
+        _polSymLabel(prims, symX + _polSymR + 12, cy, n, role, tx,
             maxW: _polSymCaptionW);
       case PowerNodeKind.generator:
         final symX = at.x + _polSymR + 8;
         _emitGenerator(prims, symX, cy, _polSymR, role);
-        _polSymLabel(prims, symX + _polSymR + 12, cy, n, role,
+        _polSymLabel(prims, symX + _polSymR + 12, cy, n, role, tx,
             maxW: _polSymCaptionW);
       // Fix round F7 — the MV service transformer and the LV-bus capacitor
       // bank draw as their single-line symbols, as on E-301's spine.
       case PowerNodeKind.transformer:
         final symX = at.x + _polSymR + 8;
         _emitTransformer(prims, symX, at.y, _polH, role);
-        _polSymLabel(prims, symX + _polSymR + 12, cy, n, role,
+        _polSymLabel(prims, symX + _polSymR + 12, cy, n, role, tx,
             maxW: _polSymCaptionW);
       case PowerNodeKind.capacitor:
         final symX = at.x + _polSymR + 8;
         _emitCapacitor(prims, symX, cy, role);
-        _polSymLabel(prims, symX + _polSymR + 12, cy, n, role,
+        _polSymLabel(prims, symX + _polSymR + 12, cy, n, role, tx,
             maxW: _polSymCaptionW);
       default:
-        _emitPanelBox(prims, cx, cy, _polW, _polH, n.label, role);
-        if (n.sub != null && n.sub!.isNotEmpty) {
-          final lines = wrapPowerOneLineCaption(n.sub!, 7, _polBoxSubW);
+        _emitPanelBox(prims, cx, cy, _polW, _polH, tx.label(n.label), role);
+        final sub = tx.subOf(n);
+        if (sub != null && sub.isNotEmpty) {
+          final lines = wrapPowerOneLineCaption(sub, 7, _polBoxSubW);
           for (var k = 0; k < lines.length; k++) {
             prims.add(SldLabel(at.x + 5, at.y + _polH + 11 + 9.0 * k,
                 lines[k],
@@ -5729,13 +6006,18 @@ SldSheet buildPowerOneLineSheet(PowerOneLine oneLine) {
 
   // Supply note lists the present sources, honestly (no invented content).
   final present = <String>[
-    if (oneLine.nodeOfKind(PowerNodeKind.utility) != null) 'PLN utility',
-    if (oneLine.nodeOfKind(PowerNodeKind.generator) != null) 'genset',
+    if (oneLine.nodeOfKind(PowerNodeKind.utility) != null)
+      t.note(DwgText.p1PlnUtility),
+    if (oneLine.nodeOfKind(PowerNodeKind.generator) != null)
+      t.note(DwgText.p1Genset),
     if (oneLine.nodeOfKind(PowerNodeKind.pv) != null) 'PV',
-    if (oneLine.nodeOfKind(PowerNodeKind.battery) != null) 'battery',
+    if (oneLine.nodeOfKind(PowerNodeKind.battery) != null)
+      t.note(DwgText.p1Battery),
   ];
-  final supplyNote =
-      'Power one-line - ${present.isEmpty ? 'no sources' : present.join(' / ')}';
+  final supplyNote = t.note(DwgText.p1SourcesPresent, {
+    'sources':
+        present.isEmpty ? t.note(DwgText.p1NoSources) : present.join(' / '),
+  });
 
   return SldSheet(
     prims: prims,
@@ -5744,19 +6026,20 @@ SldSheet buildPowerOneLineSheet(PowerOneLine oneLine) {
     maxX: maxX,
     maxY: maxY,
     legend: [
-      const SldLegendEntry('Source', 'Supply source / equipment'),
+      SldLegendEntry(
+          t.note(DwgText.elCodeSource), t.note(DwgText.elLgSupplySource)),
       // Drawing backlog I-4 — a code is keyed only when the sheet prints it
       // (the transformer / capacitor bank are captioned in full since F7).
       if (_printsCode(prims, 'G'))
-        const SldLegendEntry('G', 'Standby generator (genset)'),
-      const SldLegendEntry('Board', 'Distribution board / bus'),
+        SldLegendEntry('G', t.note(DwgText.elLgGenerator)),
+      SldLegendEntry(t.note(DwgText.elCodeBoard), t.note(DwgText.elLgBoard)),
       if (oneLine.nodeOfKind(PowerNodeKind.transformer) != null &&
           _printsCode(prims, 'TX'))
-        const SldLegendEntry('TX', 'Service transformer (MV / LV)'),
+        SldLegendEntry('TX', t.note(DwgText.elLgTx)),
       if (oneLine.nodeOfKind(PowerNodeKind.capacitor) != null &&
           _printsCode(prims, 'CAP'))
-        const SldLegendEntry('CAP', 'Capacitor bank (LV bus)'),
-      if (_hasOpenCoupler(prims)) _kCouplerLegend,
+        SldLegendEntry('CAP', t.note(DwgText.elLgCapBank)),
+      if (_hasOpenCoupler(prims)) _couplerLegend(t),
     ],
     supplyNote: supplyNote,
   );

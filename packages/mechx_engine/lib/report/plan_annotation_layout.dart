@@ -22,59 +22,37 @@ library;
 import 'dart:math' as math;
 
 import '../network/network.dart';
+import '../network/run_chain.dart'
+    show compareRunsGeometrically, isBendNode, runBendChains, runChainOf;
 import '../sizing/drainage_advisory.dart' show laidGravitySlope;
-import '../sizing/network_sizing.dart' show EdgeSizing;
+import '../sizing/network_sizing.dart' show EdgeSizing, sameBentPipeLegs;
 import '../units.dart' show Length;
 import 'drawing_chrome.dart'
-    show LabelBox, PlanKnockout, helveticaTextWidth, kMinPlotTextMm;
+    show LabelBox, PlanKnockout, helveticaTextWidth, kUprightAngleTolRad;
 import 'drawing_strings.dart';
-import 'lettering.dart';
+import 'line_weights.dart' show PlanLineClass;
 import 'plan_detail.dart';
+import 'plan_setting_out.dart';
 import 'plan_symbols.dart';
 import 'riser_tags.dart' show riserServiceCode;
+import 'symbol_library.dart' show kSymbolPlanPaperMm;
 
-/// Paper millimetres per PDF point.
-const double kPlanPaperMmPerPt = 25.4 / 72;
-
-/// Plotted height of a plan run / riser / equipment tag and of the UP/DN
-/// marks: 9 pt (3.175 mm) — above the ISO 3098 2.5 mm minimum.
-const double kPlanLabelTextMm = kLetterPlanTagPt * kPlanPaperMmPerPt;
+export 'plan_setting_out.dart';
 
 /// Drawing review R1 — the radius of a detail bubble (5 mm) and the height
 /// of its letter (4 mm).
 const double kPlanDetailBubbleMm = 5;
 const double kPlanDetailLetterMm = 4;
 
-/// Plotted height of a riser tie-dimension figure: the ISO 3098 minimum.
-const double kPlanTieTextMm = kMinPlotTextMm;
-
-/// Plotted box of an equipment / fixture glyph (14 pt).
-const double kPlanGlyphSizeMm = 14 * kPlanPaperMmPerPt;
-
-/// Half-size of the area a glyph node keeps clear of tags (7 pt).
-const double kPlanGlyphClearMm = 7 * kPlanPaperMmPerPt;
-
-/// Half-size of the area a plain junction keeps clear of tags (2.5 pt).
-const double kPlanJunctionClearMm = 2.5 * kPlanPaperMmPerPt;
-
-/// Plotted radius of a riser marker circle (5 pt).
-const double kPlanRiserMarkerMm = 5 * kPlanPaperMmPerPt;
+/// Plotted box of an equipment / fixture glyph (14 pt) — consultant-draft
+/// round I: the symbol table's stated paper size ([kSymbolPlanPaperMm]).
+const double kPlanGlyphSizeMm = kSymbolPlanPaperMm;
 
 /// Gap from a riser marker to its UP/DN mark and to its tag (8 pt).
 const double kPlanRiserTagGapMm = 8 * kPlanPaperMmPerPt;
 
 /// Gap from an equipment glyph's centre to its tag (10 pt).
 const double kPlanEquipmentTagGapMm = 10 * kPlanPaperMmPerPt;
-
-/// Plotted radius of a setting-out grid bubble (9 pt), and its gap beyond the
-/// drawn extent (2 pt).
-const double kPlanGridBubbleMm = 9 * kPlanPaperMmPerPt;
-const double kPlanGridBubbleGapMm = 2 * kPlanPaperMmPerPt;
-
-/// drafting-4: a tie dimension's perpendicular offset from the axis-to-riser
-/// ordinate (10 pt), and the half-length of its 45° oblique tick (2 pt).
-const double kPlanTieOffsetMm = 10 * kPlanPaperMmPerPt;
-const double kPlanTieTickMm = 2 * kPlanPaperMmPerPt;
 
 /// Consultant-draft round C (2026-11-28) — inline service letters: the
 /// shortest PAPER run (mm) that carries its service code in a gap of the
@@ -214,6 +192,10 @@ class PlanPageFrame {
   /// Consultant-draft round H — the right-hand strip room a pipe-key table
   /// takes when it fits there (page points, y-up); null ⇒ none.
   final LabelBox? keyStripPt;
+
+  /// Round K fix — the sheet viewport (page points, y-up) every pipe-key
+  /// block stays inside; null ⇒ unbounded (an unframed sheet).
+  final LabelBox? viewportPt;
   const PlanPageFrame({
     required this.offX,
     required this.offY,
@@ -225,6 +207,7 @@ class PlanPageFrame {
     required this.occupiedPt,
     required this.extent,
     this.keyStripPt,
+    this.viewportPt,
   });
 
   double tx(double x) => offX + (x - minX) * scale;
@@ -250,7 +233,7 @@ PlanAnnotations mapPlanAnnotations(PlanAnnotations a,
     grid: [
       for (final g in a.grid)
         PlanGridMark(g.label, g.isColumn, seg(g.line), fx(g.bubbleX),
-            fy(g.bubbleY), g.bubbleR * k),
+            fy(g.bubbleY), g.bubbleR * k, g.textSize * k),
     ],
     upDown: [
       for (final m in a.upDown)
@@ -259,14 +242,19 @@ PlanAnnotations mapPlanAnnotations(PlanAnnotations a,
     ties: [
       for (final t in a.ties)
         PlanTieDimension(
-          axisExtension: seg(t.axisExtension),
-          riserExtension: seg(t.riserExtension),
+          axisExtension:
+              t.axisExtension == null ? null : seg(t.axisExtension!),
+          riserExtension:
+              t.riserExtension == null ? null : seg(t.riserExtension!),
           dimension: seg(t.dimension),
           ticks: [for (final s in t.ticks) seg(s)],
           text: t.text,
           textX: fx(t.textX),
           textY: fy(t.textY),
           textSize: t.textSize * k,
+          angleDeg: t.angleDeg,
+          anchorId: t.anchorId,
+          kind: t.kind,
         ),
     ],
     labels: [
@@ -295,7 +283,16 @@ PlanAnnotations mapPlanAnnotations(PlanAnnotations a,
     keyTable: kt == null
         ? null
         : PlanKeyTable([for (final x in kt.texts) line(x)],
-            [for (final s in kt.rules) seg(s)], kt.textSize * k),
+            [for (final s in kt.rules) seg(s)], kt.textSize * k,
+            blocks: [
+              for (final b in kt.blocks)
+                (
+                  minX: math.min(fx(b.minX), fx(b.maxX)),
+                  minY: math.min(fy(b.minY), fy(b.maxY)),
+                  maxX: math.max(fx(b.minX), fx(b.maxX)),
+                  maxY: math.max(fy(b.minY), fy(b.maxY)),
+                ),
+            ]),
     overlapCount: a.overlapCount,
     marks: PlanMarks(
       lines: [
@@ -329,6 +326,20 @@ PlanAnnotations mapPlanAnnotations(PlanAnnotations a,
           t1: c.t1,
         ),
     ],
+    rooms: [
+      for (final r in a.rooms)
+        PlanRoomLabel(
+          name: r.name,
+          nameX: fx(r.nameX),
+          nameY: fy(r.nameY),
+          nameSize: r.nameSize * k,
+          area: r.area,
+          areaX: fx(r.areaX),
+          areaY: fy(r.areaY),
+          areaSize: r.areaSize * k,
+        ),
+    ],
+    settingOutSkipped: a.settingOutSkipped,
   );
 }
 
@@ -353,43 +364,6 @@ class PlanUpDownMark {
   final double y;
   final double textSize;
   const PlanUpDownMark(this.text, this.x, this.y, this.textSize);
-}
-
-/// A riser tie dimension: the axis-side and riser-side extension lines, the
-/// offset dimension line, the two oblique ticks, and the figure [text] with
-/// its baseline START at ([textX], [textY]).
-class PlanTieDimension {
-  final LabelSegment axisExtension;
-  final LabelSegment riserExtension;
-  final LabelSegment dimension;
-  final List<LabelSegment> ticks;
-  final String text;
-  final double textX;
-  final double textY;
-  final double textSize;
-  const PlanTieDimension({
-    required this.axisExtension,
-    required this.riserExtension,
-    required this.dimension,
-    required this.ticks,
-    required this.text,
-    required this.textX,
-    required this.textY,
-    required this.textSize,
-  });
-}
-
-/// One setting-out axis as drawn: its chain [line] across the extent and its
-/// bubble centre + radius beyond it.
-class PlanGridMark {
-  final String label;
-  final bool isColumn;
-  final LabelSegment line;
-  final double bubbleX;
-  final double bubbleY;
-  final double bubbleR;
-  const PlanGridMark(this.label, this.isColumn, this.line, this.bubbleX,
-      this.bubbleY, this.bubbleR);
 }
 
 /// The whole annotation layout of one plan sheet, in the caller's output
@@ -432,6 +406,14 @@ class PlanAnnotations {
   /// the single-line runs (empty unless `inlineServiceCodes`), placed LAST:
   /// nothing above moves for them.
   final List<PlanInlineCode> inlineCodes;
+
+  /// Round K — the room labels (empty unless `settingOut`), placed after
+  /// the inline codes; never counted, never keyed.
+  final List<PlanRoomLabel> rooms;
+
+  /// Round K — setting-out dimensions that found no legal side / station
+  /// and were omitted (a diagnostic; never an overlap).
+  final int settingOutSkipped;
   const PlanAnnotations(
       {this.grid = const [],
       this.upDown = const [],
@@ -444,7 +426,9 @@ class PlanAnnotations {
       this.elementAnchorsPx = const [],
       this.optionalPlaced = 0,
       this.optionalSkipped = 0,
-      this.inlineCodes = const []});
+      this.inlineCodes = const [],
+      this.rooms = const [],
+      this.settingOutSkipped = 0});
 }
 
 /// Consultant-draft round F — the KNOCKOUT quads of [ann] in its own output
@@ -454,6 +438,12 @@ class PlanAnnotations {
 /// grown by [padFactor] text heights. Both plan writers cut the screened
 /// background away under these ([pdfVectorUnderlayOps] /
 /// [dxfUnderlayEntities]), so no annotation reads struck through. Pure.
+///
+/// Round K — a tie figure's quad follows its rotation (a setting-out figure
+/// on a vertical dimension reads at 90°), the room labels are knockouts
+/// too, and both plan writers also cut the setting-out GRID lines away
+/// under every quad. A grid bubble is not a knockout: its own line ends
+/// short of it.
 List<PlanKnockout> planKnockoutQuads(PlanAnnotations ann,
     {double padFactor = 0.15}) {
   final out = <PlanKnockout>[];
@@ -472,28 +462,18 @@ List<PlanKnockout> planKnockoutQuads(PlanAnnotations ann,
   void box(double x0, double y0, double x1, double y1) =>
       out.add([(x0, y0), (x1, y0), (x1, y1), (x0, y1)]);
 
+  // Round K-7 — one box per BLOCK of the pipe-key table. A split table's
+  // blocks stand anywhere on the sheet; one box round all of them would cut
+  // the background and the grid away under the whole drawing between them.
   final kt = ann.keyTable;
   if (kt != null && (kt.rules.isNotEmpty || kt.texts.isNotEmpty)) {
-    var x0 = double.infinity, y0 = double.infinity;
-    var x1 = -double.infinity, y1 = -double.infinity;
-    void inc(double x, double y) {
-      x0 = math.min(x0, x);
-      y0 = math.min(y0, y);
-      x1 = math.max(x1, x);
-      y1 = math.max(y1, y);
-    }
-
-    for (final r in kt.rules) {
-      inc(r.x1, r.y1);
-      inc(r.x2, r.y2);
-    }
-    for (final t in kt.texts) {
-      inc(t.x, t.y - 0.25 * kt.textSize);
-      inc(t.x + helveticaTextWidth(t.text, kt.textSize),
-          t.y + 0.8 * kt.textSize);
-    }
     final p = padFactor * kt.textSize;
-    box(x0 - p, y0 - p, x1 + p, y1 + p);
+    final blocks = kt.blocks.isNotEmpty
+        ? kt.blocks
+        : [planKeyTableExtent(kt.texts, kt.rules, kt.textSize)];
+    for (final b in blocks) {
+      box(b.minX - p, b.minY - p, b.maxX + p, b.maxY + p);
+    }
   }
   for (final l in ann.labels) {
     for (final line in l.placement.lines) {
@@ -506,7 +486,12 @@ List<PlanKnockout> planKnockoutQuads(PlanAnnotations ann,
     textQuad(m.text, m.x, m.y, m.textSize, 0);
   }
   for (final t in ann.ties) {
-    textQuad(t.text, t.textX, t.textY, t.textSize, 0);
+    textQuad(t.text, t.textX, t.textY, t.textSize, t.angleDeg);
+  }
+  // Round K — the room labels (both lines).
+  for (final r in ann.rooms) {
+    textQuad(r.name, r.nameX, r.nameY, r.nameSize, 0);
+    if (r.area != null) textQuad(r.area!, r.areaX, r.areaY, r.areaSize, 0);
   }
   for (final t in ann.marks.texts) {
     textQuad(t.text, t.x, t.y, t.size, 0);
@@ -573,11 +558,124 @@ List<LabelSegment> planFlowChevronArms(
 
 /// Round 24 — the on-sheet warning a plan exporter prints when [overlapCount]
 /// annotations could not be placed clear (null when there are none). One
-/// text for the PDF and the DXF (bilingual — the issued set is Indonesian).
-String? planOverlapWarning(int overlapCount) => overlapCount <= 0
-    ? null
-    : 'PERHATIAN: $overlapCount label bertumpuk / labels overlap - '
-        'cetak skala lebih besar, kertas lebih besar, atau pecah lembar';
+/// text for the PDF and the DXF. Round N-4 — in the sheet's [language]
+/// (`ID / EN` on a bilingual set, [DrawingStrings.stamp]).
+String? planOverlapWarning(int overlapCount,
+        {DrawingLanguage language = kDefaultDrawingLanguage}) =>
+    overlapCount <= 0
+        ? null
+        : DrawingStrings(language)
+            .stamp(DwgText.warnOverlap, {'n': '$overlapCount'});
+
+/// Round L-6 — the bent pipes a plan TAGS AS ONE: every bend chain
+/// (`runChainOf`) of two or more legs whose legs all have a known length in
+/// [edgeLengths], the same tag in [edgeTags] and the same sized bore / W x H
+/// in [sizing]. A chain with a leg that differs (a hand-sized leg, an
+/// unmeasured leg, a size change at a vertex) is not one pipe on paper and
+/// is left out. Ordered by the node list (never by id).
+List<List<String>> planUniformBentPipes({
+  required Network net,
+  required Map<String, Length> edgeLengths,
+  Map<String, EdgeSizing> sizing = const {},
+  Map<String, String>? edgeTags,
+}) {
+  final out = <List<String>>[];
+  final seen = <String>{};
+  for (final n in net.nodes) {
+    if (!isBendNode(net, n.id)) continue;
+    final first = net.edgesAt(n.id).first;
+    if (seen.contains(first.id)) continue;
+    final chain = runChainOf(net, first);
+    seen.addAll(chain.edgeIds);
+    if (chain.edgeIds.length < 2) continue;
+    final head = chain.edgeIds.first;
+    final headEdge = net.edgeById(head)!;
+    // Round L fix — the ONE same-pipe test the riser uses too
+    // ([sameBentPipeLegs]: products, hand size, sized bore / section).
+    if (chain.edgeIds.every((id) =>
+        edgeLengths[id] != null &&
+        edgeTags?[id] == edgeTags?[head] &&
+        sameBentPipeLegs(
+            net.edgeById(id)!, headEdge, sizing[id], sizing[head]))) {
+      out.add(chain.edgeIds);
+    }
+  }
+  return out;
+}
+
+/// Round L-6 — the lengths a PLAN prints: a bent pipe states its DEVELOPED
+/// length. Every leg of a pipe in [planUniformBentPipes] maps to the SUM
+/// over its legs, so every leg composes the identical tag text and the pipe
+/// is tagged once ([planChainSilencedTagIds]). Every other run and every
+/// riser keeps its own length. A network without bends returns [edgeLengths]
+/// itself (identical).
+///
+/// Call this ONCE on the true network, before the plan / detail exporters:
+/// a detail window clips the network (a tee can look like a bend there), so
+/// the exporters never sum legs themselves.
+Map<String, Length> planDevelopedEdgeLengths({
+  required Network net,
+  required Map<String, Length> edgeLengths,
+  Map<String, EdgeSizing> sizing = const {},
+  Map<String, String>? edgeTags,
+}) {
+  Map<String, Length>? out;
+  for (final legs in planUniformBentPipes(
+      net: net, edgeLengths: edgeLengths, sizing: sizing, edgeTags: edgeTags)) {
+    final sum = legs.fold(0.0, (s, id) => s + edgeLengths[id]!.meters);
+    out ??= {...edgeLengths};
+    for (final id in legs) {
+      out[id] = Length(sum);
+    }
+  }
+  return out ?? edgeLengths;
+}
+
+/// Round L-6 — the centreline SET-OUT label a plan prints for a bent pipe:
+/// [labels] (the per-run `runCentrelineLabels`) with every leg of a pipe in
+/// [planUniformBentPipes] carrying the label of the WHOLE pipe. A bend
+/// minted by the one bend rule (`bendNodeBetween`) keeps the pipe's vertical
+/// leg on ONE leg and every leg at one hanging height, so the legs print the
+/// same `CL +h.hh` and at most one adds `drop d.dd m`: the pipe's label is
+/// that one (the straight run's own label). A pipe whose legs disagree on
+/// the hanging height, carry more than one drop, or include an unlabelled
+/// leg (a hand-drawn rise over a ceiling vertex, a level that cannot be set
+/// out) keeps each leg's own label. Gravity pipes have no label. No bent
+/// pipe ⇒ [labels] itself (identical).
+Map<String, String> planBentPipeElevationLabels({
+  required Network net,
+  required Map<String, String> labels,
+  required Map<String, Length> edgeLengths,
+  Map<String, EdgeSizing> sizing = const {},
+  Map<String, String>? edgeTags,
+}) {
+  // Round N-4 — the drop clause in either drawing language.
+  int dropAt(String l) => DrawingStrings.dropClauseIndex(l);
+  Map<String, String>? out;
+  for (final legs in planUniformBentPipes(
+      net: net, edgeLengths: edgeLengths, sizing: sizing, edgeTags: edgeTags)) {
+    if (!legs.every(labels.containsKey)) continue;
+    String base(String l) {
+      final i = dropAt(l);
+      return i < 0 ? l : l.substring(0, i);
+    }
+
+    final first = base(labels[legs.first]!);
+    if (!legs.every((id) => base(labels[id]!) == first)) continue;
+    final dropped = [
+      for (final id in legs)
+        if (dropAt(labels[id]!) >= 0) labels[id]!,
+    ];
+    if (dropped.length > 1) continue;
+    final pipe = dropped.isEmpty ? first : dropped.single;
+    if (legs.every((id) => labels[id] == pipe)) continue;
+    out ??= {...labels};
+    for (final id in legs) {
+      out[id] = pipe;
+    }
+  }
+  return out ?? labels;
+}
 
 /// A label to place for an edge: the one-line [text] + the optional two-line
 /// [split] form (both from the shared composers).
@@ -659,6 +757,65 @@ Map<String, PlanEdgeLabelText> composePlanEdgeLabels({
 /// marker and takes the first clear of runs, marks and grid lines — R6), the
 /// tie dimensions, then the run tags, equipment tags and riser tags. Two risers
 /// that print the IDENTICAL tag (or mark) at the same marker print it ONCE.
+/// Round L-4 — the run legs whose plan tag is NOT printed because the bent
+/// pipe they belong to is tagged once: for every bend chain (`runChainOf`)
+/// with two or more legs, all on the floor ([onFloor] both ends) and all
+/// carrying the IDENTICAL tag text in [edgeLabels], every leg but the
+/// LONGEST on plan (ties: the geometrically smallest,
+/// `compareRunsGeometrically` — never an id) is returned. A chain whose legs
+/// differ (a hand-sized leg, a leg off the floor, an untagged leg) keeps
+/// every tag. Empty for a floor without bend nodes, so a bend-free drawing
+/// is byte-identical.
+Set<String> planChainSilencedTagIds({
+  required Network net,
+  required Map<String, PlanEdgeLabelText> edgeLabels,
+  required bool Function(NetNode n) onFloor,
+}) {
+  final out = <String>{};
+  final seen = <String>{};
+  for (final n in net.nodes) {
+    if (!onFloor(n) || !isBendNode(net, n.id)) continue;
+    final first = net.edgesAt(n.id).first;
+    if (seen.contains(first.id)) continue;
+    final chain = runChainOf(net, first);
+    seen.addAll(chain.edgeIds);
+    String? text;
+    var same = true;
+    NetEdge? keep;
+    var keepLen = -1.0;
+    for (final id in chain.edgeIds) {
+      final e = net.edgeById(id);
+      final l = edgeLabels[id];
+      final a = e == null ? null : net.nodeById(e.fromId);
+      final b = e == null ? null : net.nodeById(e.toId);
+      if (e == null ||
+          l == null ||
+          a == null ||
+          b == null ||
+          !onFloor(a) ||
+          !onFloor(b) ||
+          (text != null && l.text != text)) {
+        same = false;
+        break;
+      }
+      text = l.text;
+      final len = runPixelLength(e, net);
+      final tie = keep != null && (len - keepLen).abs() <= 1e-9 * keepLen;
+      if (keep == null ||
+          (!tie && len > keepLen) ||
+          (tie && compareRunsGeometrically(e, keep, net) < 0)) {
+        keep = e;
+        keepLen = len;
+      }
+    }
+    if (!same || keep == null) continue;
+    for (final id in chain.edgeIds) {
+      if (id != keep.id) out.add(id);
+    }
+  }
+  return out;
+}
+
 PlanAnnotations layoutPlanAnnotations({
   required Network net,
   required String sheetId,
@@ -678,11 +835,34 @@ PlanAnnotations layoutPlanAnnotations({
   Set<String> unlabelledIds = const {},
   Set<String> optionalLabelIds = const {},
   List<LabelBox> keyTableAvoidPx = const [],
+  // Round O fix — the sheet-px extent an architectural background draws:
+  // the key table stands clear of it when a spot exists (a soft rule).
+  LabelBox? keyTableBackgroundPx,
+  // Round K fix — the strokes that background draws (sheet px), and the
+  // sheet viewport (output units) every key-table block stays inside.
+  List<(double, double, double, double)> keyTableBackgroundInkPx = const [],
+  LabelBox? keyTableViewport,
   Map<String, String> flowFromIds = const {},
   bool inlineServiceCodes = false,
   bool inlineCodesOnePerChain = false,
   DrawingLanguage language = kDefaultDrawingLanguage,
   LabelBox? keyTableStrip,
+  // Round K — setting-out. [settingOut] retires the legacy riser ties (so
+  // nothing of them is counted) and, unless [settingOutProbe] (a
+  // layout-only probe: the pass is never counted, keyed or used to seed a
+  // detail), runs the final optional pass: the labels of [rooms], then the
+  // dimensions to the grid ([lineClasses]: each run's presentation class —
+  // only a MAIN run may carry one).
+  bool settingOut = false,
+  bool settingOutProbe = false,
+  List<PlanRoomTag> rooms = const [],
+  Map<String, PlanLineClass> lineClasses = const {},
+  // Round K-5 — a sheet of WINDOWS (a detail sheet): each window's grid
+  // lines and inside bubbles are hard marks (always, like a plan's grid),
+  // and with [settingOut] its labelled elements are dimensioned to the
+  // window's own axes, every figure from the source sheet. Empty ⇒ the plan
+  // rule ([grid]) alone.
+  List<PlanGridWindow> gridWindows = const [],
 }) {
   // Drawing review R1 — an element anchored inside a detail boundary is
   // labelled on the detail sheet only (its symbol and pipes stay here).
@@ -715,7 +895,7 @@ PlanAnnotations layoutPlanAnnotations({
     final hw = runHalfWidths[e.id];
     if (hw != null && hw > 0) {
       for (final o in planDoubleLineOutline(pa.x, pa.y, pc.x, pc.y, hw)) {
-        layout.addRun(e.id, o.x1, o.y1, o.x2, o.y2);
+        layout.addRun(e.id, o.x1, o.y1, o.x2, o.y2, outline: true);
       }
     }
     // Fix round 4 (R3, 2026-11-13) — the run's flow chevron is its linework
@@ -739,32 +919,15 @@ PlanAnnotations layoutPlanAnnotations({
         u;
     layout.addBox((minX: p.x - r, minY: p.y - r, maxX: p.x + r, maxY: p.y + r));
   }
-  final gridMarks = <PlanGridMark>[];
   final ext = gridExtentPx;
-  if (grid != null && !grid.isEmpty && ext != null) {
-    final r = kPlanGridBubbleMm * u;
-    final off = r + kPlanGridBubbleGapMm * u;
-    for (final axis in grid.columns) {
-      final p1 = map(axis.position, ext.minY),
-          p2 = map(axis.position, ext.maxY);
-      final top = math.max(p1.y, p2.y) + off;
-      gridMarks.add(PlanGridMark(axis.label, true,
-          (x1: p1.x, y1: p1.y, x2: p2.x, y2: p2.y), p1.x, top, r));
-      layout.addGridLine(p1.x, p1.y, p2.x, p2.y);
-      layout.addTextBox(
-          (minX: p1.x - r, minY: top - r, maxX: p1.x + r, maxY: top + r));
-    }
-    for (final axis in grid.rows) {
-      final p1 = map(ext.minX, axis.position),
-          p2 = map(ext.maxX, axis.position);
-      final left = math.min(p1.x, p2.x) - off;
-      gridMarks.add(PlanGridMark(axis.label, false,
-          (x1: p1.x, y1: p1.y, x2: p2.x, y2: p2.y), left, p1.y, r));
-      layout.addGridLine(p1.x, p1.y, p2.x, p2.y);
-      layout.addTextBox(
-          (minX: left - r, minY: p1.y - r, maxX: left + r, maxY: p1.y + r));
-    }
-  }
+  final gridMarks = [
+    if (grid != null && !grid.isEmpty && ext != null)
+      ...layoutGridMarks(
+          grid: grid, extentPx: ext, map: map, unitsPerMm: u, layout: layout),
+    if (gridWindows.isNotEmpty)
+      ...layoutGridWindowMarks(
+          windows: gridWindows, map: map, unitsPerMm: u, layout: layout),
+  ];
   // Every on-floor riser endpoint, in emission order, with its UP/DN senses.
   final riserNodes = <String, List<String>>{};
   for (final e in net.edges) {
@@ -839,7 +1002,7 @@ PlanAnnotations layoutPlanAnnotations({
     // further out along its corner's diagonal (tied back to the corner by a
     // leader) before the sheet counts an overprint (the first ring is
     // unchanged).
-    for (final (cx, cy, sx, sy, m) in [
+    final bubbleSpots = [
       for (final step in const [1.0, 2.0, 3.0, 4.5, 6.0]) ...[
         (x1, y1, 1.0, 1.0, step),
         (x0, y1, -1.0, 1.0, step),
@@ -855,73 +1018,83 @@ PlanAnnotations layoutPlanAnnotations({
           (x0, (y0 + y1) / 2, -1.0, 0.0, step),
         ],
       ],
-    ]) {
-      for (final capSide in [sx, -sx]) {
-        final px = cx + sx * rb * m, py = cy + sy * rb * m;
-        final bb = (minX: px - rb, minY: py - rb, maxX: px + rb, maxY: py + rb);
-        final cxs = capSide > 0 ? px + rb + 1.5 * u : px - rb - 1.5 * u - capW;
-        final cb = (
-          minX: cxs,
-          minY: py - 0.5 * ts,
-          maxX: cxs + capW,
-          maxY: py + 0.7 * ts
-        );
-        if (bubbleBox == null) {
-          bubbleBox = bb;
-          capBox = cb;
-          bx = px;
-          by = py;
-          capX = cxs;
+    ];
+    // Round K fix — on a gridded sheet the bubble first looks (up to the
+    // third ring) for a spot no grid line passes through, so it never hides
+    // a grid intersection / column mark while a clear spot is that near;
+    // only then may it stand on a grid line (which is cut away under it).
+    for (final offGrid in layout.hasGrid ? const [true, false] : const [false]) {
+      for (final (cx, cy, sx, sy, m) in bubbleSpots) {
+        if (offGrid && m > 3.0) continue;
+        for (final capSide in [sx, -sx]) {
+          final px = cx + sx * rb * m, py = cy + sy * rb * m;
+          final bb = (minX: px - rb, minY: py - rb, maxX: px + rb, maxY: py + rb);
+          final cxs = capSide > 0 ? px + rb + 1.5 * u : px - rb - 1.5 * u - capW;
+          final cb = (
+            minX: cxs,
+            minY: py - 0.5 * ts,
+            maxX: cxs + capW,
+            maxY: py + 0.7 * ts
+          );
+          if (bubbleBox == null) {
+            bubbleBox = bb;
+            capBox = cb;
+            bx = px;
+            by = py;
+            capX = cxs;
+          }
+          // A pulled-out bubble's leader (corner -> bubble edge) must cross no
+          // run or placed label.
+          final far = m > 1;
+          // The bubble's near edge: its centre sits m·rb·√2 out along the
+          // diagonal, the edge rb short of it.
+          final k = far ? 1 - 1 / (m * math.sqrt2) : 0.0;
+          final lx = cx + (px - cx) * k, ly = cy + (py - cy) * k;
+          // Tested from a little off the corner: the leader starts ON the
+          // detail's own boundary, which is not an obstacle to it.
+          final sx0 = cx + (px - cx) * 0.15 * k, sy0 = cy + (py - cy) * 0.15 * k;
+          final lb = (
+            minX: math.min(sx0, lx),
+            minY: math.min(sy0, ly),
+            maxX: math.max(sx0, lx),
+            maxY: math.max(sy0, ly)
+          );
+          final leaderClear = !far ||
+              (!layout.hitsRun(lb, clearance: 0) &&
+                  !layout.hitsBox(lb) &&
+                  !placedLeaders
+                      .any((p) => _leadersCross(p, (cx, cy, lx, ly))));
+          // Fix round 6 part 2 (T10) — the bubble is tested against every run
+          // and flow chevron on the FIRST ring too (it used to skip the run test
+          // there, so bubble B sat on the FH-L1 run over its chevron). Its box
+          // is inset a hair so the detail's own dashed boundary, which it only
+          // touches at the corner, is no obstacle.
+          final inset = 0.08 * rb;
+          final bbIn = (
+            minX: bb.minX + inset,
+            minY: bb.minY + inset,
+            maxX: bb.maxX - inset,
+            maxY: bb.maxY - inset
+          );
+          if (!layout.hitsBox(bb) &&
+              !layout.hitsBox(cb) &&
+              !layout.hitsRun(cb, clearance: 0.1 * ts) &&
+              !layout.hitsRun(bbIn, clearance: 0) &&
+              (!offGrid || !layout.hitsGrid(bb)) &&
+              leaderClear) {
+            bubbleBox = bb;
+            capBox = cb;
+            bx = px;
+            by = py;
+            capX = cxs;
+            leadX = cx;
+            leadY = cy;
+            bestM = m;
+            placed = true;
+            break;
+          }
         }
-        // A pulled-out bubble's leader (corner -> bubble edge) must cross no
-        // run or placed label.
-        final far = m > 1;
-        // The bubble's near edge: its centre sits m·rb·√2 out along the
-        // diagonal, the edge rb short of it.
-        final k = far ? 1 - 1 / (m * math.sqrt2) : 0.0;
-        final lx = cx + (px - cx) * k, ly = cy + (py - cy) * k;
-        // Tested from a little off the corner: the leader starts ON the
-        // detail's own boundary, which is not an obstacle to it.
-        final sx0 = cx + (px - cx) * 0.15 * k, sy0 = cy + (py - cy) * 0.15 * k;
-        final lb = (
-          minX: math.min(sx0, lx),
-          minY: math.min(sy0, ly),
-          maxX: math.max(sx0, lx),
-          maxY: math.max(sy0, ly)
-        );
-        final leaderClear = !far ||
-            (!layout.hitsRun(lb, clearance: 0) &&
-                !layout.hitsBox(lb) &&
-                !placedLeaders
-                    .any((p) => _leadersCross(p, (cx, cy, lx, ly))));
-        // Fix round 6 part 2 (T10) — the bubble is tested against every run
-        // and flow chevron on the FIRST ring too (it used to skip the run test
-        // there, so bubble B sat on the FH-L1 run over its chevron). Its box
-        // is inset a hair so the detail's own dashed boundary, which it only
-        // touches at the corner, is no obstacle.
-        final inset = 0.08 * rb;
-        final bbIn = (
-          minX: bb.minX + inset,
-          minY: bb.minY + inset,
-          maxX: bb.maxX - inset,
-          maxY: bb.maxY - inset
-        );
-        if (!layout.hitsBox(bb) &&
-            !layout.hitsBox(cb) &&
-            !layout.hitsRun(cb, clearance: 0.1 * ts) &&
-            !layout.hitsRun(bbIn, clearance: 0) &&
-            leaderClear) {
-          bubbleBox = bb;
-          capBox = cb;
-          bx = px;
-          by = py;
-          capX = cxs;
-          leadX = cx;
-          leadY = cy;
-          bestM = m;
-          placed = true;
-          break;
-        }
+        if (placed) break;
       }
       if (placed) break;
     }
@@ -1059,8 +1232,14 @@ PlanAnnotations layoutPlanAnnotations({
   }
 
   // ── N4 riser tie dimensions (only with a real scale) ──────────────────────
-  final ties = <PlanTieDimension>[];
-  if (grid != null && !grid.isEmpty && ext != null && metersPerPixel != null) {
+  // Round K — retired by [settingOut]: the final pass dimensions the risers
+  // (and the plant and the main runs) instead, uncounted.
+  var ties = <PlanTieDimension>[];
+  if (!settingOut &&
+      grid != null &&
+      !grid.isEmpty &&
+      ext != null &&
+      metersPerPixel != null) {
     final off = kPlanTieOffsetMm * u;
     final pt = u * kPlanPaperMmPerPt; // one plotted point in output units
     final fs = kPlanTieTextMm * u;
@@ -1192,11 +1371,16 @@ PlanAnnotations layoutPlanAnnotations({
   }
 
   // ── Tags: runs, then equipment, then risers ────────────────────────────────
+  // Round L-4 — ONE tag per bent pipe: the legs of a bend chain that would
+  // all print the identical tag are tagged once, on the longest leg.
+  final chainSilenced = planChainSilencedTagIds(
+      net: net, edgeLabels: edgeLabels, onFloor: onFloor);
   final labels = <PlanPlacedLabel>[];
   for (final e in net.edges) {
     if (e.kind != EdgeKind.run) continue;
     final l = edgeLabels[e.id];
     if (l == null) continue;
+    if (chainSilenced.contains(e.id)) continue;
     final a = net.nodeById(e.fromId);
     final c = net.nodeById(e.toId);
     if (a == null || c == null || !onFloor(a) || !onFloor(c)) continue;
@@ -1230,7 +1414,7 @@ PlanAnnotations layoutPlanAnnotations({
   // anchored on it (so an escaped tag leaders back to the feature itself).
   LeaderedLabelPlacement pointTag(
       double px, double py, double gapMm, String text, List<String>? split,
-      {bool keyOnly = false}) {
+      {bool keyOnly = false, Set<String> carrierRunIds = const {}}) {
     final w = helveticaTextWidth(text, ts);
     final x0 = px + gapMm * u;
     return placePlanLabel(
@@ -1244,7 +1428,22 @@ PlanAnnotations layoutPlanAnnotations({
         layout: layout,
         anchorPoint: (x: px, y: py),
         keys: keys,
-        keyOnly: keyOnly);
+        keyOnly: keyOnly,
+        carrierRunIds: carrierRunIds);
+  }
+
+  // Round N fix (2026-11-28) — the true-width (double-line) runs a node
+  // stands in: a terminal on a drawn duct (a diffuser mid-trunk) can only
+  // be tagged by leading out across its duct's outline, so that outline is
+  // no obstacle to ITS leader (the tag itself still clears it).
+  final carriersOf = <String, Set<String>>{};
+  for (final e in net.edges) {
+    if (e.kind != EdgeKind.run) continue;
+    final hw = runHalfWidths[e.id];
+    if (hw == null || hw <= 0) continue;
+    for (final id in [e.fromId, e.toId]) {
+      carriersOf.putIfAbsent(id, () => <String>{}).add(e.id);
+    }
   }
 
   // Round 33 (engineer-walkthrough-plan-fixtures-anonymous) — every plumbing
@@ -1272,7 +1471,8 @@ PlanAnnotations layoutPlanAnnotations({
           PlanLabelKind.equipment,
           n.id,
           pointTag(p.x, p.y, kPlanEquipmentTagGapMm, tag, null,
-              keyOnly: inKeyed(n.x, n.y)),
+              keyOnly: inKeyed(n.x, n.y),
+              carrierRunIds: carriersOf[n.id] ?? const {}),
           ts));
       if (layout.unresolvedCount > before) {
         unresolvedAt.add((x: n.x, y: n.y));
@@ -1321,6 +1521,7 @@ PlanAnnotations layoutPlanAnnotations({
       if (e.kind != EdgeKind.run || !optionalLabelIds.contains(e.id)) continue;
       final l = edgeLabels[e.id];
       if (l == null) continue;
+      if (chainSilenced.contains(e.id)) continue;
       final a = net.nodeById(e.fromId);
       final c = net.nodeById(e.toId);
       if (a == null || c == null || !onFloor(a) || !onFloor(c)) continue;
@@ -1392,6 +1593,27 @@ PlanAnnotations layoutPlanAnnotations({
         // Round H — the issued sheet's right-hand strip first.
         preferred: keyTableStrip,
         textSize: ts,
+        within: keyTableViewport,
+        softInk: [
+          for (final (ax, ay, bx, by) in keyTableBackgroundInkPx)
+            () {
+              final a = map(ax, ay), c = map(bx, by);
+              return (x1: a.x, y1: a.y, x2: c.x, y2: c.y);
+            }(),
+        ],
+        softAvoid: [
+          if (keyTableBackgroundPx != null)
+            () {
+              final w = keyTableBackgroundPx;
+              final a = map(w.minX, w.minY), c = map(w.maxX, w.maxY);
+              return (
+                minX: math.min(a.x, c.x),
+                minY: math.min(a.y, c.y),
+                maxX: math.max(a.x, c.x),
+                maxY: math.max(a.y, c.y)
+              );
+            }(),
+        ],
         // Fix round 6 part 3 (Obs 11) — no block inside a detail window.
         avoid: [
           for (final w in keyTableAvoidPx)
@@ -1459,8 +1681,39 @@ PlanAnnotations layoutPlanAnnotations({
     // reduced across margin (still clear of every tag's descender), so a
     // service keyed in the legend still reads inline somewhere.
     final codedServices = <ServiceType>{};
+    // Round L-8 — a bent pipe is ONE pipe: its developed paper length (the
+    // sum of its legs, `runBendChains`), for the fallback pass. Empty for a
+    // bend-free drawing (every run is its own pipe).
+    final pipeLen = <String, double>{};
+    for (final chain in runBendChains(net)) {
+      if (chain.edgeIds.length < 2) continue;
+      var sum = 0.0;
+      for (final id in chain.edgeIds) {
+        final e = net.edgeById(id);
+        final a = e == null ? null : net.nodeById(e.fromId);
+        final c = e == null ? null : net.nodeById(e.toId);
+        if (a == null || c == null) continue;
+        final pa = map(a.x, a.y), pc = map(c.x, c.y);
+        sum += math.sqrt(math.pow(pc.x - pa.x, 2) + math.pow(pc.y - pa.y, 2));
+      }
+      for (final id in chain.edgeIds) {
+        pipeLen[id] = sum;
+      }
+    }
     void codePass({required bool fallback}) {
-      for (final e in net.edges) {
+      // Round L fix 2 — the fallback stops at a service's FIRST code, so
+      // the leg that carries it must not depend on the edge list order: its
+      // candidates run in geometric order ([compareRunsGeometrically]).
+      final ordered = fallback
+          ? ([
+              for (final e in net.edges)
+                if (e.kind == EdgeKind.run) e
+            ]..sort((p, q) {
+              final d = compareRunsGeometrically(p, q, net);
+              return d != 0 ? d : p.id.compareTo(q.id);
+            }))
+          : net.edges;
+      for (final e in ordered) {
         if (e.kind != EdgeKind.run) continue;
         if ((runHalfWidths[e.id] ?? 0) > 0) continue;
         final a = net.nodeById(e.fromId);
@@ -1469,7 +1722,15 @@ PlanAnnotations layoutPlanAnnotations({
         final pa = map(a.x, a.y), pc = map(c.x, c.y);
         final dx = pc.x - pa.x, dy = pc.y - pa.y;
         final len = math.sqrt(dx * dx + dy * dy);
-        if (!(len >= minRun)) continue;
+        // The regular pass codes a LEG of at least the minimum run. The
+        // fallback pass (a service the sheet has not coded yet) also takes
+        // a shorter leg of a bent pipe whose DEVELOPED length reaches the
+        // minimum: square drawings split a 3 m pipe into legs under 25 mm
+        // of paper, and the service would read nowhere inline. The leg
+        // must still hold the whole gap ([clearAt]).
+        final qualifies = len >= minRun ||
+            (fallback && (pipeLen[e.id] ?? 0) >= minRun);
+        if (!qualifies) continue;
         final text = riserServiceCode(e.service);
         // Consultant-draft round F — on a DETAIL sheet one code per connected
         // same-service chain: every run there is tagged, so further letters
@@ -1484,7 +1745,11 @@ PlanAnnotations layoutPlanAnnotations({
         // The run's bearing (a → b) and the code's upright reading angle.
         final ca = dx / len, sa = dy / len;
         var up = math.atan2(dy, dx);
-        if (up > math.pi / 2 || up <= -math.pi / 2) {
+        // Round L fix 2 — within [kUprightAngleTolRad] of vertical counts as
+  // vertical (reads bottom-to-top): a leg whose ends differ by rounding
+  // noise in x must not flip to read downward.
+  if (up > math.pi / 2 + kUprightAngleTolRad ||
+      up <= -math.pi / 2 + kUprightAngleTolRad) {
           up += up > 0 ? -math.pi : math.pi;
         }
         final uc = math.cos(up), us = math.sin(up);
@@ -1520,7 +1785,12 @@ PlanAnnotations layoutPlanAnnotations({
               textMarginAcross: (fallback
                       ? kPlanInlineCodeFallbackMarginAcrossFactor
                       : kPlanInlineCodeTextMarginAcrossFactor) *
-                  ts);
+                  ts,
+              // Round K fix — the fallback (the one code of a service the
+              // sheet has not coded) may stand on a grid line: a run drawn
+              // ON a grid line has no station off it, and both writers cut
+              // the grid away under the code (`planKnockoutQuads`).
+              gridBlocks: !fallback);
         }
 
         final n = math.max(1, (len / spacing).floor());
@@ -1575,7 +1845,51 @@ PlanAnnotations layoutPlanAnnotations({
     codePass(fallback: true);
   }
 
+  // Consultant-draft round K (2026-11-28) — the setting-out pass, LAST:
+  // room labels, then the dimensions to the grid. Everything above is
+  // placed and registered, so nothing moves for them; each takes only a
+  // legal slot, is never counted in the overlap stamp and never keyed.
+  var roomLabels = const <PlanRoomLabel>[];
+  var settingOutSkipped = 0;
+  if (settingOut && !settingOutProbe) {
+    roomLabels = placePlanRoomLabels(
+        rooms: rooms, map: map, unitsPerMm: u, layout: layout);
+    if (gridWindows.isNotEmpty) {
+      final r = placeWindowSettingOutDimensions(
+          net: net,
+          sheetId: sheetId,
+          floorIndex: floorIndex,
+          windows: gridWindows,
+          map: map,
+          unitsPerMm: u,
+          layout: layout,
+          lineClasses: lineClasses,
+          skipIds: {...unlabelledIds, ...optionalLabelIds});
+      ties = r.dims;
+      settingOutSkipped = r.skipped;
+    } else if (grid != null &&
+        !grid.isEmpty &&
+        metersPerPixel != null &&
+        metersPerPixel > 0) {
+      final r = placeSettingOutDimensions(
+          net: net,
+          sheetId: sheetId,
+          floorIndex: floorIndex,
+          map: map,
+          unitsPerMm: u,
+          grid: grid,
+          metersPerPixel: metersPerPixel,
+          layout: layout,
+          lineClasses: lineClasses,
+          excluded: inDetail);
+      ties = r.dims;
+      settingOutSkipped = r.skipped;
+    }
+  }
+
   return PlanAnnotations(
+      rooms: roomLabels,
+      settingOutSkipped: settingOutSkipped,
       inlineCodes: inlineCodes,
       grid: gridMarks,
       upDown: upDown,

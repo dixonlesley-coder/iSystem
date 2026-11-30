@@ -14,8 +14,12 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mechx_engine/electrical/connectivity.dart';
 import 'package:mechx_engine/electrical/panel_results.dart';
+import 'package:mechx_engine/geometry/run_straighten.dart'
+    show offSquareRunIds, straightenMinLegPx;
 import 'package:mechx_engine/network/connectivity.dart';
 import 'package:mechx_engine/network/network.dart';
+import 'package:mechx_engine/network/run_chain.dart'
+    show chainHeadByEdge, compareRunsGeometrically;
 import 'package:mechx_engine/report/plan_symbols.dart' show equipmentNodeTags;
 import 'package:mechx_engine/report/riser_tags.dart'
     show drainageStackBasesLackingCleanout;
@@ -74,6 +78,7 @@ import 'history_store.dart' show SettingsUndoEntry, settingsHistoryProvider;
 import 'models/sheet.dart';
 import 'network_store.dart';
 import 'project_store.dart';
+import 'grid_store.dart' show gridLinesProvider;
 import 'sheets_store.dart';
 import 'sizing_store.dart';
 import 'solve_store.dart';
@@ -166,6 +171,13 @@ class DesignIssue {
   /// (never persisted to `.mechx`); default `''` for anything unclassified.
   final String kind;
 
+  /// Round L fix 2 — the acknowledgement identity of a ROLL-UP row (one row
+  /// for several elements, e.g. `runs-off-square:<sheetId>`): when set it
+  /// replaces the element target in [key], so the acknowledgement follows
+  /// what the row states (the sheet and its count) and not whichever element
+  /// [locate] happens to jump to. Null for every per-element issue.
+  final String? ackScope;
+
   const DesignIssue({
     required this.severity,
     required this.title,
@@ -173,6 +185,7 @@ class DesignIssue {
     this.locate,
     this.isVerify = false,
     this.kind = '',
+    this.ackScope,
   });
 
   bool get isLocatable => locate != null;
@@ -196,6 +209,8 @@ class DesignIssue {
   /// direction (an acknowledgement only relaxes an advisory; it can never hide a
   /// warning/error), after which the new keys persist.
   String get key {
+    final scope = ackScope;
+    if (scope != null) return '$kind $scope';
     final loc = locate;
     final locKey = loc == null
         ? ''
@@ -964,6 +979,86 @@ final designIssuesProvider = Provider<List<DesignIssue>>((ref) {
           str.format(StringKey.issueCalibrationStaleMessage, {'name': s.name}),
       locate: IssueLocation(s.id),
     ));
+  }
+
+  // ── 3b'. Runs drawn off square (info, locatable) — round L-9 ───────────────
+  // A run that lies on neither an axis nor a 45-degree diagonal reads as a
+  // sketch on the issued plan. Judge-only: the pure `offSquareRunIds` over
+  // the drawn runs, ONE row per sheet (count + the first run to jump to).
+  // A run the Straighten command leaves as drawn because its shorter offset
+  // is under the sheet's minimum leg (`straightenMinLegPx`) is not counted.
+  // A counted run clears by Straighten, or — where the planner skips it
+  // (locked service, no clear one-bend route, a duplicate) — by a redraw.
+  // Risers, 0 px splices and runs across sheets are never off-square.
+  final offSquareBySheet = <String, List<String>>{};
+  for (final id in offSquareRunIds(net,
+      minLegPxOf: (sheetId) =>
+          straightenMinLegPx(project.calibrationFor(sheetId)))) {
+    final sheetId = net.nodeById(net.edgeById(id)!.fromId)!.sheetId;
+    (offSquareBySheet[sheetId] ??= <String>[]).add(id);
+  }
+  // The jump target: the run whose ends come first geometrically (west,
+  // then north), then the service and floor ([compareRunsGeometrically]) —
+  // never list order, so a shuffled drawing points at the same pipe. Only
+  // two runs of ONE service on the SAME two points (exact duplicates) fall
+  // to the id.
+  List<double> offSquareKey(String id) {
+    final e = net.edgeById(id)!;
+    final a = net.nodeById(e.fromId)!, b = net.nodeById(e.toId)!;
+    final first = a.x < b.x || (a.x == b.x && a.y <= b.y);
+    final p = first ? a : b, q = first ? b : a;
+    return [p.x, p.y, q.x, q.y];
+  }
+
+  for (final s in sheets.sheets) {
+    final ids = offSquareBySheet[s.id];
+    if (ids == null || ids.isEmpty) continue;
+    ids.sort((x, y) {
+      final kx = offSquareKey(x), ky = offSquareKey(y);
+      for (var i = 0; i < kx.length; i++) {
+        final c = kx[i].compareTo(ky[i]);
+        if (c != 0) return c;
+      }
+      final g = compareRunsGeometrically(
+          net.edgeById(x)!, net.edgeById(y)!, net);
+      return g != 0 ? g : x.compareTo(y);
+    });
+    infos.add(DesignIssue(
+      severity: IssueSeverity.info,
+      kind: 'runs-off-square:${s.id}',
+      title: str(StringKey.issueRunsOffSquareTitle),
+      message: str.format(StringKey.issueRunsOffSquareMessage, {
+        'runs': pluralCount(ids.length, str(StringKey.issueNounRunOne),
+            str(StringKey.issueNounRunMany)),
+        'name': s.name,
+      }),
+      locate: IssueLocation(s.id, edgeId: ids.first),
+      // The acknowledgement follows the sheet and its COUNT: it stays when
+      // only the jump target changes and re-surfaces when a run is added.
+      ackScope: '${s.id}|n=${ids.length}',
+    ));
+  }
+
+  // ── 3b''. A sheet with drawn work but no structural grid (round K, info) ────
+  // Once ANY sheet carries an explicit grid the set is being issued on a
+  // grid: a sheet that carries drawn work (a network node) but no gridline
+  // would print without bubbles and without setting-out dimensions. One row
+  // per such sheet, in rail order; read-only (the cure is 'Copy grid to
+  // sheets' or drawing one). Nothing while no sheet has a gridline.
+  final gridSheetIds = {for (final l in ref.watch(gridLinesProvider)) l.sheetId};
+  if (gridSheetIds.isNotEmpty) {
+    final drawnSheetIds = {for (final n in net.nodes) n.sheetId};
+    for (final s in sheets.sheets) {
+      if (gridSheetIds.contains(s.id) || !drawnSheetIds.contains(s.id)) continue;
+      infos.add(DesignIssue(
+        severity: IssueSeverity.info,
+        kind: 'grid-missing:${s.id}',
+        title: str(StringKey.issueGridMissingTitle),
+        message:
+            str.format(StringKey.issueGridMissingMessage, {'name': s.name}),
+        locate: IssueLocation(s.id),
+      ));
+    }
   }
 
   // ── 3c. Sheet→floor pile-up (warning, locatable) ────────────────────────────
@@ -2197,8 +2292,62 @@ final designIssuesProvider = Provider<List<DesignIssue>>((ref) {
     }
   }
 
-  return [...criticals, ...warnings, ...infos];
+  return collapseIssuesPerPipe(net, [...criticals, ...warnings, ...infos]);
 });
+
+/// Round L-4 — ONE issue per bent pipe. A run drawn with a bend is several
+/// edges of one pipe (a bend chain, `chainHeadByEdge`), and every per-edge
+/// judge (duct / water velocity, unsized duct, gravity below the code
+/// minimum, demand curve extrapolated, self-cleansing, over capacity…) raises
+/// its finding once per LEG. Issues located on edges of one chain that agree
+/// in severity, kind family (the kind with a trailing `:<edgeId>` dropped),
+/// title and message are the SAME finding: they collapse to one — the issue
+/// on the chain's head edge when it has one, else the first in list order.
+/// The survivor is unchanged (kind, severity, wording, location); issues on
+/// a bend-free run, on a node, or with no location are untouched, so a
+/// bend-free project's list is identical.
+List<DesignIssue> collapseIssuesPerPipe(Network net, List<DesignIssue> issues) {
+  final head = chainHeadByEdge(net);
+  // Only edges on a chain of two or more legs can collapse.
+  final legs = <String, int>{};
+  for (final h in head.values) {
+    legs[h] = (legs[h] ?? 0) + 1;
+  }
+  String? keyOf(DesignIssue i) {
+    final edgeId = i.locate?.edgeId;
+    if (edgeId == null) return null;
+    final h = head[edgeId];
+    if (h == null || (legs[h] ?? 0) < 2) return null;
+    final suffix = ':$edgeId';
+    final family = i.kind.endsWith(suffix)
+        ? i.kind.substring(0, i.kind.length - suffix.length)
+        : i.kind;
+    return '${i.severity.name}|$family|$h|${i.title}|${i.message}';
+  }
+
+  // The survivor of each group: the one on the head edge, else the first.
+  final survivor = <String, DesignIssue>{};
+  for (final i in issues) {
+    final k = keyOf(i);
+    if (k == null) continue;
+    final cur = survivor[k];
+    if (cur == null ||
+        (i.locate!.edgeId == head[i.locate!.edgeId] &&
+            cur.locate!.edgeId != head[cur.locate!.edgeId])) {
+      survivor[k] = i;
+    }
+  }
+  if (survivor.isEmpty) return issues;
+  bool kept(DesignIssue i) {
+    final k = keyOf(i);
+    return k == null || identical(survivor[k], i);
+  }
+
+  return [
+    for (final i in issues)
+      if (kept(i)) i,
+  ];
+}
 
 /// Total number of aggregated design issues (for a count badge / summary).
 final designIssueCountProvider =

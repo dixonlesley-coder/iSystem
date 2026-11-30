@@ -12,9 +12,12 @@ import 'package:mechx_engine/report/calc_report.dart';
 import 'package:mechx_engine/report/cover_sheet.dart';
 import 'package:mechx_engine/report/csv_text.dart' show excelCsv;
 import 'package:mechx_engine/report/file_names.dart' show safeFileStem;
+import 'package:mechx_engine/report/general_notes.dart';
 import 'package:mechx_engine/report/drawing_chrome.dart';
 import 'package:mechx_engine/report/dxf_export.dart';
 import 'package:mechx_engine/report/number_format.dart' show formatTankCapacity;
+import 'package:mechx_engine/report/plan_annotation_layout.dart'
+    show planBentPipeElevationLabels, planDevelopedEdgeLengths;
 import 'package:mechx_engine/report/plan_detail.dart'
     show PlanDetailCallout, PlanDetailMatch;
 import 'package:mechx_engine/report/plan_detail_sheet.dart';
@@ -28,13 +31,15 @@ import 'package:mechx_engine/report/mep_commercial.dart'
 import 'package:mechx_engine/report/mep_report.dart';
 import 'package:mechx_engine/report/pdf_export.dart';
 import 'package:mechx_engine/report/plan_pdf_export.dart';
+import 'package:mechx_engine/report/plan_setting_out.dart' show roomAreaLabel;
 import 'package:mechx_engine/report/plan_symbols.dart'
     show
         customFixturePlanTags,
         equipmentNodeTags,
         fixturePlanTags,
+        planLegendFixtureSymbols,
         planLegendSymbolRows,
-        planEdgeElevationLabels,
+        issuedRunCentrelineLabels,
         planSheetNotes;
 import 'package:mechx_engine/report/report_blocks.dart';
 import 'package:mechx_engine/standards/custom_fixture.dart' show CustomFixture;
@@ -82,6 +87,7 @@ import 'package:mechx_engine/units.dart';
 
 import '../../data/plan_underlay.dart';
 import '../../store/air_warnings_store.dart';
+import '../../report/plan_room_tags.dart';
 import '../../store/annotation_store.dart';
 import '../../store/app_state.dart';
 import '../../store/tank_fill_store.dart'
@@ -116,10 +122,11 @@ import '../../store/history_store.dart';
 import '../../store/layer_store.dart';
 import '../../store/network_store.dart';
 import '../../store/project_store.dart';
-import '../../store/reference_line_store.dart';
+import '../../store/grid_store.dart';
 import '../../store/room_air_store.dart';
 import '../../store/selection_scope.dart';
 import '../../store/selection_store.dart';
+import '../../store/straighten_store.dart';
 import '../../store/models/sheet.dart' show Sheet;
 import '../../store/sheets_store.dart';
 import '../../store/sizing_store.dart';
@@ -132,13 +139,15 @@ import '../canvas/service_style.dart';
 import '../electrical/electrical_export.dart'
     show
         adsFailedCircuitIds,
+        electricalLayoutSettingOut,
         breakerIcuKaByPanel,
         breakerKaByCircuit,
         containmentByCircuit,
         electricalLayoutSheetIds;
-import '../../report/reference_grid_builder.dart';
 import '../format/scale_format.dart';
 import '../shell/issued_sld_drawings.dart';
+import '../../store/typical_details_store.dart' show issuedTypicalDetailsProvider;
+import 'package:mechx_engine/report/typical_details.dart' show TypicalDetailSheet;
 import '../schematic/schematic_export.dart' show buildLiveRiserSheet;
 import '../shell/nav_rail.dart';
 import '../strings/app_strings.dart';
@@ -150,6 +159,10 @@ import 'result_card.dart';
 import '../theme/design_tokens.dart';
 import '../theme/mechx_theme.dart';
 import '../widgets/mechx_button.dart';
+import '../../store/canvas_modes.dart';
+import '../../store/grid_tool_store.dart';
+import 'grid_section.dart';
+import '../widgets/tinted_toggle.dart';
 import '../widgets/mechx_focus_ring.dart';
 import '../widgets/mechx_scrollbar.dart';
 import '../widgets/mechx_text_field.dart';
@@ -882,6 +895,14 @@ ReportStrings reportStringsFor(WidgetRef ref) =>
     ? const ReportStrings.id()
     : const ReportStrings.en();
 
+/// Consultant-draft round N-2 — the drawing language of a single-line drawn
+/// as a FIGURE inside a report: the report's own language (the app locale),
+/// never the document's set language.
+DrawingLanguage _reportFigureLanguage(WidgetRef ref) =>
+    reportStringsFor(ref).locale == ReportLocale.en
+        ? DrawingLanguage.english
+        : DrawingLanguage.indonesian;
+
 /// Gather the live design results into a calc report and write it to a Markdown
 /// file chosen by the user.
 Future<void> exportCalcReport(WidgetRef ref) => runExportGuarded(
@@ -1038,6 +1059,8 @@ Future<void> exportMepUnifiedReportPdf(WidgetRef ref) => runExportGuarded(
           breakerKaByCircuitId: breakerKaByCircuit(ref),
           adsFailedCircuitIds: adsFailedCircuitIds(ref),
           containmentByCircuitId: containmentByCircuit(ref),
+          // Round N-2 — a figure in the report prints the report's language.
+          language: _reportFigureLanguage(ref),
         ),
         caption: reportStringsFor(ref)(RptStringKey.capElecSld),
       ),
@@ -1126,7 +1149,13 @@ String _roomScheduleTag(
 /// Tags are assigned here (sequential when a source carries none, stable per
 /// room identity for AHUs), so the engine results stay untouched. Public for the
 /// export wiring test.
-EquipmentScheduleData gatherEquipmentScheduleData(WidgetRef ref) {
+/// Round N-5 — [strings] is the language the rows' words are composed in:
+/// the app locale by default (the MD / CSV exports, the calc report), or
+/// `ReportStrings.forDrawing(doc.drawingLanguage)` for the issued M-601 PDF.
+/// The two gathers read the SAME solved providers; only words differ.
+EquipmentScheduleData gatherEquipmentScheduleData(WidgetRef ref,
+    {ReportStrings? strings}) {
+  final rs = strings ?? reportStringsFor(ref);
   final project = ref.read(projectControllerProvider);
   // N23: the engineer-entered "Model / spec" overrides, keyed by the SAME
   // stable tag assigned below — looked up once so a re-solve (which never
@@ -1196,7 +1225,7 @@ EquipmentScheduleData gatherEquipmentScheduleData(WidgetRef ref) {
     pumps.add(
       PumpScheduleItem(
         duty: movers[id]!,
-        service: reportStringsFor(ref)(transfers.contains(id)
+        service: rs(transfers.contains(id)
             ? RptStringKey.esSvcTransferPump
             : RptStringKey.esSvcDomesticWater),
         tag: tag,
@@ -1212,7 +1241,7 @@ EquipmentScheduleData gatherEquipmentScheduleData(WidgetRef ref) {
     pumps.add(
       PumpScheduleItem(
         duty: supplyPump,
-        service: reportStringsFor(ref)(RptStringKey.esSvcDomesticWater),
+        service: rs(RptStringKey.esSvcDomesticWater),
         tag: tag,
         modelSpec: specs[tag],
       ),
@@ -1237,7 +1266,7 @@ EquipmentScheduleData gatherEquipmentScheduleData(WidgetRef ref) {
     pumps.add(
       PumpScheduleItem(
         duty: duty,
-        service: reportStringsFor(ref)(transfers.contains(dutyId)
+        service: rs(transfers.contains(dutyId)
             ? RptStringKey.esSvcTransferPumpStandby
             : RptStringKey.esSvcDomesticWaterStandby),
         tag: tag,
@@ -1255,7 +1284,7 @@ EquipmentScheduleData gatherEquipmentScheduleData(WidgetRef ref) {
     final dutyId = binding.ejectorStandbyPumpNodeIds[id];
     pumps.add(PumpScheduleItem(
       duty: ejectors[dutyId ?? id] ?? ejectors[id]!,
-      service: reportStringsFor(ref)(dutyId != null
+      service: rs(dutyId != null
           ? RptStringKey.esSvcSewageEjectorStandby
           : RptStringKey.esSvcSewageEjector),
       tag: tag,
@@ -1288,7 +1317,7 @@ EquipmentScheduleData gatherEquipmentScheduleData(WidgetRef ref) {
           // Round 62 — each circulator's own duty (its loop's share when
           // several run on one system).
           duty: (id == null ? null : circulatorDuties[id]) ?? sys.design.pump,
-          service: reportStringsFor(ref)(
+          service: rs(
               id != null && binding.hwStandbyPumpNodeIds.contains(id)
                   ? RptStringKey.esSvcHwRecircStandby
                   : RptStringKey.esSvcHwRecirc),
@@ -1313,7 +1342,7 @@ EquipmentScheduleData gatherEquipmentScheduleData(WidgetRef ref) {
           fireBasesByNode[n.id]?.duty != null)) {
     // Round 17 follow-up — a sprinkler-rated pump (no hydrant drawn) is a
     // SPRINKLER pump, never 'Pompa hidran kebakaran'.
-    final fireService = reportStringsFor(ref)(
+    final fireService = rs(
         ref.read(fireRatedPointProvider).sprinklerOnly
             ? RptStringKey.esSvcFireSprinkler
             : RptStringKey.esSvcFireStandpipe);
@@ -1351,7 +1380,7 @@ EquipmentScheduleData gatherEquipmentScheduleData(WidgetRef ref) {
       if (b == null) return svc;
       for (final (n, zb) in zoneBases) {
         if (zb != null && identical(zb.system, b.system)) {
-          return reportStringsFor(ref)
+          return rs
               .format(RptStringKey.esFireZoneService, {'svc': svc, 'n': '$n'});
         }
       }
@@ -1367,7 +1396,7 @@ EquipmentScheduleData gatherEquipmentScheduleData(WidgetRef ref) {
       if (mainDuty == null) continue;
       final sysService = basis == null
           ? fireService
-          : reportStringsFor(ref)(basis.transfer
+          : rs(basis.transfer
               ? RptStringKey.esSvcFireTransferPump
               : basis.sprinklerOnly
                   ? RptStringKey.esSvcFireSprinkler
@@ -1379,9 +1408,9 @@ EquipmentScheduleData gatherEquipmentScheduleData(WidgetRef ref) {
         service: zoned(
             id,
             jockey
-                ? reportStringsFor(ref)(RptStringKey.esSvcFireJockeyPump)
+                ? rs(RptStringKey.esSvcFireJockeyPump)
                 : binding.fireStandbyPumpNodeIds.contains(id)
-                    ? reportStringsFor(ref)(RptStringKey.esSvcFireStandbyPump)
+                    ? rs(RptStringKey.esSvcFireStandbyPump)
                     : sysService),
         tag: tag,
         modelSpec: specs[tag],
@@ -1413,7 +1442,7 @@ EquipmentScheduleData gatherEquipmentScheduleData(WidgetRef ref) {
     fans.add(
       FanScheduleItem(
         duty: ductFan,
-        service: reportStringsFor(ref)(RptStringKey.esSvcMechVent),
+        service: rs(RptStringKey.esSvcMechVent),
         tag: tag,
         modelSpec: specs[tag],
       ),
@@ -1434,7 +1463,7 @@ EquipmentScheduleData gatherEquipmentScheduleData(WidgetRef ref) {
     fans.add(
       FanScheduleItem(
         duty: e.value,
-        service: reportStringsFor(ref)(RptStringKey.esSvcMechVent),
+        service: rs(RptStringKey.esSvcMechVent),
         tag: tag,
         modelSpec: specs[tag],
       ),
@@ -1451,7 +1480,7 @@ EquipmentScheduleData gatherEquipmentScheduleData(WidgetRef ref) {
     fans.add(
       FanScheduleItem(
         duty: exhaustFan,
-        service: reportStringsFor(ref)(RptStringKey.esSvcExhaustVent),
+        service: rs(RptStringKey.esSvcExhaustVent),
         tag: tag,
         modelSpec: specs[tag],
       ),
@@ -1466,7 +1495,7 @@ EquipmentScheduleData gatherEquipmentScheduleData(WidgetRef ref) {
     fans.add(
       FanScheduleItem(
         duty: e.value,
-        service: reportStringsFor(ref)(RptStringKey.esSvcExhaustVent),
+        service: rs(RptStringKey.esSvcExhaustVent),
         tag: tag,
         modelSpec: specs[tag],
       ),
@@ -1572,7 +1601,7 @@ EquipmentScheduleData gatherEquipmentScheduleData(WidgetRef ref) {
     final tag = nodeTags[n.id] ?? 'AC-${(acUnits.length + 1).toString().padLeft(2, '0')}';
     acUnits.add(AcScheduleItem(
       tag: tag,
-      service: '${share.room.name} · ${n.component!.label}',
+      service: '${share.room.name} · ${acUnitKindLabel(n.component!, rs)}',
       coolingBtuPerHr: share.btuPerHr,
       pk: share.unit.pk,
       inputW: share.inputW,
@@ -1773,13 +1802,19 @@ Future<void> exportEquipmentSchedulePdf(WidgetRef ref) => runExportGuarded(
   name: 'equipment schedule (PDF)',
   write: () async {
     final project = ref.read(projectControllerProvider);
-    final data = gatherEquipmentScheduleData(ref);
     final doc = ref.read(documentControlProvider);
+    // Round N-5 — the PDF is a drawing of the set: its words follow the
+    // DOCUMENT's drawing language (the MD / CSV keep the app locale).
+    final ds = ReportStrings.forDrawing(doc.drawingLanguage);
+    final data = gatherEquipmentScheduleData(ref, strings: ds);
     final bytes = reportBlocksToPdf(
-      buildEquipmentScheduleBlocks(data, reportStringsFor(ref)),
-      docTitle: reportStringsFor(ref)(RptStringKey.docEquipSchedule),
+      buildEquipmentScheduleBlocks(data, ds, doc.drawingLanguage),
+      // Round N fix — the cover title is the bilingual heading the H1 and
+      // the title block print (ID / EN on a bilingual set).
+      docTitle: ReportStrings.drawingHeading(
+          RptStringKey.docEquipSchedule, doc.drawingLanguage),
       projectName: project.name.isEmpty
-          ? reportStringsFor(ref)(RptStringKey.untitledProject)
+          ? ds(RptStringKey.untitledProject)
           : project.name,
       documentNumber: doc.documentNumber,
       revisionTag: doc.revisionTag,
@@ -1787,7 +1822,7 @@ Future<void> exportEquipmentSchedulePdf(WidgetRef ref) => runExportGuarded(
       preparedBy: doc.preparedBy,
       checkedBy: doc.checkedBy,
       approvedBy: doc.approvedBy,
-      strings: reportStringsFor(ref),
+      strings: ds,
     );
     final base = project.name.isEmpty ? 'project' : project.name;
     final full = await pickExportSave(
@@ -1848,7 +1883,8 @@ DrawingChrome issuableChrome(
   // per-DN drain-fall rule.
   final project = ref.read(projectControllerProvider);
   final floors = project.building.floors;
-  final hasCl = planEdgeElevationLabels(net, project.building,
+  final hasCl = issuedRunCentrelineLabels(net, project.building,
+          language: ref.read(documentControlProvider).drawingLanguage,
           mounting: ref.read(mountingProvider))
       .keys
       .any((id) {
@@ -1908,6 +1944,9 @@ DrawingChrome issuableChrome(
     // tank' (the derived naming G-003 / the riser use).
     legendSymbols: legendRows.symbols,
     legendSymbolNames: legendRows.names,
+    // Consultant-draft round I — the fixture symbols drawn on this floor.
+    legendFixtureSymbols: planLegendFixtureSymbols(net,
+        sheetId: sheetId, floorIndex: floorIndex),
     // N19: the plan's drawing number is DERIVED per sheet — the mechanical plan
     // band `M-1xx`, running by RAIL POSITION — so sheet 1 is `M-101`, sheet 2
     // `M-102`, never one number on every plan. A manual `documentNumber`
@@ -2103,6 +2142,9 @@ class IssuedPlanSet {
   /// How many detail sheets earlier plans issue (the plan's first k - 1).
   final Map<String, int> detailSheetsBefore;
 
+  /// Round N-4 — the set's drawing language (the TIPIKAL word).
+  final DrawingLanguage language;
+
   const IssuedPlanSet({
     required this.base,
     required this.today,
@@ -2114,12 +2156,15 @@ class IssuedPlanSet {
     required this.typicalFloors,
     required this.detailCount,
     required this.detailSheetsBefore,
+    this.language = kDefaultDrawingLanguage,
   });
 
   /// The detail sheet name: the plan's own floor, or the typical floors.
   String detailSheetName(String sheetId, String name) {
     final fl = typicalFloors[sheetId];
-    return fl == null || fl.length < 2 ? name : planDetailTypicalName(fl);
+    return fl == null || fl.length < 2
+        ? name
+        : planDetailTypicalName(fl, language: language);
   }
 }
 
@@ -2167,10 +2212,22 @@ Future<IssuedPlanSet> buildIssuedPlanSet(
   {
     final net0 = ref.read(networkControllerProvider).network;
     final sizing0 = ref.read(sizingProvider);
-    final lengths0 = projectEdgeLengths(net0, project);
-    final elev0 = planEdgeElevationLabels(net0, project.building,
-        mounting: ref.read(mountingProvider));
     final tags0 = elementTags(net0, building: project.building);
+    // Round L-6 — a bent pipe prints its developed length, once.
+    final lengths0 = planDevelopedEdgeLengths(
+        net: net0,
+        edgeLengths: projectEdgeLengths(net0, project),
+        sizing: sizing0,
+        edgeTags: tags0);
+    final elev0 = planBentPipeElevationLabels(
+        net: net0,
+        // Round N-4 — the issued plan's drop word in the drawing language.
+        labels: issuedRunCentrelineLabels(net0, project.building,
+            language: ref.read(documentControlProvider).drawingLanguage,
+            mounting: ref.read(mountingProvider)),
+        edgeLengths: projectEdgeLengths(net0, project),
+        sizing: sizing0,
+        edgeTags: tags0);
     final nodeTags0 =
         planExportNodeTags(net0, ref.read(fixtureLibraryProvider));
     final slope0 = ref.read(drainageSlopeProvider);
@@ -2180,6 +2237,8 @@ Future<IssuedPlanSet> buildIssuedPlanSet(
       final d = planSheetDetails(
         // Consultant-draft round C — inline service letters on every run.
         inlineServiceCodes: true,
+        // Round K — issued with setting-out (the legacy riser ties retired).
+        settingOut: true,
         net: net0,
         sizing: sizing0,
         edgeLengths: lengths0,
@@ -2198,7 +2257,7 @@ Future<IssuedPlanSet> buildIssuedPlanSet(
         underlay: planUnderlays[sheet.id],
         minScaleDenominator: sharedPlanScale,
         edgeElevationLabels: elev0,
-        grid: buildReferenceGrid(ref.read(referenceLinesProvider), sheet.id),
+        grid: ref.read(sheetGridProvider(sheet.id)),
         edgeTags: tags0,
         nodeTags: nodeTags0,
         gravitySlope: slope0,
@@ -2251,7 +2310,10 @@ Future<IssuedPlanSet> buildIssuedPlanSet(
                   details: d.callouts,
                   areaMm: area0,
                   edgeTags: tags0,
-                  edgeElevationLabels: elev0),
+                  edgeElevationLabels: elev0,
+                  // Round K-5 — typical floors merge only when their grids
+                  // match (the signature's #G section).
+                  grid: ref.read(sheetGridProvider(sheet.id))),
               nodeTags: nodeTags0),
       ].join('\n##\n');
       canonOf[sheet.id] = bySig.putIfAbsent(sig, () => sheet.id);
@@ -2327,6 +2389,7 @@ Future<IssuedPlanSet> buildIssuedPlanSet(
     typicalFloors: typicalFloors,
     detailCount: detailCount,
     detailSheetsBefore: before,
+    language: ref.read(documentControlProvider).drawingLanguage,
   );
 }
 
@@ -2370,21 +2433,30 @@ IssuedPlanSheetFiles issuedPlanSheetFiles(
   );
   final metersPerPixel = project.calibrationFor(sheet.id)?.metersPerPixel;
   final underlay = set.underlays[sheet.id];
-  final edgeLengths = projectEdgeLengths(net, project);
-  // N5: the §10 centreline-height token folded into each run's size label.
-  final elevationLabels = planEdgeElevationLabels(
-    net,
-    project.building,
-    mounting: ref.read(mountingProvider),
-  );
   // N13: the stable element tags shared by both plan formats + the reports.
   final tags = elementTags(net, building: project.building);
-  // N4/B12: the setting-out grid from axis-aligned traced reference lines,
-  // shared by both plan formats.
-  final grid = buildReferenceGrid(
-    ref.read(referenceLinesProvider),
-    sheet.id,
+  // Round L-6 — a bent pipe prints its developed length, once.
+  final legLengths = projectEdgeLengths(net, project);
+  final edgeLengths = planDevelopedEdgeLengths(
+      net: net, edgeLengths: legLengths, sizing: sizing, edgeTags: tags);
+  // N5: the §10 centreline-height token folded into each run's size label
+  // (a bent pipe prints the label of the whole pipe).
+  final elevationLabels = planBentPipeElevationLabels(
+    net: net,
+    labels: issuedRunCentrelineLabels(
+      net,
+      project.building,
+      language: ref.read(documentControlProvider).drawingLanguage,
+      mounting: ref.read(mountingProvider),
+    ),
+    edgeLengths: legLengths,
+    sizing: sizing,
+    edgeTags: tags,
   );
+  // N4/B12 + round K: the sheet's ONE setting-out grid (the structural
+  // gridlines, else the axis-aligned traced reference lines), shared by both
+  // plan formats.
+  final grid = ref.read(sheetGridProvider(sheet.id));
   // G1/G5: the equipment tags + gravity fall, shared by both plan formats
   // (the same tokens the on-canvas plan shows).
   final nodeTags = planExportNodeTags(net, ref.read(fixtureLibraryProvider));
@@ -2393,8 +2465,19 @@ IssuedPlanSheetFiles issuedPlanSheetFiles(
   // submittal sheet stamps the SAME fall the report signs off on.
   final gravitySlope = ref.read(drainageSlopeProvider);
   final details = set.planDetails[sheet.id] ?? const <PlanDetailCallout>[];
+  // Round K — the rooms this plan names (name over NET area), one list for
+  // the PDF and the DXF.
+  final roomTags = planRoomTagsOf(
+    ref.read(roomAreasProvider),
+    sheetId: sheet.id,
+    floorIndex: floorIndex,
+    metersPerPixel: metersPerPixel,
+    language: ref.read(documentControlProvider).drawingLanguage,
+  );
   final planPdf = planToPdf(
     inlineServiceCodes: true,
+    settingOut: true,
+    rooms: roomTags,
     net: net,
     sizing: sizing,
     edgeLengths: edgeLengths,
@@ -2416,6 +2499,8 @@ IssuedPlanSheetFiles issuedPlanSheetFiles(
   );
   final planDxf = networkToDxf(
     inlineServiceCodes: true,
+    settingOut: true,
+    rooms: roomTags,
     net: net,
     sizing: sizing,
     edgeLengths: edgeLengths,
@@ -2436,6 +2521,7 @@ IssuedPlanSheetFiles issuedPlanSheetFiles(
     // same label splits + slots.
     sheetPlot: planSheetPlot(
       inlineServiceCodes: true,
+      settingOut: true,
       net: net,
       sheetId: sheet.id,
       floorIndex: floorIndex,
@@ -2465,7 +2551,8 @@ IssuedPlanSheetFiles issuedPlanSheetFiles(
     var dChrome = planChrome
         .withTitle(drawingSeriesTitle(DrawingSeries.mechanicalDetail,
             language: ref.read(documentControlProvider).drawingLanguage,
-            sheetName: set.detailSheetName(sheet.id, sheet.name)))
+            sheetName: detailSheetTitleName(
+                set.detailSheetName(sheet.id, sheet.name), g, dSheets.length)))
         .withDrawingNumber(dSheets[g].number)
         .withSheetCounter(detailSheetNo, set.detailCount);
     if (typical) {
@@ -2500,6 +2587,9 @@ IssuedPlanSheetFiles issuedPlanSheetFiles(
         edgeTags: dTags,
         nodeTags: dNodeTags,
         gravitySlope: gravitySlope,
+        // Round K-5 — the windows inherit the plan's grid + setting-out.
+        grid: grid,
+        settingOut: true,
       ),
       dxf: planDetailSheetToDxf(
         inlineServiceCodes: true,
@@ -2520,6 +2610,9 @@ IssuedPlanSheetFiles issuedPlanSheetFiles(
         edgeTags: dTags,
         nodeTags: dNodeTags,
         gravitySlope: gravitySlope,
+        // Round K-5 — the windows inherit the plan's grid + setting-out.
+        grid: grid,
+        settingOut: true,
       ),
     ));
   }
@@ -2689,8 +2782,9 @@ Future<bool> writeSubmittalPackageToDir(
         .withIssuedLayout();
   }
 
-  // Drawing-review D1 — the three front-matter sheets are drawings of the set
-  // too: G-001 cover, G-002 Daftar Gambar, G-003 notes + legend, each stamped
+  // Drawing-review D1 — the front-matter sheets are drawings of the set
+  // too: G-001 cover, G-002 Daftar Gambar, G-003 legend, G-004 general notes
+  // (consultant-draft round J), each stamped
   // in its own title block and listed first on the register.
   final frontMatterNumbers = [
     for (var i = 1; i <= frontMatterDiagramTitles(ref.read(documentControlProvider).drawingLanguage).length; i++)
@@ -2733,15 +2827,16 @@ Future<bool> writeSubmittalPackageToDir(
         date: today,
       ),
     );
-    for (final ds in planDetailSheets[s.id] ?? const <({
-      String number,
-      List<PlanDetailCallout> callouts
-    })>[]) {
+    final dsList = planDetailSheets[s.id] ??
+        const <({String number, List<PlanDetailCallout> callouts})>[];
+    for (var g = 0; g < dsList.length; g++) {
+      final ds = dsList[g];
       drawingList.add(DrawingListEntry(
         number: ds.number,
         title: drawingSeriesTitle(DrawingSeries.mechanicalDetail,
             language: ref.read(documentControlProvider).drawingLanguage,
-            sheetName: detailSheetName(s.id, s.name)),
+            sheetName: detailSheetTitleName(
+                detailSheetName(s.id, s.name), g, dsList.length)),
         revision: rev,
         date: today,
       ));
@@ -2759,18 +2854,20 @@ Future<bool> writeSubmittalPackageToDir(
       ),
     );
   }
-  drawingList.add(
-    DrawingListEntry(
-      number: sheetDrawingNumber(
-        base: doc.documentNumber,
-        series: DrawingSeries.mechanicalRiser,
+  // Consultant-draft round M — one row per DRAWN riser system, on its fixed
+  // number (M-201 clean water .. M-205 HVAC; an undrawn system leaves a
+  // gap). The combined riser is an on-demand overview, never issued.
+  final riserHeaders = issuedMechanicalRiserHeaders(ref);
+  for (final h in riserHeaders) {
+    drawingList.add(
+      DrawingListEntry(
+        number: h.number,
+        title: h.title,
+        revision: rev,
+        date: today,
       ),
-      title: drawingSeriesTitle(DrawingSeries.mechanicalRiser,
-            language: ref.read(documentControlProvider).drawingLanguage),
-      revision: rev,
-      date: today,
-    ),
-  );
+    );
+  }
   // I2 — the electrical DRAWINGS bundled below each get their own Daftar Gambar
   // row (one row per DRAWING, not per format: a sheet issued as PDF + DXF is one
   // entry, exactly like the per-sheet plans above). The power one-line is listed
@@ -2842,6 +2939,22 @@ Future<bool> writeSubmittalPackageToDir(
     revision: rev,
     date: today,
   ));
+  // Round P — the typical installation details: M-701 after M-601, E-701
+  // after E-601, each only when the project issues at least one detail
+  // (register == files == title block: [issuedTypicalDetailsProvider]).
+  final typicalIssued = {
+    for (final t in TypicalDetailSheet.values)
+      t: ref.read(issuedTypicalDetailsProvider(t)).isNotEmpty,
+  };
+  DrawingListEntry typicalRow(TypicalDetailSheet t) => DrawingListEntry(
+        number: sheetDrawingNumber(base: doc.documentNumber, series: t.series),
+        title: drawingSeriesTitle(t.series, language: doc.drawingLanguage),
+        revision: rev,
+        date: today,
+      );
+  if (typicalIssued[TypicalDetailSheet.mechanical]!) {
+    drawingList.add(typicalRow(TypicalDetailSheet.mechanical));
+  }
   if (eResultFm.order.isNotEmpty) {
     drawingList.add(DrawingListEntry(
       number: sheetDrawingNumber(
@@ -2852,6 +2965,17 @@ Future<bool> writeSubmittalPackageToDir(
       date: today,
     ));
   }
+  if (typicalIssued[TypicalDetailSheet.electrical]!) {
+    drawingList.add(typicalRow(TypicalDetailSheet.electrical));
+  }
+  // Round P fix (2026-11-28) — the register reads by DISCIPLINE: the front
+  // matter (G), then every mechanical drawing (M), then every electrical
+  // one (E), each group in its issue order — M-601 / M-701 no longer sit
+  // among the E sheets, nor the E-1nn layouts among the M sheets.
+  final byDiscipline = registerByDiscipline(drawingList);
+  drawingList
+    ..clear()
+    ..addAll(byDiscipline);
 
   // Cable families the electrical set actually specifies; fall back to the
   // conventional NYY/NYM defaults only when panels exist but none are typed.
@@ -2869,6 +2993,26 @@ Future<bool> writeSubmittalPackageToDir(
   };
   final legendComponents =
       masterLegendComponentsOf(netFm, ref.read(fireBreakTankIdsProvider));
+  // Consultant-draft round J — the G-004 general notes: the default groups
+  // of the disciplines the set draws, the engineer's own notes, the legend
+  // sheet's number for the symbols note.
+  final noteGroups = generalNoteGroups(
+    disciplines: generalNoteDisciplinesOf(
+        netFm, hasElectrical: eResultFm.order.isNotEmpty),
+    extraNotes: doc.generalNotes,
+    hideDefaults: doc.hideDefaultGeneralNotes,
+    legendNumber: frontMatterNumbers[2],
+    language: doc.drawingLanguage,
+    // Round P-6 — G-004 points to the issued typical-detail drawings.
+    typicalDetailNumbers: [
+      for (final t in TypicalDetailSheet.values)
+        if (typicalIssued[t]!)
+          sheetDrawingNumber(base: doc.documentNumber, series: t.series),
+    ],
+  );
+  final notesPageCount =
+      buildGeneralNotesPages(groups: noteGroups, language: doc.drawingLanguage)
+          .length;
   final frontMatter = buildSubmittalFrontMatter(
     projectName: base,
     drawings: drawingList,
@@ -2895,6 +3039,20 @@ Future<bool> writeSubmittalPackageToDir(
               ? const <String>{'NYY', 'NYM'}
               : const <String>{}),
     language: doc.drawingLanguage,
+    // Consultant-draft round I — every fixture / electrical device symbol
+    // the set draws keys a G-003 row (pre-check SY1).
+    fixtureSymbols: masterLegendFixtureSymbolsOf(netFm),
+    electricalSymbols: electricalLayoutSymbolsOf(eProjectFm),
+    generalNoteGroups: noteGroups,
+    // Consultant-draft round K — G-003 keys the grid line and the
+    // setting-out rule when any sheet of the set carries a grid.
+    gridLine: ref
+        .read(sheetsControllerProvider)
+        .sheets
+        .any((s) => !ref.read(sheetGridProvider(s.id)).isEmpty),
+    // Round M fix — G-003 keys the riser schematics' take-off dot, level
+    // datum and id bubble when the set issues any M-20n schematic.
+    riserSchematic: riserHeaders.isNotEmpty,
   );
   await File(out('00-cover-sheets.pdf')).writeAsBytes(
     sldSheetsToPdf(
@@ -2904,15 +3062,18 @@ Future<bool> writeSubmittalPackageToDir(
       // long Daftar Gambar continues on further G-002 pages).
       diagramTitles: [
         frontMatterDiagramTitles(ref.read(documentControlProvider).drawingLanguage)[0],
-        for (var i = 0; i < drawingListPageCount(drawingList.length); i++)
+        for (var i = 0; i < drawingListPageCountOf(drawingList); i++)
           frontMatterDiagramTitles(ref.read(documentControlProvider).drawingLanguage)[1],
         frontMatterDiagramTitles(ref.read(documentControlProvider).drawingLanguage)[2],
+        for (var i = 0; i < notesPageCount; i++)
+          frontMatterDiagramTitles(ref.read(documentControlProvider).drawingLanguage)[3],
       ],
       drawingNumbers: [
         frontMatterNumbers[0],
-        for (var i = 0; i < drawingListPageCount(drawingList.length); i++)
+        for (var i = 0; i < drawingListPageCountOf(drawingList); i++)
           frontMatterNumbers[1],
         frontMatterNumbers[2],
+        for (var i = 0; i < notesPageCount; i++) frontMatterNumbers[3],
       ],
       chrome: applyDocumentIdentity(
       DrawingChrome(
@@ -2988,6 +3149,7 @@ Future<bool> writeSubmittalPackageToDir(
             breakerKaByCircuitId: breakerKaByCircuit(ref),
             adsFailedCircuitIds: adsFailedCircuitIds(ref),
             containmentByCircuitId: containmentByCircuit(ref),
+            language: _reportFigureLanguage(ref),
           ),
           caption: reportStringsFor(ref)(RptStringKey.capElecSld),
         ),
@@ -3016,18 +3178,24 @@ Future<bool> writeSubmittalPackageToDir(
     out('equipment-schedule.csv'),
   ).writeAsString(excelCsv(equipmentScheduleToCsv(
         buildEquipmentScheduleRows(sched, strings))));
+  // Round N-5 — the issued M-601 PDF gathers in the DOCUMENT's drawing
+  // language (same solved providers; only the words differ from the MD /
+  // CSV above, which keep the app locale).
+  final schedDs = ReportStrings.forDrawing(doc.drawingLanguage);
+  final schedDrawing = gatherEquipmentScheduleData(ref, strings: schedDs);
   await File(out('equipment-schedule.pdf')).writeAsBytes(
     reportBlocksToPdf(
-      buildEquipmentScheduleBlocks(sched, strings),
-      docTitle: reportStringsFor(ref)(RptStringKey.docEquipSchedule),
+      buildEquipmentScheduleBlocks(schedDrawing, schedDs, doc.drawingLanguage),
+      docTitle: ReportStrings.drawingHeading(
+          RptStringKey.docEquipSchedule, doc.drawingLanguage),
       projectName: base,
       documentNumber: doc.documentNumber,
       revisionTag: doc.revisionTag,
-      dateString: sched.date,
+      dateString: schedDrawing.date,
       preparedBy: doc.preparedBy,
       checkedBy: doc.checkedBy,
       approvedBy: doc.approvedBy,
-      strings: reportStringsFor(ref),
+      strings: schedDs,
       // Drawing-review D2 — the schedule is a drawing of the set: the
       // standard title block (number M-601) on every page.
       sheetTitleBlock: equipmentScheduleTitleBlock(doc, base, today),
@@ -3057,23 +3225,33 @@ Future<bool> writeSubmittalPackageToDir(
     ),
   );
 
-  // ── Mechanical riser single-line (PDF + DXF) ────────────────────────────────
-  // I2 — the DXF rides along: the riser is the one drawing a contractor most
-  // often re-uses in CAD, and issuing it PDF-only forced a separate menu trip +
-  // dialog every revision. One sheet build, both formats, one heading source
-  // (`riserDiagramTitle`) so PDF and DXF can never disagree; the DXF lands on
-  // the M-* layer namespace (N15).
+  // ── Mechanical riser schematics (PDF + DXF), one per drawn system ───────────
+  // Consultant-draft round M — `<stem>-m201-CW-riser-sld.pdf/.dxf` ..
+  // `-m205-HVAC-...`: each system's schematic built ONCE by the shared
+  // issued-drawing builder the standalone riser exports use too (drawing
+  // backlog I-1: the same pages, numbers and marks), both formats from that
+  // one build (drawing-review D6: the DXF carries the PDF's pages, one
+  // model-space frame each). The combined riser is not issued; no drawn
+  // system ⇒ no riser file.
   //
   // N2 — the title-block PROJECT row carries the LIVE name (null when the
-  // project is genuinely unnamed, so nothing is fabricated), matching the
-  // standalone riser exports rather than stamping 'Untitled project'.
-  // Drawing backlog I-1 — built once by the shared issued-drawing builder
-  // the standalone riser exports use too: the same pages, numbers and marks.
-  final riserSld = issuedMechanicalRiser(ref, null);
-  await File(out('riser-sld.pdf')).writeAsBytes(riserSld.toPdf());
-  // Drawing-review D6 — the DXF carries the SAME pages as the PDF (one
-  // model-space frame per page, `SHEET i of n`, the LANJUT KE marks).
-  await File(out('riser-sld.dxf')).writeAsString(riserSld.toDxf());
+  // project is genuinely unnamed, so nothing is fabricated).
+  for (final h in riserHeaders) {
+    final riserSld = issuedMechanicalRiserOf(ref, h.system);
+    await File(out('${h.fileSuffix}.pdf')).writeAsBytes(riserSld.toPdf());
+    await File(out('${h.fileSuffix}.dxf')).writeAsString(riserSld.toDxf());
+  }
+
+  // ── Round P — the typical installation details (M-701 / E-701), PDF + DXF
+  // from the ONE builder the standalone exports call; nothing issued ⇒ no
+  // file (and a superseded one is pruned below).
+  for (final t in TypicalDetailSheet.values) {
+    final drawing = issuedTypicalDetailsDrawing(ref, t);
+    if (drawing == null) continue;
+    final suffix = typicalDetailsFileSuffix(t);
+    await File(out('$suffix.pdf')).writeAsBytes(drawing.toPdf());
+    await File(out('$suffix.dxf')).writeAsString(drawing.toDxf());
+  }
 
   // ── Every sheet's annotated plan (PDF + DXF) — J2: the whole rail, not just
   // whichever sheet happened to be active, so a multi-floor tender folder is
@@ -3118,6 +3296,7 @@ Future<bool> writeSubmittalPackageToDir(
       // electrical denah beside each mechanical plan. Written only when the
       // sheet actually has placed electrical items (else no file, honestly).
       final ePlan = buildElectricalPlanData(
+        language: ref.read(documentControlProvider).drawingLanguage,
         project: ref.read(electricalProjectProvider),
         result: ref.read(electricalResultProvider),
         sheetId: sheet.id,
@@ -3135,8 +3314,15 @@ Future<bool> writeSubmittalPackageToDir(
             language: ref.read(documentControlProvider).drawingLanguage,
               sheetName: sheet.name),
         );
+        // Round K-6 — the sheet's grid + the rooms its plan names.
+        final so = electricalLayoutSettingOut(ref,
+            sheetId: sheet.id,
+            floorIndex: floorIndex,
+            metersPerPixel: metersPerPixel);
         await File(out('elec-$suffix.pdf')).writeAsBytes(
           electricalPlanToPdf(
+            grid: so.grid,
+            rooms: so.rooms,
             data: ePlan,
             projectName: base,
             sheetName: sheet.name,
@@ -3148,6 +3334,18 @@ Future<bool> writeSubmittalPackageToDir(
         );
         await File(out('elec-$suffix.dxf')).writeAsString(
           electricalPlanToDxf(
+            grid: so.grid,
+            roomLabels: electricalPlanRoomLabelsPx(
+              data: ePlan,
+              projectName: base,
+              sheetName: sheet.name,
+              dateString: today,
+              chrome: eChrome,
+              metersPerPixel: metersPerPixel,
+              underlay: underlay,
+              grid: so.grid,
+              rooms: so.rooms,
+            ),
             data: ePlan,
             projectName: base,
             sheetName: sheet.name,
@@ -3160,6 +3358,18 @@ Future<bool> writeSubmittalPackageToDir(
             // Consultant-draft round D — the same vector background the PDF
             // twin strokes (a raster one stays PDF-only).
             underlay: underlay is VectorPlanUnderlay ? underlay : null,
+            // Round O fix — a part-plan layout cuts the background at the
+            // PDF twin's window.
+            underlayWindowPx: electricalPlanUnderlayWindowPx(
+              data: ePlan,
+              projectName: base,
+              sheetName: sheet.name,
+              dateString: today,
+              chrome: eChrome,
+              metersPerPixel: metersPerPixel,
+              underlay: underlay,
+              grid: so.grid,
+            ),
             plottedScaleDenominator: electricalPlanPlottedScaleDenominator(
               data: ePlan,
               projectName: base,
@@ -3168,6 +3378,7 @@ Future<bool> writeSubmittalPackageToDir(
               chrome: eChrome,
               metersPerPixel: metersPerPixel,
               underlay: underlay,
+              grid: so.grid,
             ),
           ),
         );
@@ -3237,12 +3448,18 @@ final RegExp _submittalSuffix = RegExp(
   r'|equipment-schedule\.(md|csv|pdf)'
   r'|bom\.csv'
   r'|quotation\.md'
+  // Consultant-draft round M — the per-system riser files; the old combined
+  // `riser-sld.*` stays listed so a re-issue into an existing folder removes
+  // the superseded combined riser.
+  r'|m20[1-5]-[A-Z]+-riser-sld\.(pdf|dxf)'
   r'|riser-sld\.(pdf|dxf)'
   r'|(elec-)?plan-\d+-.+\.(pdf|dxf)'
   r'|electrical-sld\.(pdf|dxf)'
   r'|electrical-overview-sld\.(pdf|dxf)'
   r'|electrical-riser\.(pdf|dxf)'
   r'|electrical-power-one-line\.(pdf|dxf)'
+  // Round P — the typical installation details.
+  r'|(mechanical|electrical)-typical\.(pdf|dxf)'
   r'|electrical-report\.md)$',
 );
 
@@ -3479,6 +3696,11 @@ class _ProjectPanelState extends ConsumerState<ProjectPanel> {
               // tile's `F#` stamp + its right-click "Assign floor…" — and on the
               // Building page, so a third control here was redundant.)
               _scaleSection(context),
+
+              // ── Grid (round K) ────────────────────────────────────────────
+              // The structural grid of the current sheet. Built only while
+              // the sheet has a gridline or the grid tool is armed.
+              const GridSection(),
 
               // ── Draw ──────────────────────────────────────────────────────
               const _DrawSection(),
@@ -4086,10 +4308,11 @@ class _DrawSection extends ConsumerWidget {
     final tankMode = ref.watch(tankModeProvider);
     final roomMode = ref.watch(roomModeProvider);
     final refLineMode = ref.watch(refLineModeProvider);
+    final gridMode = ref.watch(gridModeProvider);
     // Every peer draw tool shares ONE selected idiom — the tinted
     // selected-segment look (F1) — so the tool group reads consistently and no
     // tool competes with the layer/service accent as a solid-accent fill.
-    Widget tool(String label, DrawTool t) => _TintedToggle(
+    Widget tool(String label, DrawTool t) => TintedToggle(
       label: label,
       // While the measure / tank / room / ref-line tool is on, no draw tool
       // reads as active.
@@ -4098,13 +4321,11 @@ class _DrawSection extends ConsumerWidget {
           !measureMode &&
           !tankMode &&
           !roomMode &&
-          !refLineMode,
+          !refLineMode &&
+          !gridMode,
       onTap: () {
         ctrl.setTool(t);
-        ref.read(measureModeProvider.notifier).set(false);
-        ref.read(tankModeProvider.notifier).set(false);
-        ref.read(roomModeProvider.notifier).set(false);
-        ref.read(refLineModeProvider.notifier).set(false);
+        clearCanvasModes(ref.read);
       },
     );
 
@@ -4127,7 +4348,8 @@ class _DrawSection extends ConsumerWidget {
         !measureMode &&
         !tankMode &&
         !roomMode &&
-        !refLineMode;
+        !refLineMode &&
+        !gridMode;
 
     // C3: Draw is the biggest section in the panel (Tools + Service chips +
     // Undo/Redo/Ortho + the full SegmentPalette) and, unlike every other
@@ -4154,31 +4376,26 @@ class _DrawSection extends ConsumerWidget {
             spacing: MechXSpacing.xs,
             runSpacing: MechXSpacing.xs,
             children: [
-              _TintedToggle(
+              TintedToggle(
                 label: 'Select',
                 selected: selectActive,
                 onTap: () {
                   ctrl.setTool(DrawTool.select);
-                  ref.read(measureModeProvider.notifier).set(false);
-                  ref.read(tankModeProvider.notifier).set(false);
-                  ref.read(roomModeProvider.notifier).set(false);
-                  ref.read(refLineModeProvider.notifier).set(false);
+                  clearCanvasModes(ref.read);
                 },
               ),
               tool('Run', DrawTool.drawRun),
               tool('Riser', DrawTool.drawRiser),
               // Measure is a separate mode (annotation, not a network element);
               // turning it on collapses the draw tool to Select.
-              _TintedToggle(
+              TintedToggle(
                 label: 'Measure',
                 selected: measureMode,
                 onTap: () {
                   final on = !measureMode;
                   ref.read(measureModeProvider.notifier).set(on);
                   if (on) {
-                    ref.read(tankModeProvider.notifier).set(false);
-                    ref.read(roomModeProvider.notifier).set(false);
-                    ref.read(refLineModeProvider.notifier).set(false);
+                    clearCanvasModes(ref.read, except: CanvasMode.measure);
                     ctrl.setTool(DrawTool.select);
                   }
                 },
@@ -4187,33 +4404,47 @@ class _DrawSection extends ConsumerWidget {
               // imported plan (e.g. a shaft wall) that a PDF sheet can then SNAP
               // to — and that seeds the N4 setting-out grid on export. A separate
               // annotation mode, like Measure.
-              _TintedToggle(
+              TintedToggle(
                 label: context.strings(StringKey.inspectorRefLine),
                 selected: refLineMode,
                 onTap: () {
                   final on = !refLineMode;
                   ref.read(refLineModeProvider.notifier).set(on);
                   if (on) {
-                    ref.read(measureModeProvider.notifier).set(false);
-                    ref.read(tankModeProvider.notifier).set(false);
-                    ref.read(roomModeProvider.notifier).set(false);
+                    clearCanvasModes(ref.read, except: CanvasMode.refLine);
                     ctrl.setTool(DrawTool.select);
+                  }
+                },
+              ),
+              // Grid (round K): the structural column / row gridlines of the
+              // sheet — the setting-out reference the issued plans print and
+              // dimension from. Mechanical layers only (the Electrical layer
+              // shows the grid; it is edited from a mechanical layer).
+              TintedToggle(
+                key: const ValueKey('draw-grid-toggle'),
+                label: 'Grid',
+                selected: gridMode,
+                onTap: () {
+                  if (gridMode) {
+                    ref.read(gridModeProvider.notifier).set(false);
+                  } else if (!armGridTool(ref.read)) {
+                    ref
+                        .read(statusMessageProvider.notifier)
+                        .showStatus(kGridToolLayerHint);
                   }
                 },
               ),
               // Tank tool: drag a rectangle on the calibrated plan to designate a
               // tank/reservoir area; its capacity comes from the footprint × depth
               // (edit depth/material in the Tanks inspector below).
-              _TintedToggle(
+              TintedToggle(
                 label: 'Tank',
                 selected: tankMode,
                 onTap: () {
                   final on = !tankMode;
                   ref.read(tankModeProvider.notifier).set(on);
                   if (on) {
-                    ref.read(measureModeProvider.notifier).set(false);
-                    ref.read(roomModeProvider.notifier).set(false);
-                    ref.read(refLineModeProvider.notifier).set(false);
+                    clearCanvasModes(ref.read, except: CanvasMode.tank);
                     ctrl.setTool(DrawTool.select);
                   }
                 },
@@ -4222,16 +4453,14 @@ class _DrawSection extends ConsumerWidget {
               // room/zone; its design airflow (CFM) comes from area × ceiling ×
               // target ACH, and the ducts/diffusers/equipment auto-size from it
               // (edit room type / ACH / ceiling / equipment in the Rooms inspector).
-              _TintedToggle(
+              TintedToggle(
                 label: 'Room',
                 selected: roomMode,
                 onTap: () {
                   final on = !roomMode;
                   ref.read(roomModeProvider.notifier).set(on);
                   if (on) {
-                    ref.read(measureModeProvider.notifier).set(false);
-                    ref.read(tankModeProvider.notifier).set(false);
-                    ref.read(refLineModeProvider.notifier).set(false);
+                    clearCanvasModes(ref.read, except: CanvasMode.room);
                     ctrl.setTool(DrawTool.select);
                   }
                 },
@@ -4269,14 +4498,22 @@ class _DrawSection extends ConsumerWidget {
               // Ortho's SELECTED state uses the tinted selected-segment idiom too
               // (F1) — it's a persistent draw toggle, not the screen's primary
               // action, so it must not read as a solid-accent fill.
-              _TintedToggle(
+              TintedToggle(
                 label: 'Ortho',
                 selected: ortho,
                 onTap: () => ref.read(orthoProvider.notifier).toggle(),
               ),
+              // Round L — square the selected runs (or this sheet): opens
+              // the Straighten preview + confirm bar.
+              MechXButton(
+                label: context.strings(StringKey.straightenAction),
+                onPressed: () => ref
+                    .read(straightenPreviewProvider.notifier)
+                    .start(StraightenScope.selectionOrSheet),
+              ),
               // B12: gates ALL plan-underlay snap sources (DXF vector, reference
               // lines, PDF ink) — never the node/grid snap. Default ON.
-              _TintedToggle(
+              TintedToggle(
                 label: context.strings(StringKey.inspectorSnapToPlan),
                 selected: ref.watch(snapToPlanProvider),
                 onTap: () => ref.read(snapToPlanProvider.notifier).toggle(),
@@ -4286,66 +4523,6 @@ class _DrawSection extends ConsumerWidget {
           const SizedBox(height: MechXSpacing.lg),
           const SegmentPalette(),
         ],
-      ),
-    );
-  }
-}
-
-/// A tool/toggle button whose SELECTED state uses the tinted selected-segment
-/// idiom — an `accentMuted` fill + an accent border + an accent label, the same
-/// "selected" look the service chips / segmented controls already use — rather
-/// than a solid-accent [MechXButton] fill (F1). Unselected, it matches the
-/// default gray [MechXButton] at rest (a soft `surfaceHover` fill, no visible
-/// border), and a transparent 1-px border keeps the button the exact same size
-/// in both states so it never jumps when toggled. Built locally on the shared
-/// tokens (the button package is owned elsewhere, so it is not edited).
-class _TintedToggle extends StatelessWidget {
-  final String label;
-  final bool selected;
-  final VoidCallback onTap;
-
-  const _TintedToggle({
-    required this.label,
-    required this.selected,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = context.colors;
-    final type = context.type;
-    return MouseRegion(
-      cursor: SystemMouseCursors.click,
-      child: MechXFocusRing(
-        onActivated: onTap,
-        borderRadius: MechXRadii.control,
-        child: GestureDetector(
-          onTap: onTap,
-          behavior: HitTestBehavior.opaque,
-          child: Container(
-            padding: EdgeInsets.symmetric(
-              // Match the default MechXButton padding, compensating the heavier
-              // selected border so the toggle never resizes between states.
-              horizontal: MechXSpacing.sm + 4 - (selected ? 1 : 0),
-              vertical: MechXSpacing.xs + 2 - (selected ? 1 : 0),
-            ),
-            decoration: BoxDecoration(
-              color: selected ? colors.accentMuted : colors.surfaceHover,
-              borderRadius: MechXRadii.control,
-              border: Border.all(
-                color: selected ? colors.accent : const Color(0x00000000),
-                width: selected ? 2 : 1,
-              ),
-            ),
-            child: Text(
-              label,
-              style: type.label.copyWith(
-                color: selected ? colors.accent : colors.textPrimary,
-                fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
-              ),
-            ),
-          ),
-        ),
       ),
     );
   }
@@ -4654,11 +4831,18 @@ class _RoomsSection extends ConsumerWidget {
     String pkStr(double pk) =>
         pk == pk.roundToDouble() ? pk.toStringAsFixed(0) : pk.toString();
 
+    // Round K — the footprint plus the NET floor area, through the SAME
+    // formatter the issued plan prints the room's area with
+    // (`roomAreaLabel`), so the inspector and the drawing can never disagree.
+    // 'net' is said only when a smaller room inside was subtracted.
     String dims(RoomArea r) {
       if (cal == null) return '';
       final mpp = cal.metersPerPixel;
+      final net = r.netAreaM2(mpp, allRooms);
+      final nested = (r.areaM2(mpp) - net).abs() > 1e-9;
       return '${(r.widthPx * mpp).toStringAsFixed(1)} x '
-          '${(r.heightPx * mpp).toStringAsFixed(1)} m';
+          '${(r.heightPx * mpp).toStringAsFixed(1)} m · '
+          '${roomAreaLabel(net)}${nested ? ' net' : ''}';
     }
 
     String duct(RoomAirResult s) {
@@ -4761,16 +4945,24 @@ class _RoomsSection extends ConsumerWidget {
                                 },
                               ),
                             ),
-                            const SizedBox(width: MechXSpacing.sm),
-                            Text(
+                          ],
+                        ),
+                        // Round K — footprint + net area on their own line
+                        // (with the area the line no longer fits beside the
+                        // name field).
+                        if (cal != null) ...[
+                          const SizedBox(height: MechXSpacing.xs),
+                          Align(
+                            alignment: Alignment.centerRight,
+                            child: Text(
                               dims(r),
                               // L2: live dims while the footprint drags.
                               style: MechXTypography.tabular(
                                 type.caption.copyWith(color: colors.textMuted),
                               ),
                             ),
-                          ],
-                        ),
+                          ),
+                        ],
                         const SizedBox(height: MechXSpacing.sm),
                         // C4: identity (name, above) leads; the 1-2 headline
                         // results — design airflow and the sized equipment's duty

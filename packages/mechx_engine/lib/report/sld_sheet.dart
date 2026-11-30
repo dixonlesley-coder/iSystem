@@ -9,6 +9,8 @@
 /// rule 5 — one solve, generated renders).
 library;
 
+import 'drawing_strings.dart';
+
 /// Stroke weight buckets (mapped to real widths by each renderer).
 enum SldWeight { thin, medium, thick }
 
@@ -81,8 +83,24 @@ class SldLabel extends SldPrim {
   final double size;
   final bool bold;
   final SldRole role;
+
+  /// Consultant-draft round M — a RIGHT-aligned label (a level tag against
+  /// the sheet edge): [x] is still its left edge as drawn, but when the plot
+  /// fit grows it to the legibility floor it keeps its RIGHT edge fixed, so it
+  /// grows into the drawing instead of past the sheet. Default false ⇒
+  /// byte-identical.
+  final bool growLeft;
+
+  /// Consultant-draft round M — a CENTRED label (a riser id in its bubble):
+  /// grown by the plot fit about its centre, so it stays centred in the
+  /// circle drawn round it. Default false ⇒ byte-identical.
+  final bool growCentred;
   const SldLabel(this.x, this.y, this.text,
-      {this.size = 9, this.bold = false, this.role = SldRole.normal});
+      {this.size = 9,
+      this.bold = false,
+      this.role = SldRole.normal,
+      this.growLeft = false,
+      this.growCentred = false});
 }
 
 class SldCircle extends SldPrim {
@@ -92,17 +110,29 @@ class SldCircle extends SldPrim {
   /// Consultant-draft round F — true ⇒ an annotation outline (a riser key
   /// circle), on the annotation pen like [SldLine.annotation].
   final bool annotation;
+
+  /// Round P (2026-11-28) — optional explicit CAD layer, as [SldLine.layer]:
+  /// a typical-detail circle names its `-DETL-` pen layer (the PDF strokes it
+  /// at that pen, the DXF writes it to that layer). Default null ⇒
+  /// byte-identical.
+  final String? layer;
   const SldCircle(this.cx, this.cy, this.r,
       {this.weight = SldWeight.thin,
       this.role = SldRole.normal,
-      this.annotation = false});
+      this.annotation = false,
+      this.layer});
 }
 
 /// One row of the drawing's device legend (symbol meaning).
 class SldLegendEntry {
   final String code;
   final String meaning;
-  const SldLegendEntry(this.code, this.meaning);
+
+  /// Consultant-draft round M — a SYMBOL row: the `kSymbolLibrary` key the
+  /// legend draws as a swatch in the code's place ([code] is then blank
+  /// space that keeps the swatch's room). Null ⇒ a text row (byte-identical).
+  final String? symbolKey;
+  const SldLegendEntry(this.code, this.meaning, {this.symbolKey});
 }
 
 /// The assembled single-line: drawing-space primitives + bounds + a device
@@ -142,6 +172,31 @@ class SldSheet {
   /// while this is non-zero. 0 (the default) ⇒ byte-identical.
   final int plantKeyCount;
 
+  /// Consultant-draft round M — the riser edges this page draws with a JOG
+  /// (the two drawn ends differ in x by 0.5 or more: an end in the plant
+  /// row, ends drawn at different plan x, a two-service stack node, a spread
+  /// group holding several riser ends). A statistic, never printed.
+  final int riserJogCount;
+
+  /// Round M fix (2026-11-28) — the ids of the jogged riser edges
+  /// [riserJogCount] counts (each with a cause the round-M jog class lists;
+  /// asserted by test). A statistic, never printed.
+  final List<String> riserJogEdgeIds;
+
+  /// Consultant-draft round M — the pairs of drawn node-symbol boxes that
+  /// intersect on this page. A statistic, never printed.
+  final int glyphClashCount;
+
+  /// Round P fix (2026-11-28) — the page is fitted into the WHOLE frame
+  /// (A3 less the 40 pt margins and the 12 pt inset, [kSldA3PlotFullFrameH]
+  /// high) and anchored at its top-left corner, instead of the area above a
+  /// full-width title-block strip. The builder of such a sheet keeps its
+  /// content off the bottom-right title-block corner itself (the typical
+  /// details lay cells beside the block). Both writers fit it into the same
+  /// area, so the PDF and the DXF draw it at one scale. False (the default)
+  /// ⇒ byte-identical.
+  final bool fullFramePlot;
+
   const SldSheet({
     required this.prims,
     required this.minX,
@@ -154,6 +209,10 @@ class SldSheet {
     this.belowMinLabelPt,
     this.keyCount = 0,
     this.plantKeyCount = 0,
+    this.riserJogCount = 0,
+    this.riserJogEdgeIds = const [],
+    this.glyphClashCount = 0,
+    this.fullFramePlot = false,
   });
 
   /// This sheet flagged as printing at [pt] (below the plotted floor).
@@ -169,6 +228,10 @@ class SldSheet {
         belowMinLabelPt: pt,
         keyCount: keyCount,
         plantKeyCount: plantKeyCount,
+        riserJogCount: riserJogCount,
+        riserJogEdgeIds: riserJogEdgeIds,
+        glyphClashCount: glyphClashCount,
+        fullFramePlot: fullFramePlot,
       );
 
   bool get isEmpty => prims.isEmpty;
@@ -180,12 +243,17 @@ class SldSheet {
 /// Fix round F3 (2026-11-13) — the stamp fires only when the size it PRINTS
 /// (one decimal) is strictly below [minPt]: a page fitted to 6.9995 pt reads
 /// "7.0 pt", which is the floor, never "7.0 pt (< 7 pt)".
-String? sldLegibilityWarning(double? pt, {double minPt = 7}) =>
+///
+/// Round N-4 — in the sheet's [language] (`ID / EN` on a bilingual set).
+String? sldLegibilityWarning(double? pt,
+        {double minPt = 7,
+        DrawingLanguage language = kDefaultDrawingLanguage}) =>
     pt == null || !sldPrintsBelowMinPt(pt, minPt: minPt)
-    ? null
-    : 'PERHATIAN: label tercetak ${pt.toStringAsFixed(1)} pt (< ${minPt.toStringAsFixed(0)} pt) / '
-        'labels print below ${minPt.toStringAsFixed(0)} pt - gunakan kertas lebih besar '
-        'atau pecah lembar / use a larger sheet or split';
+        ? null
+        : DrawingStrings(language).stamp(DwgText.warnBelowMinPt, {
+            'pt': pt.toStringAsFixed(1),
+            'min': minPt.toStringAsFixed(0),
+          });
 
 /// Fix round F3 (2026-11-13) — true when [pt], rounded to the one decimal
 /// [sldLegibilityWarning] prints, is strictly below [minPt]. The one test

@@ -46,7 +46,7 @@ void main() {
 
   group('S1 power one-line captions never run into the next symbol', () {
     test('the MV utility caption wraps inside its column', () {
-      final sheet = buildPowerOneLineSheet(twAdv.powerOneLine!);
+      final sheet = buildPowerOneLineSheet(twAdv.powerOneLine!, language: DrawingLanguage.english);
       final gen = sheet.prims.whereType<SldCircle>().toList();
       expect(gen, isNotEmpty);
       final texts = _labels(sheet).map((l) => l.text).toList();
@@ -133,7 +133,7 @@ void main() {
 
     test('tower: an essential board keys Essential', () {
       final ov = buildElectricalOverview(
-          project: tw.electrical, result: twSys, sourceChain: true);
+          project: tw.electrical, result: twSys, sourceChain: true, language: DrawingLanguage.english);
       expect(ov.legend.map((e) => e.code), contains('Essential'));
     });
   });
@@ -299,8 +299,12 @@ void main() {
               letter: l,
               rectPx: (minX: x0, minY: y0, maxX: x1, maxY: y1),
               sheetRef: 'M-501');
-      // The apartment's typical-floor clusters (the drain stacks D-R1 at
-      // (425, 650) in B, D-R2 at (600, 675) in C; A's clip reaches both).
+      // The apartment's typical-floor clusters on the square drawing (round
+      // L-8): the drain stacks D-R1 at (250, 575) in B and D-R2 at
+      // (500, 575) in C. A sits between them: the WC drains run from the
+      // WCs at (300, 600) / (450, 600) along y = 600 to x = 250 / 500 and
+      // then north into the stacks, so A's clip cuts both and its stubs
+      // reach both stack nodes.
       final p = planDetailSheetPlot(
           net: net,
           sizing: const {},
@@ -309,9 +313,9 @@ void main() {
           floorIndex: 11,
           metersPerPixel: 0.01,
           details: [
-            c('A', 480, 570, 580, 670),
-            c('B', 321.25, 580, 435, 660),
-            c('C', 590, 665, 670, 778.75),
+            c('A', 260, 540, 490, 620),
+            c('B', 200, 540, 258, 620),
+            c('C', 492, 540, 560, 620),
           ],
           areaMm: (minX: 0, minY: 0, maxX: 380, maxY: 250),
           edgeTags: tags);

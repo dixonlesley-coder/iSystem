@@ -22,6 +22,8 @@ import 'package:mechx/store/sizing_store.dart';
 import 'package:mechx/ui/electrical/electrical_export.dart';
 import 'package:mechx/ui/inspector/project_panel.dart';
 import 'package:mechx/ui/schematic/schematic_export.dart';
+import 'package:mechx/ui/shell/issued_sld_drawings.dart'
+    show issuedMechanicalRiserHeaders;
 import 'package:mechx_engine/electrical/model.dart' show ElectricalProject;
 import 'package:mechx_engine/electrical/sources.dart'
     show ElectricalSources, GeneratorSource;
@@ -42,6 +44,8 @@ import 'package:mechx_engine/report/mep_report.dart'
 import 'package:mechx_engine/report/plan_symbols.dart' show equipmentNodeTags;
 import 'package:mechx_engine/report/report_blocks.dart';
 import 'package:mechx_engine/report/report_pdf.dart' show reportBlocksToPdf;
+import 'package:mechx_engine/report/riser_tags.dart'
+    show RiserSystem, riserSystemsPresent;
 import 'package:mechx_engine/report/sld_sheet.dart' show SldLabel;
 import 'package:mechx_engine/sizing/bom.dart';
 import 'package:mechx_engine/sizing/pipe_optimizer.dart';
@@ -330,11 +334,12 @@ void main() {
   );
 
   testWidgets(
-    'riserSetServices lists the drawn services once, in canonical order',
+    'the issued riser set lists the drawn SYSTEMS once, in slot order',
     (tester) async {
-      final (_, container) = await harness(tester);
+      final (ref, container) = await harness(tester);
       // Drainage drawn before cold water — the set order must still be the
-      // canonical draw order (cold water first), one sheet per service.
+      // slot order (clean water M-201 first), one schematic per system
+      // (consultant-draft round M).
       const net = Network(
         nodes: [
           NetNode(id: 'a', sheetId: 's1', x: 0, y: 0, floorIndex: 0),
@@ -363,12 +368,19 @@ void main() {
         ],
       );
       container.read(networkControllerProvider.notifier).loadNetwork(net);
-      expect(riserSetServices(net), [
-        ServiceType.coldWater,
-        ServiceType.drainage,
+      expect(riserSystemsPresent(net), [
+        RiserSystem.cleanWater,
+        RiserSystem.wasteVent,
       ]);
-      // A network with no edges yields no per-service sheets.
-      expect(riserSetServices(const Network(nodes: [], edges: [])), isEmpty);
+      await tester.pump();
+      final headers = issuedMechanicalRiserHeaders(ref);
+      expect([for (final h in headers) h.system],
+          [RiserSystem.cleanWater, RiserSystem.wasteVent]);
+      expect([for (final h in headers) h.number], ['M-201', 'M-202']);
+      expect([for (final h in headers) h.fileSuffix],
+          ['m201-CW-riser-sld', 'm202-DWV-riser-sld']);
+      // A network with no edges issues no riser schematic.
+      expect(riserSystemsPresent(const Network(nodes: [], edges: [])), isEmpty);
     },
   );
 
@@ -441,15 +453,16 @@ void main() {
     // by the SAME stable tag the plan + schedule print (drafting-7).
     expect(
       labels,
-      contains('${equipmentNodeTags(net)['rt']!} Roof tank · 5 m3'),
+      // Round N-3 — a bilingual set's node words are Indonesian.
+      contains('${equipmentNodeTags(net)['rt']!} Tangki atap · 5 m3'),
     );
     // The KETERANGAN system-notes block echoes the live feed strategy.
     expect(labels, contains('KETERANGAN'));
     expect(labels, contains('Suplai:'));
     // The G7-gated H101 detail callouts ride the export when the devices exist.
-    expect(labels, contains('DETAIL WATER METER'));
-    expect(labels, contains('DETAIL PRV SET'));
-    expect(labels, contains('ROOF TANK 5 m3'));
+    expect(labels, contains('DETAIL METER AIR'));
+    expect(labels, contains('DETAIL SET PRV'));
+    expect(labels, contains('TANGKI ATAP 5 m3'));
   });
 
   testWidgets(

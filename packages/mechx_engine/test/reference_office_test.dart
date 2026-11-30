@@ -23,6 +23,7 @@ import 'package:mechx_engine/electrical/advanced_study.dart';
 import 'package:mechx_engine/electrical/compute.dart';
 import 'package:mechx_engine/electrical/fault.dart'
     show defaultLvUtilityFaultKa, estimatedServiceFaultLevelA;
+import 'package:mechx_engine/geometry/run_straighten.dart';
 import 'package:mechx_engine/hydraulics.dart' show headLossHazenWilliams;
 import 'package:mechx_engine/network/network.dart';
 import 'package:mechx_engine/network/pressure_solve.dart';
@@ -43,6 +44,7 @@ import 'package:mechx_engine/units.dart';
 import 'package:test/test.dart';
 
 import 'reference/office.dart';
+import 'reference/square_network.dart';
 
 // The app-side defaults `sizingDetailProvider` feeds the sizer (mirrored, as
 // in the house / shophouse tests: the engine cannot import the app).
@@ -87,11 +89,12 @@ void main() {
       if (n.fixture == PlumbingFixture.waterClosetFlushValve) n.id,
   };
 
-  double lengthOf(NetEdge e) => edgeLength(e, net,
-          calibrationBySheet: office.calibrations,
-          building: office.building,
-          mounting: office.mounting)
-      .meters;
+  // Round L — the developed length of the whole (bent) pipe; for a
+  // bend-free run this is the run's own length.
+  double lengthOf(NetEdge e) => chainLengthM(net, e.id,
+      calibrationBySheet: office.calibrations,
+      building: office.building,
+      mounting: office.mounting);
 
   Map<String, double> fuOut = {};
   Map<String, EdgeSizing> size() {
@@ -143,10 +146,26 @@ void main() {
       'length', () {
     expect(office.building.levelCount, 4);
     final cal = office.calibrations.values.first;
-    double plan(String id) {
-      final e = net.edgeById(id)!;
-      return cal.lengthForPixels(runPixelLength(e, net)).meters;
-    }
+    // The developed plan length of the (bent) pipe.
+    double plan(String id) =>
+        cal.lengthForPixels(chainPixelLength(net, id)).meters;
+    // Round L (2026-11-28) — drawn square: on each of the 4 floors four cold
+    // branches (LAVb's 2.5 m branch is straight) and the five drains
+    // bend once = 9 bare bends a floor, 36 in all, each one more node and
+    // one more leg.
+    // Spec nodes: WM GT P1 (3) + R0..3 (4) + T, D x 4 (8) + 20 fixtures +
+    // OUT VTR (2) + RDa RDb (2) + RW0..3 (4) + RWOUT (1) + FT FP (2) +
+    // H, HYD, S x 4 (12) + 6 heads + FCU1 + 4 diffusers + 2 grilles = 71.
+    // Spec edges: cold 3 + 3 risers + 4 trunks + 20 branches = 30; drainage
+    // 20 + 3 + 1 = 24; vent 1; rainwater 2 + 3 + 1 = 6; hydrant 2 + 3 + 4 =
+    // 9; sprinkler 1 + 3 + 6 = 10; supply 4; return 2 = 86.
+    expect(net.nodes.length, 71 + 36);
+    expect(net.edges.length, 86 + 36);
+    expect(offSquareRunIds(net), isEmpty);
+    expect(
+        planStraightenRuns(net, edgeIds: {for (final e in net.edges) e.id})
+            .runs,
+        isEmpty);
 
     final runM = <String, double>{
       'e_cw_WM_GT': 3.0, 'e_cw_GT_P1': 1.0, 'e_cw_P1_R0': 2.0,

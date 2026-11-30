@@ -18,15 +18,17 @@ import '../store/assemblies_store.dart';
 import '../store/calibration_store.dart';
 import '../store/command_store.dart'
     show buildingVisitedProvider, reportExportedProvider;
-import '../store/snap_settings_store.dart' show refLineModeProvider;
+import '../store/canvas_modes.dart';
 import '../store/palette_placement_store.dart' show armedPlacementProvider;
 import '../store/fixture_library_store.dart';
+import '../store/grid_store.dart';
 import '../store/history_store.dart';
 import '../store/network_store.dart';
 import '../store/project_store.dart';
 import '../store/reference_line_store.dart';
 import '../store/schematic_layout_store.dart';
 import '../store/sheets_store.dart';
+import '../store/straighten_store.dart';
 import '../ui/canvas/underlay_snap_service.dart';
 import 'project_document.dart';
 import 'recovery.dart';
@@ -230,6 +232,11 @@ ProjectDocument buildDocument(ProviderReader read) {
       projectAddress: read(documentControlProvider).projectAddress,
       issueStatus: read(documentControlProvider).issueStatus,
       drawingLanguage: read(documentControlProvider).drawingLanguage,
+      generalNotes: read(documentControlProvider).generalNotes,
+      hideDefaultGeneralNotes:
+          read(documentControlProvider).hideDefaultGeneralNotes,
+      typicalDetailModes: read(documentControlProvider).typicalDetailModes,
+      typicalDetailValues: read(documentControlProvider).typicalDetailValues,
       revisions: read(documentControlProvider).revisions,
       // Acknowledged advisories + their I4 audit metadata (H1 + I4) round-trip
       // with the project.
@@ -247,6 +254,8 @@ ProjectDocument buildDocument(ProviderReader read) {
     rooms: read(roomAreasProvider),
     // Traced reference lines (B12) round-trip with the project.
     referenceLines: read(referenceLinesProvider),
+    // The structural grid (round K) round-trips with the project.
+    gridLines: read(gridLinesProvider),
     // Round 28 (persist-undo-2-1 / -4) — the id counters, written only when
     // they run ahead of the live ids (a deleted top id), so a reload never
     // re-mints a deleted node / room id.
@@ -338,14 +347,14 @@ void applyDocument(ProviderReader read, ProjectDocument doc) {
   // target survives (the next imported plan used to open straight into a
   // calibration the user never started).
   read(reportExportedProvider.notifier).reset();
+  // Round L fix — an open Straighten preview holds edge ids of the PREVIOUS
+  // project: it closes with it (the bar used to stay up over the new one).
+  read(straightenPreviewProvider.notifier).cancel();
   // Round 17 follow-up — nor does the previous project's Building visit tick
   // the Floors stage of this one.
   read(buildingVisitedProvider.notifier).reset();
   read(calibrationControllerProvider.notifier).cancel();
-  read(measureModeProvider.notifier).set(false);
-  read(tankModeProvider.notifier).set(false);
-  read(roomModeProvider.notifier).set(false);
-  read(refLineModeProvider.notifier).set(false);
+  clearCanvasModes(read);
   read(armedPlacementProvider.notifier).disarm();
   read(electricalInspectorTargetProvider.notifier).clear();
   final s = doc.settings;
@@ -411,6 +420,10 @@ void applyDocument(ProviderReader read, ProjectDocument doc) {
     projectAddress: s.projectAddress,
     issueStatus: s.issueStatus,
     drawingLanguage: s.drawingLanguage,
+    generalNotes: s.generalNotes,
+    hideDefaultGeneralNotes: s.hideDefaultGeneralNotes,
+    typicalDetailModes: s.typicalDetailModes,
+    typicalDetailValues: s.typicalDetailValues,
     revisions: s.revisions,
   ));
   // Restore acknowledged advisories + their I4 audit metadata (H1 + I4; absent
@@ -443,6 +456,10 @@ void applyDocument(ProviderReader read, ProjectDocument doc) {
   );
   // Restore traced reference lines (B12; absent on an older file ⇒ empty).
   read(referenceLinesProvider.notifier).set(doc.referenceLines);
+  // Restore the structural grid (round K; absent on an older file ⇒ empty),
+  // normalised against the loaded sheets — a duplicate-label, coincident or
+  // out-of-range entry is dropped (tolerant load).
+  read(gridLinesProvider.notifier).set(doc.gridLines, sheets: doc.sheets);
   // Drop the underlay snap caches (vector/ink/reference indices) — they are keyed
   // by sheet id / source path / reference-line ids, all of which restart
   // deterministically per project, so a new project must not inherit the previous

@@ -134,7 +134,7 @@ void main() {
       final p = _riserProject();
       final r = computeSystem(const PuilProfile(), p);
       final s = buildElectricalRiser(
-          project: p, result: r, building: _levels, sourceChain: true);
+          project: p, result: r, building: _levels, sourceChain: true, language: DrawingLanguage.english);
       for (final l in s.prims.whereType<SldLabel>()) {
         expect(s.minY, lessThanOrEqualTo(l.y - l.size + 1e-9), reason: l.text);
       }
@@ -144,7 +144,7 @@ void main() {
       final p = _riserProject();
       final r = computeSystem(const PuilProfile(), p);
       final s = buildElectricalRiser(
-          project: p, result: r, building: _levels, sourceChain: true);
+          project: p, result: r, building: _levels, sourceChain: true, language: DrawingLanguage.english);
       for (final cap in ['MV main', 'LV main']) {
         final l = s.prims
             .whereType<SldLabel>()
@@ -205,7 +205,7 @@ void main() {
         ]),
       ]);
       final r = computeSystem(const PuilProfile(), p);
-      final s = buildElectricalSld(project: p, result: r);
+      final s = buildElectricalSld(project: p, result: r, language: DrawingLanguage.english);
       final text =
           s.prims.whereType<SldLabel>().map((l) => l.text).join('\n');
       final codes = s.legend.map((e) => e.code).toSet();

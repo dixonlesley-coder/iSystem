@@ -18,6 +18,7 @@ import 'package:mechx_engine/electrical/panel_results.dart'
     show ElectricalCircuitResult;
 import 'package:mechx_engine/geometry/building.dart';
 import 'package:mechx_engine/network/network.dart';
+import 'package:mechx_engine/report/drawing_strings.dart';
 import 'package:mechx_engine/report/electrical_dxf_export.dart'
     show electricalSldToDxf;
 import 'package:mechx_engine/report/electrical_sld_drawing.dart';
@@ -284,6 +285,7 @@ Network _plantNet() => Network(
     );
 
 SldSheet _plantSheet() => buildMechanicalRiserSld(
+      language: DrawingLanguage.english,
       network: _plantNet(),
       sizing: {
         's1': _sz('s1', 32),
@@ -654,8 +656,12 @@ void main() {
       for (final want in [
         'Ground tank · 5.0 m3',
         'Pump · 2.2 kW',
-        '32-CW-PPR - 1.6 m',
-        '32-CW-PPR-BOOSTER - 4.4 m',
+        // Round L-6 — the suction gt -> j -> pump is ONE pipe (j is a bare
+        // vertex joining two DN32 legs): one tag with its developed length
+        // 1.6 + 4.4 = 6.0 m (was a tag per leg: '32-CW-PPR - 1.6 m' and
+        // '32-CW-PPR-BOOSTER - 4.4 m').
+        '32-CW-PPR - 6.0 m',
+        '32-CW-PPR-BOOSTER - 4.0 m', // the riser pump -> up
         'WC',
       ]) {
         expect(texts, contains(want));

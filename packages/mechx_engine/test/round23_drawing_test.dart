@@ -29,6 +29,7 @@ import 'package:mechx_engine/electrical/sources.dart';
 import 'package:mechx_engine/geometry/building.dart';
 import 'package:mechx_engine/report/drawing_chrome.dart'
     show DrawingChrome, kMinPlotLabelPt;
+import 'package:mechx_engine/report/drawing_strings.dart';
 import 'package:mechx_engine/report/electrical_pagination.dart';
 import 'package:mechx_engine/report/electrical_pdf_export.dart'
     show sldSinglePageMinLabelPt;
@@ -380,7 +381,7 @@ void main() {
       final inc = r.panels['LVMDP']!.incomer;
       expect(inc.breaker.ratingA.amperes, 4000);
       expect(inc.overRange, isTrue);
-      final detail = buildElectricalSld(project: project, result: r)
+      final detail = buildElectricalSld(project: project, result: r, language: DrawingLanguage.english)
           .prims
           .whereType<SldLabel>()
           .map((l) => l.text)
@@ -389,7 +390,8 @@ void main() {
           detail,
           contains(
               '$kIncomerOverRangeToken (needs ${(3000000 / (math.sqrt(3) * 400)).toStringAsFixed(1)}A)'));
-      final ov = buildElectricalOverview(project: project, result: r)
+      final ov = buildElectricalOverview(
+              project: project, result: r, language: DrawingLanguage.english)
           .prims
           .whereType<SldLabel>()
           .map((l) => l.text)

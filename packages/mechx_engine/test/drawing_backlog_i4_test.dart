@@ -4,6 +4,7 @@
 import 'dart:convert' show latin1;
 
 import 'package:mechx_engine/electrical/power_oneline.dart';
+import 'package:mechx_engine/report/drawing_strings.dart';
 import 'package:mechx_engine/report/electrical_sld_drawing.dart';
 import 'package:mechx_engine/report/report_blocks.dart';
 import 'package:mechx_engine/report/report_pdf.dart';
@@ -79,7 +80,7 @@ void main() {
       PowerEdge(id: 'e3', from: 'g', to: 'ats'),
       PowerEdge(id: 'e4', from: 'ats', to: 'b'),
       PowerEdge(id: 'e5', from: 'b', to: 'c'),
-    ], interlocks: []));
+    ], interlocks: []), language: DrawingLanguage.english);
     final printed = sheet.prims.whereType<SldLabel>().map((l) => l.text);
     for (final e in sheet.legend) {
       if (e.code.contains(' ') ||

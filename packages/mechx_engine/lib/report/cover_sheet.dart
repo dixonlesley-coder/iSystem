@@ -20,7 +20,8 @@
 /// engine never reads the clock — dates/numbers are caller-supplied strings.
 library;
 
-import '../electrical/cable_family.dart' show cableFamilyDescription;
+import 'dart:math' as math;
+
 import '../network/network.dart';
 import '../sizing/fire_zones.dart' show kFireBreakTankLabel;
 import 'drawing_chrome.dart'
@@ -29,10 +30,13 @@ import 'drawing_chrome.dart'
         helveticaTextWidth,
         serviceDashPatternPdf;
 import 'drawing_strings.dart';
-import 'number_format.dart' show kAutoMark, kAutoMarkMeaning;
+import 'general_notes.dart';
+import 'number_format.dart' show kAutoMark;
 import 'plan_symbols.dart' show planComponentPrims, planFixturePrims;
+import 'report_pdf.dart' show kReportTableMinCarryRows;
 import 'riser_tags.dart' show riserServiceCode;
 import 'sld_sheet.dart';
+import 'symbol_library.dart';
 
 // ── Public model: one drawing-list row ──────────────────────────────────────
 
@@ -101,6 +105,18 @@ enum LegendGlyphKind {
 
   /// No glyph — a text-only row (cable families, abbreviations).
   none,
+
+  /// Consultant-draft round I — a fixture / electrical device symbol drawn
+  /// from the ONE symbol table ([MasterLegendEntry.symbol]).
+  symbol,
+
+  /// Consultant-draft round K — a structural grid line: a chain-dashed
+  /// sample ending in its bubble.
+  gridLine,
+
+  /// Round M fix (2026-11-28) — the riser schematics' id bubble: a circle
+  /// round a riser number.
+  riserBubble,
 }
 
 /// One row of the master legend: the [kind] of symbol to draw, the (optional)
@@ -117,12 +133,17 @@ class MasterLegendEntry {
   /// plan colour and the DXF puts it on the service's AIA layer: the key reads
   /// the same as the coloured runs it explains. Null for non-service rows.
   final ServiceType? service;
+
+  /// Consultant-draft round I — the table symbol a [LegendGlyphKind.symbol]
+  /// row draws.
+  final DrawingSymbol? symbol;
   const MasterLegendEntry({
     required this.kind,
     required this.code,
     required this.meaning,
     this.component,
     this.service,
+    this.symbol,
   });
 }
 
@@ -136,14 +157,10 @@ class MasterLegendSection {
 
 /// The default general-notes block (drafting-office standard notes, ASCII,
 /// EN + short Bahasa gloss). Not engineering values, so no `// VERIFY`.
-const List<String> kDefaultGeneralNotes = [
-  'All dimensions are in millimetres (mm) unless noted otherwise.',
-  'Do not scale off this drawing; verify all dimensions on site.',
-  'Design is to SNI / PUIL standards; see the calculation report.',
-  'Pipe / duct / cable sizes are nominal; confirm vs the equipment schedule.',
-  'Coordinate all MEP routes with architectural + structural drawings.',
-  'Report any discrepancy to the engineer before construction begins.',
-  'Refer to the Daftar Gambar (drawing list) for the complete issued set.',
+/// Round N-5 — read from the drawing string table
+/// ([kDrawingLegacyGeneralNotes]).
+final List<String> kDefaultGeneralNotes = [
+  for (final (_, en) in kDrawingLegacyGeneralNotes) en,
 ];
 
 /// The title-block TITLE row per front-matter page (kept short for the small
@@ -154,25 +171,24 @@ final List<String> kFrontMatterDiagramTitles =
 
 /// Consultant-draft round G — the front-matter titles in [language] (the
 /// ONE drawing string table; bilingual `SAMPUL / COVER SHEET`, ...).
+///
+/// Consultant-draft round J — four drawings: G-001 cover, G-002 Daftar
+/// Gambar, G-003 the master LEGEND and G-004 the GENERAL NOTES (the notes
+/// left G-003 for their own sheet).
 List<String> frontMatterDiagramTitles(DrawingLanguage language) {
   final t = DrawingStrings(language);
   return [
     t.header(DwgText.titleCoverSheet),
     t.header(DwgText.titleDrawingList),
-    t.header(DwgText.titleGeneralNotes),
+    t.header(DwgText.titleLegendSheet),
+    t.header(DwgText.titleGeneralNotesSheet),
   ];
 }
 
 /// Consultant-draft round G — the Indonesian side of
 /// [kDefaultGeneralNotes], line for line.
-const List<String> kDefaultGeneralNotesId = [
-  'Semua dimensi dalam milimeter (mm) kecuali dinyatakan lain.',
-  'Jangan mengukur dari gambar ini; verifikasi semua dimensi di lapangan.',
-  'Perencanaan mengikuti standar SNI / PUIL; lihat laporan perhitungan.',
-  'Ukuran pipa / duct / kabel nominal; konfirmasi dengan jadwal peralatan.',
-  'Koordinasikan semua jalur MEP dengan gambar arsitektur + struktur.',
-  'Laporkan setiap ketidaksesuaian kepada perencana sebelum pelaksanaan.',
-  'Lihat Daftar Gambar untuk set gambar lengkap yang diterbitkan.',
+final List<String> kDefaultGeneralNotesId = [
+  for (final (id, _) in kDrawingLegacyGeneralNotes) id,
 ];
 
 /// The default general notes in [language] (notes: Indonesian when
@@ -205,6 +221,10 @@ List<MasterLegendSection> buildMasterLegendSections({
   Iterable<NodeComponent> fireBreakTankComponents = const [],
   bool autoMark = false,
   DrawingLanguage language = kDefaultDrawingLanguage,
+  Iterable<FixtureSymbol> fixtureSymbols = const [],
+  Iterable<ElectricalSymbol> electricalSymbols = const [],
+  bool gridLine = false,
+  bool riserSchematic = false,
 }) {
   final out = <MasterLegendSection>[];
   final t = DrawingStrings(language);
@@ -259,6 +279,23 @@ List<MasterLegendSection> buildMasterLegendSections({
         MasterLegendSection(t.header(DwgText.legendEquipment), compRows));
   }
 
+  // Consultant-draft round I — FIXTURES: one row per fixture symbol the set
+  // draws (the generic drop is the MARKERS 'FIX' row), table order.
+  final fx = fixtureSymbols.toSet();
+  final fixRows = <MasterLegendEntry>[
+    for (final f in FixtureSymbol.values)
+      if (fx.contains(f) && f != FixtureSymbol.generic)
+        MasterLegendEntry(
+          kind: LegendGlyphKind.symbol,
+          symbol: fixtureSymbol(f),
+          code: f.code,
+          meaning: t.fixtureSymbolName(f.code),
+        ),
+  ];
+  if (fixRows.isNotEmpty) {
+    out.add(MasterLegendSection(t.header(DwgText.legendFixtures), fixRows));
+  }
+
   // MARKERS — the plan symbols keyed nowhere on the plan today (N24).
   String marker(DwgText k) {
     final (id, en) = t.pair(k);
@@ -287,9 +324,70 @@ List<MasterLegendSection> buildMasterLegendSections({
   if (autoMark) {
     out.last = MasterLegendSection(out.last.title, [
       ...out.last.entries,
-      const MasterLegendEntry(
-          kind: LegendGlyphKind.none, code: kAutoMark, meaning: kAutoMarkMeaning),
+      // Round N-5 — the meaning from the table (`ID / EN` on bilingual,
+      // like every G-003 row).
+      MasterLegendEntry(
+          kind: LegendGlyphKind.none,
+          code: kAutoMark,
+          meaning: t.nameOfKey(DwgText.autoMarkMeaning)),
     ]);
+  }
+
+  // Consultant-draft round K — the set prints a structural grid: key the
+  // grid line (chain line + bubble) and state the setting-out rule once.
+  if (gridLine) {
+    out.last = MasterLegendSection(out.last.title, [
+      ...out.last.entries,
+      MasterLegendEntry(
+          kind: LegendGlyphKind.gridLine,
+          code: kGridLineLegendCode,
+          meaning: marker(DwgText.gridLineLegend)),
+      MasterLegendEntry(
+          kind: LegendGlyphKind.none,
+          code: kSettingOutLegendCode,
+          meaning: marker(DwgText.settingOutLegend)),
+    ]);
+  }
+
+  // Round M fix (2026-11-28) — the set issues riser schematics (M-201..):
+  // key their own marks — the take-off dot, the level datum and the riser
+  // id bubble — beside the plan markers (each sheet keys them too).
+  if (riserSchematic) {
+    out.last = MasterLegendSection(out.last.title, [
+      ...out.last.entries,
+      MasterLegendEntry(
+          kind: LegendGlyphKind.symbol,
+          symbol: schematicSymbol(SchematicSymbol.takeOff),
+          code: kTakeOffLegendCode,
+          meaning: marker(DwgText.legendTakeOff)),
+      MasterLegendEntry(
+          kind: LegendGlyphKind.symbol,
+          symbol: schematicSymbol(SchematicSymbol.levelDatum),
+          code: kLevelDatumLegendCode,
+          meaning: marker(DwgText.legendLevelDatum)),
+      MasterLegendEntry(
+          kind: LegendGlyphKind.riserBubble,
+          code: kRiserIdLegendCode,
+          meaning: marker(DwgText.markerRiserId)),
+    ]);
+  }
+
+  // Consultant-draft round I — ELECTRICAL DEVICES: one row per layout
+  // symbol the set draws, table order.
+  final ex = electricalSymbols.toSet();
+  final elecRows = <MasterLegendEntry>[
+    for (final e in ElectricalSymbol.values)
+      if (ex.contains(e))
+        MasterLegendEntry(
+          kind: LegendGlyphKind.symbol,
+          symbol: electricalSymbol(e),
+          code: e.code,
+          meaning: t.electricalSymbolName(e.code),
+        ),
+  ];
+  if (elecRows.isNotEmpty) {
+    out.add(
+        MasterLegendSection(t.header(DwgText.legendElectrical), elecRows));
   }
 
   // CABLES — one row per family, each its own construction (N24).
@@ -300,7 +398,12 @@ List<MasterLegendSection> buildMasterLegendSections({
         MasterLegendEntry(
             kind: LegendGlyphKind.none,
             code: f,
-            meaning: cableFamilyDescription(f)),
+            // Round N-5 — the ONE cable-family table, `ID / EN` on
+            // bilingual like every G-003 row.
+            meaning: () {
+              final (id, en) = drawingCableFamilyDescription(f);
+              return t.nameOf(id, en);
+            }()),
     ]));
   }
   return out;
@@ -324,6 +427,11 @@ List<MasterLegendEntry> planLegendSubset({
         if (s.title != const DrawingStrings().header(DwgText.legendCables))
           ...s.entries,
     ];
+
+/// Consultant-draft round K — the master legend's codes for the structural
+/// grid line row and the setting-out dimension row (drafting codes).
+const String kGridLineLegendCode = 'A / 1';
+const String kSettingOutLegendCode = 'DIM';
 
 /// Backlog K-4 — the master legend's drafting code for a fire zone break
 /// tank (not an engineering value).
@@ -375,7 +483,7 @@ SldSheet buildCoverSheet({
   String? drawingNumber,
   String? revision,
   String? date,
-  String discipline = 'MEP (Mekanikal - Elektrikal - Plambing)',
+  String? discipline,
   String? documentTitle,
   int? drawingCount,
   String? preparedBy,
@@ -383,7 +491,7 @@ SldSheet buildCoverSheet({
 }) {
   const cx = _sheetW / 2;
   final t = DrawingStrings(language);
-  String lab(String id, String en) => t.headerOf(id, en);
+  String lab(DwgText k) => t.header(k);
   final prims = <SldPrim>[];
   void label(double x, double y, String t, double size, {bool bold = false}) =>
       prims.add(SldLabel(x, y, t, size: size, bold: bold));
@@ -395,7 +503,9 @@ SldSheet buildCoverSheet({
       weight: SldWeight.medium));
   centre(110, documentTitle ?? t.header(DwgText.coverDocumentTitle), 20,
       bold: true);
-  centre(150, discipline, 13);
+  // Round N-5 — the discipline line from the table (a note: Indonesian
+  // when bilingual, the line it always printed).
+  centre(150, discipline ?? t.note(DwgText.coverDiscipline), 13);
 
   // Project name — the hero line, boxed.
   const boxTop = 220.0, boxBot = 330.0, boxL = 120.0, boxR = _sheetW - 120;
@@ -413,29 +523,29 @@ SldSheet buildCoverSheet({
     // Consultant-draft round A — the project identity rows, each only when
     // set (a cover without them is unchanged).
     if (has(projectAddress))
-      (lab('ALAMAT', 'ADDRESS'), projectAddress!.trim(), true),
-    if (has(ownerName)) (lab('PEMILIK', 'OWNER'), ownerName!.trim(), true),
+      (lab(DwgText.coverAddress), projectAddress!.trim(), true),
+    if (has(ownerName)) (lab(DwgText.coverOwner), ownerName!.trim(), true),
     if (clientName != null && clientName.trim().isNotEmpty)
-      (lab('PEMBERI TUGAS', 'CLIENT'), clientName.trim(), false),
+      (lab(DwgText.coverClient), clientName.trim(), false),
     if (has(consultantName))
-      (lab('KONSULTAN', 'CONSULTANT'), consultantName!.trim(), true),
+      (lab(DwgText.coverConsultant), consultantName!.trim(), true),
     if (drawingNumber != null && drawingNumber.trim().isNotEmpty)
-      (lab('NO. GAMBAR', 'DRAWING NO.'), drawingNumber.trim(), false),
+      (lab(DwgText.coverDrawingNo), drawingNumber.trim(), false),
     if (revision != null && revision.trim().isNotEmpty)
-      (lab('REVISI', 'REVISION'), revision.trim(), false),
+      (lab(DwgText.coverRevision), revision.trim(), false),
     if (has(issueStatus))
-      (lab('STATUS', 'ISSUE STATUS'), issueStatus!.trim(), true),
+      (lab(DwgText.coverIssueStatus), issueStatus!.trim(), true),
     if (date != null && date.trim().isNotEmpty)
-      (lab('TANGGAL', 'DATE'), date.trim(), false),
+      (lab(DwgText.coverDate), date.trim(), false),
     // Round 17 (drafting-visual-3-8) — the figure is the number of DRAWINGS
     // in the Daftar Gambar (a paginated board-schedule set is one drawing of
     // several pages, and the three front-matter sheets are not drawings), so
     // the row says so; 'JUMLAH LEMBAR / SHEETS' told a document controller a
     // sheet count the issued PDFs did not match.
     if (drawingCount != null)
-      (lab('JUMLAH GAMBAR', 'DRAWINGS'), drawingCount.toString(), false),
+      (lab(DwgText.coverDrawingCount), drawingCount.toString(), false),
     if (preparedBy != null && preparedBy.trim().isNotEmpty)
-      (lab('DIGAMBAR', 'PREPARED BY'), preparedBy.trim(), false),
+      (lab(DwgText.coverPreparedBy), preparedBy.trim(), false),
   ];
   const regL = 260.0, regR = _sheetW - 260, regTop = 400.0;
   const labelColW = 300.0;
@@ -545,6 +655,7 @@ SldSheet buildDrawingListSheet(
   int firstNo = 1,
   bool continued = false,
   DrawingLanguage language = kDefaultDrawingLanguage,
+  double? minMaxY,
 }) {
   final prims = <SldPrim>[];
   final t = DrawingStrings(language);
@@ -563,7 +674,10 @@ SldSheet buildDrawingListSheet(
   // Column X starts (drawing space): No. | DWG NO | TITLE | REV | DATE.
   const cNo = _marginL + 10.0;
   const cNum = _marginL + 70.0;
-  const cTitle = _marginL + 230.0;
+  // Consultant-draft round M — 16 units wider DWG NO column than before:
+  // its bilingual header grows to 7 pt on a full page under a tall
+  // identity title block (it stopped at 6.54 pt at the TITLE rule).
+  const cTitle = _marginL + 246.0;
   const cRev = _sheetW - 260.0;
   const cDate = _sheetW - 190.0;
   const tableL = _marginL, tableR = _sheetW - _marginL;
@@ -581,20 +695,30 @@ SldSheet buildDrawingListSheet(
   label(cDate, headMid, t.header(DwgText.listDate), 11, bold: true);
   rowRule(headTop + rowH);
 
+  // Consultant-draft round M — a title wider than its column (the soil /
+  // waste / vent schematic's bilingual title) wraps onto a second row
+  // height instead of running into REV (it printed below 7 pt); a title
+  // that fits prints as before, one row high.
+  var yTop = headTop + rowH;
   for (var i = 0; i < drawings.length; i++) {
     final d = drawings[i];
-    final yTop = headTop + (i + 1) * rowH;
+    final tLines = drawingListTitleLines(d);
     final yMid = yTop + rowH * 0.62;
     label(cNo, yMid, (firstNo + i).toString(), 11);
     label(cNum, yMid, d.number.isEmpty ? '-' : d.number, 11, bold: true);
-    label(cTitle, yMid, d.title.isEmpty ? '-' : d.title, 11);
+    for (var k = 0; k < tLines.length; k++) {
+      label(cTitle, yMid + k * rowH / 2, tLines[k], 11);
+    }
     label(cRev, yMid, d.revision.isEmpty ? '-' : d.revision, 11);
     label(cDate, yMid, d.date.isEmpty ? '-' : d.date, 11);
-    rowRule(yTop + rowH);
+    // Round P fix — a row is as tall as its title's lines, in half-row
+    // steps (a two-line title takes 1.5 rows, not 2).
+    yTop += rowH / 2 * drawingListRowHalves(d);
+    rowRule(yTop);
   }
 
   // Vertical column rules spanning the whole table.
-  final bottom = headTop + (drawings.length + 1) * rowH;
+  final bottom = yTop;
   for (final x in const [tableL, cNum - 12, cTitle - 12, cRev - 12,
     cDate - 12, tableR]) {
     prims.add(SldLine(x, headTop, x, bottom));
@@ -605,11 +729,26 @@ SldSheet buildDrawingListSheet(
     minX: 0,
     minY: 0,
     maxX: _sheetW,
-    maxY: (bottom + 60).clamp(_sheetH, double.infinity).toDouble(),
+    maxY: (bottom + 60)
+        .clamp(math.max(_sheetH, minMaxY ?? 0), double.infinity)
+        .toDouble(),
     legend: const [],
     supplyNote: '',
   );
 }
+
+/// Consultant-draft round M — the size (sheet units) a Daftar Gambar title
+/// is measured at before it wraps: the 11-unit text grown by the plot fit to
+/// the 7 pt floor on a full ([kDrawingListRowsPerPage]-row) register page
+/// (A3 scale ~0.44: 7 / 0.44 = 16).
+const double kDrawingListGrowSize = 16;
+
+/// The TITLE column's text width (its rule to REV's rule, less padding).
+/// Round M fix (2026-11-28) — 12 units of padding before REV's rule, the
+/// same as after TITLE's own rule (6 let the fire schematic's title run to
+/// the REV border without wrapping).
+const double _kDrawingListTitleColW =
+    (_sheetW - 260.0 - 12) - 12 - (_marginL + 246.0);
 
 /// Drawing-review D1 (2026-11-13) — the most Daftar Gambar rows one A3 page
 /// carries while its 11-unit text still plots at >= 7 pt (a 60+ drawing tower
@@ -621,6 +760,92 @@ const int kDrawingListRowsPerPage = 24;
 int drawingListPageCount(int rows) =>
     rows <= 0 ? 1 : (rows + kDrawingListRowsPerPage - 1) ~/ kDrawingListRowsPerPage;
 
+/// Consultant-draft round M — the printed lines of [d]'s TITLE cell: one,
+/// or the title word-wrapped to the column at [kDrawingListGrowSize] (the
+/// size the plot fit grows the row to), so a grown title never runs into
+/// REV. Pure.
+List<String> drawingListTitleLines(DrawingListEntry d) {
+  const titleW = _kDrawingListTitleColW;
+  final title = d.title.isEmpty ? '-' : d.title;
+  bool fits(String c) => helveticaTextWidth(c, kDrawingListGrowSize) <= titleW;
+  if (fits(title)) return [title];
+  // Prefer the bilingual ' / ' break when both halves fit.
+  final slash = title.indexOf(' / ');
+  if (slash > 0) {
+    final a = title.substring(0, slash + 2), b = title.substring(slash + 3);
+    if (fits(a) && fits(b)) return [a, b];
+  }
+  return _wrapWords(title, fits);
+}
+
+/// The row heights (in rows of 34) [d] takes on the register: its title
+/// lines at a half-row pitch (17), the first on the row's own baseline (21),
+/// with a descender's clearance under the last.
+int drawingListRowUnits(DrawingListEntry d) =>
+    ((21 + 17 * (drawingListTitleLines(d).length - 1) + 6) / 34).ceil();
+
+/// Round P fix (2026-11-28) — [drawings] in register order: grouped by the
+/// discipline letter of their number (`…G-nnn`, then `M`, then `E`, then
+/// anything else), each group keeping its given (issue) order. Pure.
+List<DrawingListEntry> registerByDiscipline(List<DrawingListEntry> drawings) {
+  int group(DrawingListEntry d) =>
+      switch (RegExp(r'([A-Z])-\d+$').firstMatch(d.number)?.group(1)) {
+        'G' => 0,
+        'M' => 1,
+        'E' => 2,
+        _ => 3,
+      };
+  return [
+    for (var g = 0; g < 4; g++)
+      for (final d in drawings)
+        if (group(d) == g) d,
+  ];
+}
+
+/// Round P fix (2026-11-28) — the HALF-row heights (17 units) [d] takes:
+/// the same 21 + 17 (n - 1) + 6 rounded up to half rows, so a one-line
+/// title is one row (2 halves) and a two-line title 1.5 rows (3 halves:
+/// 44 / 17 = 2.6), never two rows with a blank third line.
+int drawingListRowHalves(DrawingListEntry d) =>
+    ((21 + 17 * (drawingListTitleLines(d).length - 1) + 6) / 17).ceil();
+
+/// Round P fix — the fewest drawings a continuation page of the register
+/// carries (taken from the end of the page before): a page of three rows
+/// printed as a near-empty sheet.
+const int kDrawingListMinCarryRows = 5;
+
+/// The number of Daftar Gambar pages [drawings] take ([drawingListPages]).
+int drawingListPageCountOf(List<DrawingListEntry> drawings) =>
+    drawingListPages(drawings).length;
+
+/// The register split into pages of at most [kDrawingListRowsPerPage] row
+/// heights (a wrapped title counts its own).
+List<List<DrawingListEntry>> drawingListPages(List<DrawingListEntry> drawings) {
+  final pages = <List<DrawingListEntry>>[[]];
+  var used = 0;
+  for (final d in drawings) {
+    final u = drawingListRowHalves(d);
+    if (used + u > 2 * kDrawingListRowsPerPage && pages.last.isNotEmpty) {
+      pages.add([]);
+      used = 0;
+    }
+    pages.last.add(d);
+    used += u;
+  }
+  // Round N fix (2026-11-28) — the carry rule of every report table
+  // ([kReportTableMinCarryRows]): a continuation page carries at least that
+  // many drawings, taken from the end of the page before (which keeps at
+  // least as many), never a page holding one or two rows.
+  if (pages.length > 1) {
+    final last = pages.last, prev = pages[pages.length - 2];
+    while (last.length < kDrawingListMinCarryRows &&
+        prev.length > kDrawingListMinCarryRows) {
+      last.insert(0, prev.removeLast());
+    }
+  }
+  return pages;
+}
+
 /// The Daftar Gambar as pages of at most [kDrawingListRowsPerPage] rows, the
 /// running No. continuing across pages, later pages headed `(LANJUTAN)`.
 List<SldSheet> buildDrawingListSheets(
@@ -628,19 +853,31 @@ List<SldSheet> buildDrawingListSheets(
   String projectName = '',
   DrawingLanguage language = kDefaultDrawingLanguage,
 }) =>
-    [
-      for (var p = 0; p < drawingListPageCount(drawings.length); p++)
-        buildDrawingListSheet(
-          drawings
-              .skip(p * kDrawingListRowsPerPage)
-              .take(kDrawingListRowsPerPage)
-              .toList(),
-          projectName: projectName,
-          firstNo: p * kDrawingListRowsPerPage + 1,
-          continued: p > 0,
-          language: language,
-        ),
-    ];
+    () {
+      final pages = drawingListPages(drawings);
+      List<SldSheet> build(double? minMaxY) {
+        var first = 1;
+        return [
+          for (var p = 0; p < pages.length; p++)
+            buildDrawingListSheet(
+              pages[p],
+              projectName: projectName,
+              firstNo: (first += p == 0 ? 0 : pages[p - 1].length),
+              continued: p > 0,
+              language: language,
+              minMaxY: minMaxY,
+            ),
+        ];
+      }
+
+      // Round P fix — every page of a several-page register is drawn on
+      // the same sheet height (its fullest page's), so the plot fit prints
+      // one text size across the register (a short continuation page
+      // printed larger).
+      final sheets = build(null);
+      if (sheets.length < 2) return sheets;
+      return build(sheets.map((s) => s.maxY).reduce(math.max));
+    }();
 
 /// The GENERAL NOTES + MASTER LEGEND sheet (N21 + N24): numbered general notes
 /// in the left column and the master symbol dictionary (drawn with the REAL
@@ -654,20 +891,31 @@ SldSheet buildGeneralNotesSheet({
   bool autoMark = false,
   List<String>? notes,
   DrawingLanguage language = kDefaultDrawingLanguage,
+  Iterable<FixtureSymbol> fixtureSymbols = const [],
+  Iterable<ElectricalSymbol> electricalSymbols = const [],
+  bool legendOnly = false,
+  bool gridLine = false,
+  bool riserSchematic = false,
 }) {
   final prims = <SldPrim>[];
   void label(double x, double y, String t, double size, {bool bold = false}) =>
       prims.add(SldLabel(x, y, t, size: size, bold: bold));
   final strings = DrawingStrings(language);
-  final noteLines = notes ?? defaultGeneralNotes(language);
-  final heading = strings.header(DwgText.titleGeneralNotes);
+  final noteLines =
+      legendOnly ? const <String>[] : (notes ?? defaultGeneralNotes(language));
+  // Consultant-draft round J — [legendOnly]: the G-003 LEGEND sheet (the
+  // notes print on G-004); the legend starts in the left column.
+  final heading = strings.header(
+      legendOnly ? DwgText.titleLegendSheet : DwgText.titleGeneralNotes);
   label(_centeredX(heading, 18, _sheetW / 2), 60, heading, 18, bold: true);
 
   // ── Left column: general notes ────────────────────────────────────────────
   const notesL = _marginL + 6.0;
-  label(notesL, 108, strings.header(DwgText.generalNotesHeading), 13,
-      bold: true);
-  var ny = 138.0;
+  if (!legendOnly) {
+    label(notesL, 108, strings.header(DwgText.generalNotesHeading), 13,
+        bold: true);
+  }
+  var ny = legendOnly ? 78.0 : 138.0;
   for (var i = 0; i < noteLines.length; i++) {
     label(notesL, ny, '${i + 1}.  ${noteLines[i]}', 10);
     ny += 26;
@@ -676,11 +924,11 @@ SldSheet buildGeneralNotesSheet({
 
   // ── Right column: the master legend, drawn with real glyphs ───────────────
   const legendL = _sheetW / 2 + 20; // section/heading + glyph column left
-  const glyphCx = legendL + 22;
-  const codeX = legendL + 52;
-  const meaningX = legendL + 128;
-  label(legendL, 108, strings.header(DwgText.legendHeading), 13, bold: true);
-  var ry = 140.0;
+  if (!legendOnly) {
+    label(legendL, 108, strings.header(DwgText.legendHeading), 13,
+        bold: true);
+  }
+  var ry = legendOnly ? 110.0 : 140.0;
   final sections = buildMasterLegendSections(
     services: services,
     components: components,
@@ -688,21 +936,59 @@ SldSheet buildGeneralNotesSheet({
     fireBreakTankComponents: fireBreakTankComponents,
     autoMark: autoMark,
     language: language,
+    fixtureSymbols: fixtureSymbols,
+    electricalSymbols: electricalSymbols,
+    gridLine: gridLine,
+    riserSchematic: riserSchematic,
   );
+  // Consultant-draft round I — the legend flows: the right column down to
+  // [kMasterLegendColumnBottom], then on in the left column under the notes
+  // (a section never leaves its heading alone at a column foot). A legend
+  // that fits the right column lays out exactly as before.
+  // A legend-only sheet runs the other way: the left column first, then
+  // on in the right one.
+  var colL = legendOnly ? notesL : legendL;
+  var movedLeft = false;
+  var leftBottomUsed = 0.0;
+  void ensureRoom(double need) {
+    if (movedLeft || ry + need <= kMasterLegendColumnBottom) return;
+    movedLeft = true;
+    colL = legendOnly ? legendL : notesL;
+    ry = legendOnly ? 110.0 : ny + 30;
+  }
+
   for (final section in sections) {
-    label(legendL, ry, section.title, 11, bold: true);
+    // A section starts with its heading and at least
+    // [kReportTableMinCarryRows] rows (all of a shorter one) in one column.
+    final n = section.entries.length;
+    ensureRoom(22.0 + 22 * (n < kReportTableMinCarryRows ? n : kReportTableMinCarryRows));
+    label(colL, ry, section.title, 11, bold: true);
     ry += 22;
-    for (final e in section.entries) {
-      _addLegendGlyph(prims, e, cx: glyphCx, cy: ry - 3);
-      label(codeX, ry, e.code, 10, bold: true);
-      label(meaningX, ry, e.meaning, 10);
+    for (var k = 0; k < n; k++) {
+      final e = section.entries[k];
+      // A split carries at least the carry rows over (the tail stays
+      // together) and re-heads the section `(LANJUTAN)`.
+      final rest = n - k;
+      final wasLeft = movedLeft;
+      ensureRoom(22.0 * (rest <= kReportTableMinCarryRows ? rest : 1));
+      if (movedLeft && !wasLeft) {
+        label(colL, ry,
+            '${section.title} (${strings.header(DwgText.listContinued)})', 11,
+            bold: true);
+        ry += 22;
+      }
+      _addLegendGlyph(prims, e, cx: colL + 22, cy: ry - 3);
+      label(colL + 52, ry, e.code, 10, bold: true);
+      label(colL + 128, ry, e.meaning, 10);
       ry += 22;
     }
     ry += 8; // gap between sections
+    if (movedLeft) leftBottomUsed = ry;
   }
-  final rightBottom = ry;
+  final rightBottom = movedLeft ? kMasterLegendColumnBottom : ry;
 
-  final bottom = leftBottom > rightBottom ? leftBottom : rightBottom;
+  final leftEnd = leftBottomUsed > leftBottom ? leftBottomUsed : leftBottom;
+  final bottom = leftEnd > rightBottom ? leftEnd : rightBottom;
   return SldSheet(
     prims: prims,
     minX: 0,
@@ -713,6 +999,10 @@ SldSheet buildGeneralNotesSheet({
     supplyNote: '',
   );
 }
+
+/// Consultant-draft round I — the lowest row of the G-003 right-hand legend
+/// column (drawing units) before the legend continues in the left column.
+const double kMasterLegendColumnBottom = 760;
 
 /// The full submittal FRONT MATTER as an ordered sheet list —
 /// [cover, drawing list, general notes + master legend] — ready for
@@ -736,6 +1026,11 @@ List<SldSheet> buildSubmittalFrontMatter({
   bool autoMark = false,
   List<String>? notes,
   DrawingLanguage language = kDefaultDrawingLanguage,
+  Iterable<FixtureSymbol> fixtureSymbols = const [],
+  Iterable<ElectricalSymbol> electricalSymbols = const [],
+  List<(GeneralNoteGroup, List<String>)>? generalNoteGroups,
+  bool gridLine = false,
+  bool riserSchematic = false,
 }) =>
     [
       buildCoverSheet(
@@ -762,7 +1057,16 @@ List<SldSheet> buildSubmittalFrontMatter({
         autoMark: autoMark,
         notes: notes,
         language: language,
+        fixtureSymbols: fixtureSymbols,
+        electricalSymbols: electricalSymbols,
+        legendOnly: generalNoteGroups != null,
+        gridLine: gridLine,
+        riserSchematic: riserSchematic,
       ),
+      // Consultant-draft round J — the G-004 GENERAL NOTES pages.
+      if (generalNoteGroups != null)
+        ...buildGeneralNotesPages(
+            groups: generalNoteGroups, language: language),
     ];
 
 // ── Glyph rendering for a legend row ─────────────────────────────────────────
@@ -800,6 +1104,10 @@ void _addLegendGlyph(
       }
     case LegendGlyphKind.fixtureTriangle:
       prims.addAll(planFixturePrims(cx: cx, cy: cy, size: 14));
+    case LegendGlyphKind.symbol:
+      if (e.symbol != null) {
+        prims.addAll(symbolSldPrims(e.symbol!, cx: cx, cy: cy, size: 15));
+      }
     case LegendGlyphKind.riserUp:
     case LegendGlyphKind.riserDown:
       // Round 29 (drawings-3-8) — EXACTLY the plan's riser-end mark: the
@@ -817,10 +1125,32 @@ void _addLegendGlyph(
         ..add(SldLine(cx - 14, cy, cx + 10, cy, weight: SldWeight.medium))
         ..add(SldLine(cx + 10, cy, cx + 3, cy - 5))
         ..add(SldLine(cx + 10, cy, cx + 3, cy + 5));
+    case LegendGlyphKind.gridLine:
+      // Round K — the plans' own grid: a chain line into its bubble.
+      prims
+        ..add(SldLine(cx - 16, cy, cx + 6, cy,
+            dashDot: true, annotation: true))
+        ..add(SldCircle(cx + 11, cy, 5));
+    case LegendGlyphKind.riserBubble:
+      // Round M fix — the schematics' bubble: a circle round the number.
+      // The letter grows about the circle's centre in the plot fit (to the
+      // 7 pt floor, ~16 units: one letter, 'R', stays inside r 9; the full
+      // id is the row's code).
+      final w = helveticaTextWidth('R', 6);
+      prims
+        ..add(SldCircle(cx, cy, 9, annotation: true))
+        ..add(SldLabel(cx - w / 2, cy + 0.36 * 6, 'R',
+            size: 6, bold: true, growCentred: true));
     case LegendGlyphKind.none:
       break;
   }
 }
+
+/// Round M fix (2026-11-28) — the G-003 codes of the riser schematics'
+/// marks ([buildMasterLegendSections] `riserSchematic`).
+const String kTakeOffLegendCode = 'TO';
+const String kLevelDatumLegendCode = 'FFL';
+const String kRiserIdLegendCode = 'CW-R1';
 
 // ── Drawing-office component abbreviations + names (not engineering values) ──
 
@@ -869,44 +1199,24 @@ String componentLegendCode(NodeComponent c) => switch (c) {
     };
 
 /// The human name for a component's legend row (EN, ASCII). Exhaustive.
-String componentLegendName(NodeComponent c) => switch (c) {
-      NodeComponent.pump => 'Pump',
-      NodeComponent.roofTank => 'Roof tank',
-      NodeComponent.groundTank => 'Ground tank',
-      NodeComponent.boosterSet => 'Booster pump set',
-      NodeComponent.gateValve => 'Gate valve',
-      NodeComponent.checkValve => 'Check valve',
-      NodeComponent.prv => 'Pressure-reducing valve',
-      NodeComponent.balancingValve => 'Balancing valve',
-      NodeComponent.roofDrain => 'Roof drain',
-      NodeComponent.floorDrain => 'Floor drain',
-      NodeComponent.cleanout => 'Cleanout',
-      NodeComponent.riser => 'Riser / vertical pipe',
-      NodeComponent.waterMeter => 'Water meter',
-      NodeComponent.strainer => 'Strainer',
-      NodeComponent.expansionTank => 'Expansion tank',
-      NodeComponent.airVent => 'Automatic air vent',
-      NodeComponent.waterOutlet => 'Clean-water outlet',
-      NodeComponent.sprinklerHead => 'Sprinkler head',
-      NodeComponent.fireExtinguisher => 'Fire extinguisher (APAR)',
-      NodeComponent.hydrantBox => 'Hydrant box',
-      NodeComponent.hoseReel => 'Hose reel',
-      NodeComponent.fireDeptConnection => 'Fire dept. connection',
-      NodeComponent.pillarHydrant => 'Pillar (yard) hydrant',
-      NodeComponent.supplyDiffuser => 'Supply air diffuser',
-      NodeComponent.returnGrille => 'Return air grille',
-      NodeComponent.exhaustGrille => 'Exhaust air grille',
-      NodeComponent.linearDiffuser => 'Linear slot diffuser',
-      NodeComponent.volumeDamper => 'Volume control damper',
-      NodeComponent.fireDamper => 'Fire damper',
-      NodeComponent.motorizedDamper => 'Motorized damper',
-      NodeComponent.vavBox => 'VAV terminal box',
-      NodeComponent.ahu => 'Air-handling unit',
-      NodeComponent.fcu => 'Fan-coil unit',
-      NodeComponent.supplyFan => 'Supply fan',
-      NodeComponent.exhaustFan => 'Exhaust fan',
-      NodeComponent.acCassette => 'AC cassette unit',
-      NodeComponent.acSplitWall => 'AC split (wall)',
-      NodeComponent.acDucted => 'AC ducted unit',
-      NodeComponent.waterHeater => 'Electric water heater',
+/// Round N-5 — read from the drawing string table
+/// ([kDrawingComponentLegendNamesEn]).
+String componentLegendName(NodeComponent c) =>
+    kDrawingComponentLegendNamesEn[c]!;
+
+/// Consultant-draft round I — the G-003 legend CODE of the symbol a plan
+/// draws at node [n] (its component's [componentLegendCode], else its
+/// fixture symbol's plan code). A zone break tank draws its tank's symbol;
+/// G-003 keys it 'BT' ([kFireBreakTankLegendCode]).
+String planSymbolLegendCode(NetNode n) => n.component != null
+    ? componentLegendCode(n.component!)
+    : fixtureSymbolOf(n.fixture).code;
+
+/// Consultant-draft round I — every fixture symbol the plans of [net] draw
+/// (a fixture-role node with no component, by its fixture type): the G-003
+/// master legend's FIXTURES rows.
+Set<FixtureSymbol> masterLegendFixtureSymbolsOf(Network net) => {
+      for (final n in net.nodes)
+        if (n.component == null && n.role == NodeRole.fixture)
+          fixtureSymbolOf(n.fixture),
     };

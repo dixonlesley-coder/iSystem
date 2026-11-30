@@ -23,18 +23,17 @@ import '../sizing/network_sizing.dart' show EdgeSizing;
 import '../standards/custom_fixture.dart';
 import '../standards/sni.dart' show PlumbingFixture;
 import '../units.dart';
-import 'drawing_chrome.dart' show LabelBox, helveticaTextWidth;
+import 'drawing_chrome.dart' show LabelBox, helveticaTextWidth, kUprightAngleTolRad;
 import 'drawing_strings.dart';
 import 'number_format.dart' show signedElevationText;
 import 'sld_sheet.dart';
+import 'symbol_library.dart';
 
 /// Equipment glyph for [c] as neutral drawing primitives, centred on
-/// ([cx], [cy]) and fitting a [size]×[size] box. The geometry mirrors the
-/// on-canvas `paintComponentSymbol` fraction-for-fraction (a pump circle +
-/// impeller chevron, tank rects with a water line, bowtie valves, a PRV stem,
-/// a Y-strainer, water-meter gauge, drains, cleanout, diffuser/grille
-/// diagonals + louvers, dampers, AHU/FCU/fan, AC units …). Every
-/// [NodeComponent] value returns a NON-EMPTY glyph (the switch is exhaustive).
+/// ([cx], [cy]) and fitting a [size]×[size] box. Consultant-draft round I —
+/// the geometry is the ONE symbol table's entry (`symbol_library.dart`
+/// [componentSymbol]); this keeps the historical entry point every exporter
+/// calls. Every [NodeComponent] value returns a NON-EMPTY glyph.
 ///
 /// Coordinates are y-DOWN in drawing space (fraction 0 = top, 1 = bottom),
 /// exactly like the canvas; a y-up renderer (PDF / DXF) mirrors about [cy].
@@ -43,282 +42,38 @@ List<SldPrim> planComponentPrims(
   required double cx,
   required double cy,
   double size = 14,
-}) {
-  final out = <SldPrim>[];
-  // Fraction (0..1 across the box) → world coordinate.
-  double fx(double f) => cx + (f - 0.5) * size;
-  double fy(double f) => cy + (f - 0.5) * size;
-  void ln(double x1, double y1, double x2, double y2) =>
-      out.add(SldLine(fx(x1), fy(y1), fx(x2), fy(y2)));
-  // Circle centred at fraction (fcx, fcy) with radius a fraction [fr] of size.
-  void cir(double fcx, double fcy, double fr) =>
-      out.add(SldCircle(fx(fcx), fy(fcy), fr * size));
-  // Rectangle from top-left (l, t) to bottom-right (r, b) as four lines.
-  void rect(double l, double t, double r, double b) {
-    ln(l, t, r, t);
-    ln(r, t, r, b);
-    ln(r, b, l, b);
-    ln(l, b, l, t);
-  }
+}) =>
+    symbolSldPrims(componentSymbol(c), cx: cx, cy: cy, size: size);
 
-  // A valve body: two triangles meeting tip-to-tip (the canvas `bowtie`).
-  void bowtie() {
-    ln(0.2, 0.28, 0.2, 0.72);
-    ln(0.2, 0.72, 0.5, 0.5);
-    ln(0.5, 0.5, 0.2, 0.28);
-    ln(0.8, 0.28, 0.8, 0.72);
-    ln(0.8, 0.72, 0.5, 0.5);
-    ln(0.5, 0.5, 0.8, 0.28);
-  }
-
-  // A 3-blade fan inside a circle (the canvas `_fan`): r = 0.26·size, blades
-  // 0.9·r long at 120° apart.
-  void fan() {
-    cir(0.5, 0.5, 0.26);
-    const bladeR = 0.26 * 0.9; // fraction of size
-    for (var i = 0; i < 3; i++) {
-      final a = i * 2 * math.pi / 3;
-      ln(0.5, 0.5, 0.5 + bladeR * math.cos(a), 0.5 + bladeR * math.sin(a));
-    }
-  }
-
-  switch (c) {
-    case NodeComponent.pump:
-      // Circle + an inscribed impeller triangle (flow to the right).
-      cir(0.5, 0.5, 0.30);
-      ln(0.40, 0.36, 0.68, 0.50);
-      ln(0.68, 0.50, 0.40, 0.64);
-      ln(0.40, 0.64, 0.40, 0.36);
-    case NodeComponent.roofTank:
-      // A tank with a roof cap + water line.
-      rect(0.22, 0.34, 0.78, 0.80);
-      ln(0.18, 0.34, 0.82, 0.34);
-      ln(0.30, 0.34, 0.50, 0.18);
-      ln(0.70, 0.34, 0.50, 0.18);
-      ln(0.28, 0.50, 0.72, 0.50);
-    case NodeComponent.groundTank:
-      // A tank sitting on the ground (base line) + water line.
-      rect(0.20, 0.30, 0.80, 0.76);
-      ln(0.26, 0.44, 0.74, 0.44);
-      ln(0.12, 0.80, 0.88, 0.80);
-    case NodeComponent.boosterSet:
-      // Two small pumps on a base — a packaged set.
-      cir(0.36, 0.50, 0.16);
-      cir(0.64, 0.50, 0.16);
-      ln(0.14, 0.78, 0.86, 0.78);
-    case NodeComponent.gateValve:
-      bowtie();
-    case NodeComponent.checkValve:
-      // Valve body + a flow arrow (non-return direction).
-      bowtie();
-      ln(0.12, 0.50, 0.88, 0.50);
-      ln(0.74, 0.42, 0.88, 0.50);
-      ln(0.88, 0.50, 0.74, 0.58);
-    case NodeComponent.prv:
-      // Valve body + an adjuster stem/spring on top.
-      bowtie();
-      ln(0.50, 0.28, 0.50, 0.08);
-      ln(0.40, 0.10, 0.60, 0.10);
-    case NodeComponent.balancingValve:
-      // Valve body + a handle dot.
-      bowtie();
-      ln(0.50, 0.28, 0.50, 0.12);
-      cir(0.50, 0.12, 0.06);
-    case NodeComponent.roofDrain:
-      // A domed drain with a grate cross.
-      cir(0.50, 0.50, 0.30);
-      ln(0.26, 0.50, 0.74, 0.50);
-      ln(0.50, 0.26, 0.50, 0.74);
-    case NodeComponent.floorDrain:
-      // A square grated drain.
-      rect(0.22, 0.22, 0.78, 0.78);
-      ln(0.30, 0.50, 0.70, 0.50);
-      ln(0.50, 0.30, 0.50, 0.70);
-    case NodeComponent.cleanout:
-      // A circle with a removable plug cap.
-      cir(0.50, 0.54, 0.26);
-      rect(0.40, 0.12, 0.60, 0.24);
-    case NodeComponent.riser:
-      // B15 — the drafting-standard riser mark: a circle containing up + down
-      // chevron arrows, converged with the on-canvas riser marker so plan and
-      // print share one convention.
-      cir(0.50, 0.50, 0.42);
-      // Up chevron ("^") in the top half.
-      ln(0.34, 0.44, 0.50, 0.26);
-      ln(0.50, 0.26, 0.66, 0.44);
-      // Down chevron ("v") in the bottom half.
-      ln(0.34, 0.56, 0.50, 0.74);
-      ln(0.50, 0.74, 0.66, 0.56);
-    case NodeComponent.waterMeter:
-      // A gauge: circle + a needle.
-      cir(0.50, 0.50, 0.30);
-      ln(0.50, 0.50, 0.66, 0.34);
-      cir(0.50, 0.50, 0.04);
-    case NodeComponent.strainer:
-      // A Y-strainer: a horizontal line with a diagonal branch.
-      ln(0.14, 0.50, 0.86, 0.50);
-      ln(0.50, 0.50, 0.74, 0.82);
-      ln(0.62, 0.74, 0.84, 0.90);
-    case NodeComponent.expansionTank:
-      // A capsule with a diaphragm line.
-      rect(0.34, 0.16, 0.66, 0.84);
-      ln(0.34, 0.50, 0.66, 0.50);
-    case NodeComponent.airVent:
-      // A small body with an up arrow (air escaping).
-      cir(0.50, 0.64, 0.20);
-      ln(0.50, 0.10, 0.38, 0.30);
-      ln(0.50, 0.10, 0.62, 0.30);
-      ln(0.50, 0.10, 0.50, 0.44);
-    case NodeComponent.waterOutlet:
-      // A clean-water outlet: a tap/faucet (body + handle + spout) delivering a
-      // water drop (a small circle here, since plan prims are stroke-only).
-      ln(0.16, 0.30, 0.60, 0.30);
-      ln(0.60, 0.30, 0.60, 0.46);
-      ln(0.34, 0.30, 0.34, 0.16);
-      ln(0.24, 0.16, 0.44, 0.16);
-      cir(0.60, 0.66, 0.14);
-    case NodeComponent.sprinklerHead:
-      // A pendent sprinkler: a small circle + a downward deflector bar.
-      cir(0.50, 0.40, 0.16);
-      ln(0.50, 0.56, 0.50, 0.74);
-      ln(0.34, 0.78, 0.66, 0.78);
-    case NodeComponent.fireExtinguisher:
-      // A portable extinguisher: a bottle with a valve cap.
-      rect(0.36, 0.34, 0.64, 0.84);
-      rect(0.44, 0.22, 0.56, 0.34);
-      ln(0.56, 0.26, 0.72, 0.26);
-    case NodeComponent.hydrantBox:
-      // A wall hydrant/hose box: a square with a coiled-hose ring inside.
-      rect(0.18, 0.20, 0.82, 0.80);
-      cir(0.50, 0.50, 0.14);
-      cir(0.50, 0.50, 0.05);
-    case NodeComponent.hoseReel:
-      // A swing hose reel: concentric rings + a feed line.
-      cir(0.50, 0.50, 0.28);
-      cir(0.50, 0.50, 0.10);
-      ln(0.10, 0.50, 0.22, 0.50);
-    case NodeComponent.pillarHydrant:
-      // A yard (pillar) hydrant: a barrel on a base with two side outlets.
-      rect(0.38, 0.24, 0.62, 0.80);
-      ln(0.26, 0.84, 0.74, 0.84);
-      ln(0.22, 0.50, 0.38, 0.50);
-      ln(0.62, 0.50, 0.78, 0.50);
-      cir(0.50, 0.18, 0.08);
-    case NodeComponent.fireDeptConnection:
-      // A Siamese FDC: two inlets with an arrow feeding in.
-      cir(0.36, 0.50, 0.16);
-      cir(0.64, 0.50, 0.16);
-      ln(0.50, 0.10, 0.40, 0.26);
-      ln(0.50, 0.10, 0.60, 0.26);
-    case NodeComponent.supplyDiffuser:
-      // A 4-way ceiling diffuser: a square with diagonals to the corners.
-      rect(0.22, 0.22, 0.78, 0.78);
-      ln(0.22, 0.22, 0.78, 0.78);
-      ln(0.78, 0.22, 0.22, 0.78);
-    case NodeComponent.returnGrille:
-      // A return grille: a rectangle with horizontal louver lines.
-      rect(0.20, 0.26, 0.80, 0.74);
-      ln(0.20, 0.42, 0.80, 0.42);
-      ln(0.20, 0.58, 0.80, 0.58);
-    case NodeComponent.exhaustGrille:
-      // A grille with an out arrow (extract).
-      rect(0.20, 0.38, 0.80, 0.78);
-      ln(0.20, 0.38 + 0.40 / 3, 0.80, 0.38 + 0.40 / 3);
-      ln(0.20, 0.38 + 0.80 / 3, 0.80, 0.38 + 0.80 / 3);
-      ln(0.50, 0.06, 0.40, 0.24);
-      ln(0.50, 0.06, 0.60, 0.24);
-      ln(0.50, 0.06, 0.50, 0.34);
-    case NodeComponent.linearDiffuser:
-      // A linear slot diffuser: a long thin rectangle with a centre slot.
-      rect(0.14, 0.35, 0.86, 0.65);
-      ln(0.14, 0.50, 0.86, 0.50);
-    case NodeComponent.volumeDamper:
-      // A VCD: a duct box with an angled blade + pivot.
-      rect(0.22, 0.28, 0.78, 0.72);
-      ln(0.22, 0.28, 0.78, 0.72);
-      cir(0.50, 0.50, 0.04);
-    case NodeComponent.fireDamper:
-      // A damper with a flame mark.
-      rect(0.22, 0.28, 0.78, 0.72);
-      ln(0.22, 0.28, 0.78, 0.72);
-      ln(0.50, 0.20, 0.60, 0.10);
-    case NodeComponent.motorizedDamper:
-      // A damper with a motor box on top.
-      rect(0.22, 0.37, 0.78, 0.79);
-      ln(0.22, 0.37, 0.78, 0.79);
-      rect(0.42, 0.10, 0.58, 0.24);
-    case NodeComponent.vavBox:
-      // A VAV terminal: a box with a through-flow arrow + a blade.
-      rect(0.18, 0.32, 0.82, 0.68);
-      ln(0.10, 0.50, 0.90, 0.50);
-      ln(0.78, 0.43, 0.90, 0.50);
-      ln(0.90, 0.50, 0.78, 0.57);
-    case NodeComponent.ahu:
-      // An air-handling unit: a large box with a fan circle inside.
-      rect(0.14, 0.24, 0.86, 0.76);
-      cir(0.66, 0.50, 0.12);
-    case NodeComponent.fcu:
-      // A fan-coil unit: a box with a coil zigzag.
-      rect(0.18, 0.30, 0.82, 0.70);
-      var prevX = 0.26, prevY = 0.40;
-      for (var i = 0; i < 3; i++) {
-        final x = 0.26 + 0.16 * i;
-        ln(prevX, prevY, x + 0.08, 0.60);
-        ln(x + 0.08, 0.60, x + 0.16, 0.40);
-        prevX = x + 0.16;
-        prevY = 0.40;
-      }
-    case NodeComponent.supplyFan:
-      // A fan + an out arrow line.
-      fan();
-      ln(0.80, 0.50, 0.94, 0.50);
-    case NodeComponent.exhaustFan:
-      // A fan with an in arrow (extract).
-      fan();
-      ln(0.94, 0.50, 0.80, 0.50);
-      ln(0.86, 0.44, 0.80, 0.50);
-      ln(0.80, 0.50, 0.86, 0.56);
-    case NodeComponent.acCassette:
-      // A ceiling cassette: a square with a smaller inset square.
-      rect(0.20, 0.20, 0.80, 0.80);
-      rect(0.34, 0.34, 0.66, 0.66);
-    case NodeComponent.acSplitWall:
-      // A wall-mounted split: a slim bar with a louvre line.
-      rect(0.14, 0.38, 0.86, 0.62);
-      ln(0.18, 0.56, 0.82, 0.56);
-    case NodeComponent.acDucted:
-      // A concealed ducted unit: a box with a supply arrow out one side.
-      rect(0.16, 0.30, 0.72, 0.70);
-      ln(0.72, 0.50, 0.92, 0.50);
-      ln(0.86, 0.44, 0.92, 0.50);
-      ln(0.92, 0.50, 0.86, 0.56);
-    case NodeComponent.waterHeater:
-      // Backlog G-2 — a storage vessel with a zig-zag heating element.
-      rect(0.26, 0.16, 0.74, 0.84);
-      ln(0.36, 0.66, 0.44, 0.40);
-      ln(0.44, 0.40, 0.52, 0.66);
-      ln(0.52, 0.66, 0.60, 0.40);
-      ln(0.60, 0.40, 0.66, 0.66);
-  }
-  return out;
-}
-
-/// The fixture-terminal glyph: a small filled DOWN-triangle drop, mirroring the
-/// schematic riser convention (`schematic_view.dart` `_paintNodes` fixture
-/// drop) — base at the top, apex at the bottom. Returned as three [SldLine]
-/// edges (the renderers stroke them; the closed outline reads as a solid
-/// triangle at plan scale). y-DOWN drawing space, centred on ([cx], [cy]).
+/// The fixture-terminal glyph: the table's solid DOWN-triangle drop
+/// ([FixtureSymbol.generic]) — the schematic riser convention and the plan
+/// symbol of an untyped fixture. y-DOWN drawing space, centred on ([cx], [cy]).
 List<SldPrim> planFixturePrims({
   required double cx,
   required double cy,
   double size = 14,
-}) {
-  final r = size * 0.4;
-  return [
-    SldLine(cx - r, cy - r * 0.7, cx + r, cy - r * 0.7),
-    SldLine(cx + r, cy - r * 0.7, cx, cy + r),
-    SldLine(cx, cy + r, cx - r, cy - r * 0.7),
-  ];
+}) =>
+    planFixtureSymbolPrims(FixtureSymbol.generic, cx: cx, cy: cy, size: size);
+
+/// Consultant-draft round I — the plan symbol of fixture symbol [f] (WC,
+/// urinal, lavatory, shower, bathtub, kitchen sink, hose bibb, or the generic
+/// drop) from the ONE symbol table, centred on ([cx], [cy]), y-DOWN.
+List<SldPrim> planFixtureSymbolPrims(
+  FixtureSymbol f, {
+  required double cx,
+  required double cy,
+  double size = 14,
+}) =>
+    symbolSldPrims(fixtureSymbol(f), cx: cx, cy: cy, size: size);
+
+/// Consultant-draft round I — the table symbol a PLAN draws at node [n]: its
+/// component's, else (a fixture-role node) its fixture's; null for a plain
+/// junction (the plan's dot).
+DrawingSymbol? planNodeSymbol(NetNode n) {
+  final c = n.component;
+  if (c != null) return componentSymbol(c);
+  if (n.role == NodeRole.fixture) return fixtureSymbol(fixtureSymbolOf(n.fixture));
+  return null;
 }
 
 /// A FLEXIBLE-JOINT (FJ) glyph — two end flanges bridged by a bellows "W" —
@@ -571,6 +326,26 @@ List<NodeComponent> planLegendSymbols(Network net,
   return [
     for (final c in NodeComponent.values)
       if (present.contains(c)) c,
+  ];
+}
+
+/// Consultant-draft round I — the FIXTURE symbols a plan draws on
+/// ([sheetId], [floorIndex]): every fixture-role node with no component
+/// ([planNodeSymbol]), each kind once, in [FixtureSymbol] order — the plan
+/// legend's fixture rows ([DrawingChrome.legendFixtureSymbols]).
+List<FixtureSymbol> planLegendFixtureSymbols(Network net,
+    {required String sheetId, required int floorIndex}) {
+  final present = <FixtureSymbol>{
+    for (final n in net.nodes)
+      if (n.sheetId == sheetId &&
+          n.floorIndex == floorIndex &&
+          n.component == null &&
+          n.role == NodeRole.fixture)
+        fixtureSymbolOf(n.fixture),
+  };
+  return [
+    for (final f in FixtureSymbol.values)
+      if (present.contains(f)) f,
   ];
 }
 
@@ -921,7 +696,39 @@ class PlanKeyTable {
   final List<PlacedLabelLine> texts;
   final List<LabelSegment> rules;
   final double textSize;
-  const PlanKeyTable(this.texts, this.rules, this.textSize);
+
+  /// Round K-7 — the extent of each BLOCK of the table (a table that found
+  /// no single clear spot is split over up to four blocks, anywhere on the
+  /// sheet): the box of that block's own rules and text, so whatever is cut
+  /// away under the table (the background, the grid lines) is cut under
+  /// each block and never under the paper BETWEEN two blocks.
+  final List<LabelBox> blocks;
+  const PlanKeyTable(this.texts, this.rules, this.textSize,
+      {this.blocks = const []});
+}
+
+/// The box of the [rules] and the [texts] (Helvetica width, 0.25 em below
+/// the baseline to 0.8 em above it) of a key table or one of its blocks.
+LabelBox planKeyTableExtent(List<PlacedLabelLine> texts,
+    List<LabelSegment> rules, double textSize) {
+  var x0 = double.infinity, y0 = double.infinity;
+  var x1 = -double.infinity, y1 = -double.infinity;
+  void inc(double x, double y) {
+    x0 = math.min(x0, x);
+    y0 = math.min(y0, y);
+    x1 = math.max(x1, x);
+    y1 = math.max(y1, y);
+  }
+
+  for (final r in rules) {
+    inc(r.x1, r.y1);
+    inc(r.x2, r.y2);
+  }
+  for (final t in texts) {
+    inc(t.x, t.y - 0.25 * textSize);
+    inc(t.x + helveticaTextWidth(t.text, textSize), t.y + 0.8 * textSize);
+  }
+  return (minX: x0, minY: y0, maxX: x1, maxY: y1);
 }
 
 /// Drawing-review D5 — lay the KETERANGAN PIPA / PIPE KEY table of [keys]
@@ -930,14 +737,28 @@ class PlanKeyTable {
 /// with no clear spot it goes below [bounds] and is counted unresolved.
 /// Columns: KEY | SIZE-SERVICE-MATERIAL / TAG | LENGTH / LEVEL (the label's
 /// first ` · ` part, then the rest). Pure; the PDF and DXF draw the result.
+///
+/// Round O fix — [softAvoid] (the extent an architectural background
+/// draws) is tried first: ONE block clear of it, so the table stands beside
+/// the building and never covers its outline; with no such spot the search
+/// runs exactly as without it.
+///
+/// Round K fix — [softInk] (the strokes that background draws) is the next
+/// preference: a spot that covers none of them, so a table that must stand
+/// over the building stands on empty floor, never over a stair or a room
+/// name. [within] (the sheet's viewport) bounds every block, less 0.6 text
+/// heights, so none lies on the frame line.
 PlanKeyTable? placePlanKeyTable(
   PlanLabelLayout layout,
   PlanKeyRegistry keys, {
   required double textSize,
   required LabelBox bounds,
   List<LabelBox> avoid = const [],
+  List<LabelBox> softAvoid = const [],
   DrawingLanguage language = kDefaultDrawingLanguage,
   LabelBox? preferred,
+  List<LabelSegment> softInk = const [],
+  LabelBox? within,
 }) {
   if (keys.isEmpty) return null;
   final title = pipeKeyTableTitle(language);
@@ -980,7 +801,74 @@ PlanKeyTable? placePlanKeyTable(
   // reads as one, continued), never overlap; the margin is kept from the
   // drawing only.
   final own = <LabelBox>[];
+  var soft = const <LabelBox>[];
+  // Round K-7 — a spot clear of the setting-out grid lines is preferred;
+  // when the sheet has none (a structural grid crosses the whole drawing)
+  // the table may stand ON grid lines: both writers cut the grid away under
+  // each block ([PlanKeyTable.blocks]), so no line strikes through it.
+  var avoidGrid = true;
+  // Round K fix — the background's ink, bucketed on a 4-text-height lattice
+  // so a candidate box tests only the strokes near it.
+  var avoidInk = false;
+  final inkCell = 4 * ts;
+  final inkCells = <(int, int), List<LabelSegment>>{};
+  for (final sg in softInk) {
+    final i0 = (math.min(sg.x1, sg.x2) / inkCell).floor();
+    final i1 = (math.max(sg.x1, sg.x2) / inkCell).floor();
+    final j0 = (math.min(sg.y1, sg.y2) / inkCell).floor();
+    final j1 = (math.max(sg.y1, sg.y2) / inkCell).floor();
+    for (var i = i0; i <= i1; i++) {
+      for (var j = j0; j <= j1; j++) {
+        (inkCells[(i, j)] ??= <LabelSegment>[]).add(sg);
+      }
+    }
+  }
+  bool hitsInk(LabelBox b) {
+    const pad = 0.0;
+    final i0 = ((b.minX - pad) / inkCell).floor();
+    final i1 = ((b.maxX + pad) / inkCell).floor();
+    final j0 = ((b.minY - pad) / inkCell).floor();
+    final j1 = ((b.maxY + pad) / inkCell).floor();
+    for (var i = i0; i <= i1; i++) {
+      for (var j = j0; j <= j1; j++) {
+        final cell = inkCells[(i, j)];
+        if (cell == null) continue;
+        for (final sg in cell) {
+          if (_segHitsBox(sg, b, 0)) return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  // Round K fix — the frame a block must stay inside ([within] less 0.6
+  // text heights), at every margin step: a block never lies on the sheet
+  // frame line.
+  final inside = within == null
+      ? null
+      : (
+          minX: within.minX + 0.6 * ts,
+          minY: within.minY + 0.6 * ts,
+          maxX: within.maxX - 0.6 * ts,
+          maxY: within.maxY - 0.6 * ts,
+        );
   bool clear(LabelBox b) {
+    if (inside != null &&
+        (b.minX < inside.minX ||
+            b.minY < inside.minY ||
+            b.maxX > inside.maxX ||
+            b.maxY > inside.maxY)) {
+      return false;
+    }
+    if (avoidInk && hitsInk(b)) return false;
+    for (final w in soft) {
+      if (b.minX - margin < w.maxX &&
+          w.minX < b.maxX + margin &&
+          b.minY - margin < w.maxY &&
+          w.minY < b.maxY + margin) {
+        return false;
+      }
+    }
     for (final o in own) {
       if (b.minX < o.maxX - 1e-9 &&
           o.minX < b.maxX - 1e-9 &&
@@ -1006,7 +894,7 @@ PlanKeyTable? placePlanKeyTable(
     }
     return !layout.hitsBox(g) &&
         !layout.hitsRun(b, clearance: math.max(0.25 * ts, margin)) &&
-        !layout.hitsGrid(b);
+        !(avoidGrid && layout.hitsGrid(b));
   }
 
   // The scan steps one text height; the tight-margin pass steps a quarter
@@ -1035,39 +923,87 @@ PlanKeyTable? placePlanKeyTable(
       blockH(rows.length) <= preferred.maxY - preferred.minY) {
     plan = [(preferred.minX, preferred.maxY, 0, rows.length)];
   }
-  for (var pass = 0; pass < 3 && plan == null; pass++) {
-    // A tighter (0.6 text height) margin before the margin-free resort.
-    if (pass > 0) margin = pass == 1 ? 0.6 * ts : 0;
-    if (pass > 0) xStep = ts / 4;
-    for (var k = 1; k <= 4 && plan == null; k++) {
-      final per = (rows.length / k).ceil();
-      final chosen = <(double, double, int, int)>[];
-      own.clear();
-      var ok = true;
-      for (var i = 0; i < rows.length; i += per) {
-        final n = math.min(per, rows.length - i);
-        final h = blockH(n);
-        final at = spot(h);
-        if (at == null) {
-          ok = false;
-          break;
+  if (plan == null && softAvoid.isNotEmpty) {
+    soft = softAvoid;
+    final h = blockH(rows.length);
+    final at = spot(h);
+    if (at != null) plan = [(at.$1, at.$2, 0, rows.length)];
+    soft = const [];
+  }
+  final fullMargin = margin;
+  // Round K fix — the search order. Outermost: a spot clear of the
+  // background's INK ([softInk] — walls, stairs, room names) before one
+  // that covers any. Then the margin (full, 0.6 text heights, none). Then
+  // the block count (one table before a split one), and for each count a
+  // spot clear of the grid lines before one ON them (both writers cut the
+  // grid away under each block). So one whole table standing on a grid line
+  // over empty floor is preferred to four blocks scattered round the sheet,
+  // and either to a table over the stair. Without a grid and without
+  // background ink this is the long-standing order (margin, then count).
+  for (final inkTier in softInk.isNotEmpty ? const [true, false] : const [false]) {
+    avoidInk = inkTier;
+    for (var step = 0; step < 3 && plan == null; step++) {
+      // A tighter (0.6 text height) margin before the margin-free resort.
+      margin = step == 0 ? fullMargin : (step == 1 ? 0.6 * ts : 0);
+      xStep = step == 0 ? ts : ts / 4;
+      for (var k = 1; k <= 4 && plan == null; k++) {
+        for (final offGrid
+            in layout.hasGrid ? const [true, false] : const [true]) {
+          if (plan != null) break;
+          avoidGrid = offGrid;
+          final per = (rows.length / k).ceil();
+          final chosen = <(double, double, int, int)>[];
+          own.clear();
+          var ok = true;
+          for (var i = 0; i < rows.length; i += per) {
+            final n = math.min(per, rows.length - i);
+            final h = blockH(n);
+            final at = spot(h);
+            if (at == null) {
+              ok = false;
+              break;
+            }
+            final box = (
+              minX: at.$1,
+              minY: at.$2 - h,
+              maxX: at.$1 + tableW,
+              maxY: at.$2
+            );
+            own.add(box);
+            chosen.add((at.$1, at.$2, i, n));
+          }
+          own.clear();
+          if (ok) plan = chosen;
         }
-        final box =
-            (minX: at.$1, minY: at.$2 - h, maxX: at.$1 + tableW, maxY: at.$2);
-        own.add(box);
-        chosen.add((at.$1, at.$2, i, n));
       }
-      own.clear();
-      if (ok) plan = chosen;
     }
+    if (plan != null) break;
   }
   if (plan == null) {
     layout.markUnresolved();
     plan = [(bounds.minX, bounds.minY - 2 * ts, 0, rows.length)];
   }
+  // Round L fix 2 — a split table reads in order: the blocks keep their
+  // spots and row counts, and the keys run through them in READING order
+  // (top block first, then left to right), so keys 1.. never sit under 9...
+  if (plan.length > 1) {
+    final spots = [...plan]..sort((p, q) {
+        final dy = q.$2 - p.$2; // y-up: the higher top first
+        if (dy.abs() > 1e-9) return dy < 0 ? -1 : 1;
+        final dx = p.$1 - q.$1;
+        if (dx.abs() > 1e-9) return dx < 0 ? -1 : 1;
+        return p.$3.compareTo(q.$3);
+      });
+    var next = 0;
+    plan = [
+      for (final sp in spots) (sp.$1, sp.$2, (next += sp.$4) - sp.$4, sp.$4),
+    ];
+  }
   final texts = <PlacedLabelLine>[];
   final rules = <LabelSegment>[];
+  final blocks = <LabelBox>[];
   for (final (x0, yTop, i0, n) in plan) {
+    final t0 = texts.length, r0 = rules.length;
     texts.add((text: title, x: x0, y: yTop - ts));
     final gridTop = yTop - pitch - 0.3 * ts;
     final gridBot = gridTop - (n + 1) * pitch;
@@ -1092,8 +1028,9 @@ PlanKeyTable? placePlanKeyTable(
     }
     layout.addBox(
         (minX: x0, minY: yTop - blockH(n), maxX: x0 + tableW, maxY: yTop));
+    blocks.add(planKeyTableExtent(texts.sublist(t0), rules.sublist(r0), ts));
   }
-  return PlanKeyTable(texts, rules, ts);
+  return PlanKeyTable(texts, rules, ts, blocks: blocks);
 }
 
 /// R6: a point feature's tag (riser marker, equipment glyph) placed WITHOUT a
@@ -1304,7 +1241,7 @@ class PlanLabelLayout {
   /// its own marks; a legacy caller may pass its own list.
   final List<LabelBox> boxes;
   final List<List<(double, double)>> _labels = [];
-  final List<({String? id, LabelSegment seg})> _runs = [];
+  final List<({String? id, LabelSegment seg, bool outline})> _runs = [];
   final List<LabelSegment> _grid = [];
 
   PlanLabelLayout({List<LabelBox>? boxes}) : boxes = boxes ?? <LabelBox>[];
@@ -1324,8 +1261,17 @@ class PlanLabelLayout {
 
   /// Register a run's linework (an obstacle for every OTHER edge's label and
   /// for leaders). [id] is the owning edge id (null ⇒ obstacle for all).
-  void addRun(String? id, double x1, double y1, double x2, double y2) =>
-      _runs.add((id: id, seg: (x1: x1, y1: y1, x2: x2, y2: y2)));
+  ///
+  /// Round N fix — [outline] marks one of a true-width duct's two OUTLINE
+  /// lines (not its centreline): a terminal standing INSIDE that duct
+  /// ([placePlanLabel]'s `carrierRunIds`) may lead out across it.
+  void addRun(String? id, double x1, double y1, double x2, double y2,
+          {bool outline = false}) =>
+      _runs.add((
+        id: id,
+        seg: (x1: x1, y1: y1, x2: x2, y2: y2),
+        outline: outline
+      ));
 
   /// Register a setting-out GRID line (R6): a SOFT obstacle — a tag prefers a
   /// slot clear of every grid line (it is cheaper to cross than a run, so a
@@ -1371,6 +1317,46 @@ class PlanLabelLayout {
     return false;
   }
 
+  /// Round K fix — true when a registered run (other than [ownRunId]) or
+  /// setting-out grid line runs PARALLEL to [s] (within about 3 degrees),
+  /// closer than [dist] across it and beside it over part of its length: a
+  /// dimension line drawn there would read as one doubled line with it.
+  bool parallelStrokeNear(LabelSegment s, double dist, {String? ownRunId}) {
+    final dx = s.x2 - s.x1, dy = s.y2 - s.y1;
+    final len = math.sqrt(dx * dx + dy * dy);
+    if (!(len > 0)) return false;
+    final ux = dx / len, uy = dy / len;
+    bool near(LabelSegment t) {
+      final tx = t.x2 - t.x1, ty = t.y2 - t.y1;
+      final tl = math.sqrt(tx * tx + ty * ty);
+      if (!(tl > 0)) return false;
+      // sin of the angle between the two (3 degrees: 0.0523).
+      if ((ux * ty - uy * tx).abs() > 0.0523 * tl) return false;
+      final a = (t.x1 - s.x1) * ux + (t.y1 - s.y1) * uy;
+      final b = (t.x2 - s.x1) * ux + (t.y2 - s.y1) * uy;
+      final lo = math.max(0.0, math.min(a, b));
+      final hi = math.min(len, math.max(a, b));
+      if (!(hi - lo > 1e-9)) return false;
+      // Across distance at the middle of the shared stretch.
+      final f = ((lo + hi) / 2 - a) / (b - a);
+      final mx = t.x1 + tx * f, my = t.y1 + ty * f;
+      final across = ((mx - s.x1) * uy - (my - s.y1) * ux).abs();
+      return across < dist;
+    }
+
+    for (final r in _runs) {
+      if (r.id != null && r.id == ownRunId) continue;
+      if (near(r.seg)) return true;
+    }
+    for (final g in _grid) {
+      if (near(g)) return true;
+    }
+    return false;
+  }
+
+  /// True when a setting-out grid line is registered.
+  bool get hasGrid => _grid.isNotEmpty;
+
   /// True when a registered grid line passes through the box [b].
   bool hitsGrid(LabelBox b) {
     for (final s in _grid) {
@@ -1399,6 +1385,7 @@ class PlanLabelLayout {
     double clearance = 0,
     double textMargin = 0,
     double? textMarginAcross,
+    bool gridBlocks = true,
   }) {
     (double, double) world(double u, double v) =>
         (cx + ca * u - sa * v, cy + sa * u + ca * v);
@@ -1446,8 +1433,12 @@ class PlanLabelLayout {
         return true;
       }
     }
-    for (final s in _grid) {
-      if (_segHitsRect(s, ca, sa, cx, cy, halfU, v0, v1, 0)) return true;
+    // Round K — a dimension / extension LINE may cross a grid line (it ties
+    // to one); a figure may not sit on one ([gridBlocks], the default).
+    if (gridBlocks) {
+      for (final s in _grid) {
+        if (_segHitsRect(s, ca, sa, cx, cy, halfU, v0, v1, 0)) return true;
+      }
     }
     return false;
   }
@@ -1664,6 +1655,7 @@ LeaderedLabelPlacement placePlanLabel({
   double ownHalfWidth = 0,
   PlanKeyRegistry? keys,
   bool keyOnly = false,
+  Set<String> carrierRunIds = const {},
 }) =>
     _placePlanLabel(
         ax: ax,
@@ -1681,7 +1673,8 @@ LeaderedLabelPlacement placePlanLabel({
         beyondEnds: beyondEnds,
         ownHalfWidth: ownHalfWidth,
         keys: keys,
-        keyOnly: keyOnly)!;
+        keyOnly: keyOnly,
+        carrierRunIds: carrierRunIds)!;
 
 /// Fix round 6 part 4 (Obs 9 / T7) — an OPTIONAL tag: [placePlanLabel]'s
 /// own slots under its own reservation rules, committed ONLY when the tag
@@ -1738,7 +1731,12 @@ LeaderedLabelPlacement? _placePlanLabel({
   PlanKeyRegistry? keys,
   bool keyOnly = false,
   bool optional = false,
+  Set<String> carrierRunIds = const {},
 }) {
+  // Round N fix — the outline of a duct the anchored terminal stands in is
+  // no obstacle to its LEADER (it must cross it to leave the duct).
+  bool carrierOutline(({String? id, LabelSegment seg, bool outline}) r) =>
+      r.outline && r.id != null && carrierRunIds.contains(r.id);
   // Drawing backlog I-3 (a) — a tag inside a keyed cluster goes straight to
   // its key circle.
   if (keyOnly && !optional && keys != null) {
@@ -1748,11 +1746,16 @@ LeaderedLabelPlacement? _placePlanLabel({
         text: text,
         ts: textSize,
         anchor: anchorPoint ?? (x: (ax + bx) / 2, y: (ay + by) / 2),
-        ownRunId: ownRunId);
+        ownRunId: ownRunId,
+        carrierRunIds: carrierRunIds);
   }
   final dx = bx - ax, dy = by - ay;
   var angle = (dx == 0 && dy == 0) ? 0.0 : math.atan2(dy, dx);
-  if (angle > math.pi / 2 || angle <= -math.pi / 2) {
+  // Round L fix 2 — within [kUprightAngleTolRad] of vertical counts as
+  // vertical (reads bottom-to-top): a leg whose ends differ by rounding
+  // noise in x must not flip to read downward.
+  if (angle > math.pi / 2 + kUprightAngleTolRad ||
+      angle <= -math.pi / 2 + kUprightAngleTolRad) {
     angle += angle > 0 ? -math.pi : math.pi;
   }
   final ca = math.cos(angle), sa = math.sin(angle);
@@ -1807,12 +1810,27 @@ LeaderedLabelPlacement? _placePlanLabel({
     ];
     // The collision footprint keeps a small gap around the text.
     final g = _kLabelGapFactor * ts;
+    // Round L fix (2026-11-28) — a POINT feature's tag (a fixture code, an
+    // equipment / riser tag) keeps a full text height from a placed tag
+    // along its baseline: at the ordinary label gap (less than a word
+    // space) 'WC' read as the first word of the run tag beside it.
+    // Only against placed TAGS: against glyph / mark boxes (its own symbol
+    // among them) the ordinary gap stands.
+    final gs = anchorPoint == null ? g : _kPointTagSideGapFactor * ts;
     final padded = [
       world(cx, cy, -maxW / 2 - g, v0 - g / 2),
       world(cx, cy, maxW / 2 + g, v0 - g / 2),
       world(cx, cy, maxW / 2 + g, v1 + g / 2),
       world(cx, cy, -maxW / 2 - g, v1 + g / 2),
     ];
+    final paddedTags = anchorPoint == null
+        ? null
+        : [
+            world(cx, cy, -maxW / 2 - gs, v0 - g / 2),
+            world(cx, cy, maxW / 2 + gs, v0 - g / 2),
+            world(cx, cy, maxW / 2 + gs, v1 + g / 2),
+            world(cx, cy, -maxW / 2 - gs, v1 + g / 2),
+          ];
     // Consultant-draft round F — a point feature's tag (equipment, fixture)
     // keeps a wider gap above and below from a ROTATED placed tag only, so
     // its baseline never sits on the end of a rotated run tag (P-02 on the
@@ -1821,13 +1839,13 @@ LeaderedLabelPlacement? _placePlanLabel({
     final paddedRot = anchorPoint == null
         ? null
         : [
-            world(cx, cy, -maxW / 2 - g, v0 - gr),
-            world(cx, cy, maxW / 2 + g, v0 - gr),
-            world(cx, cy, maxW / 2 + g, v1 + gr),
-            world(cx, cy, -maxW / 2 - g, v1 + gr),
+            world(cx, cy, -maxW / 2 - gs, v0 - gr),
+            world(cx, cy, maxW / 2 + gs, v0 - gr),
+            world(cx, cy, maxW / 2 + gs, v1 + gr),
+            world(cx, cy, -maxW / 2 - gs, v1 + gr),
           ];
     return _Block(quad, padded, lines, cx, cy, v0, v1, maxW / 2,
-        paddedRot: paddedRot);
+        paddedRot: paddedRot, paddedTags: paddedTags);
   }
 
   // Does an oriented block come within the run clearance of another run's
@@ -1854,7 +1872,7 @@ LeaderedLabelPlacement? _placePlanLabel({
   }
 
   bool hitsPlaced(List<(double, double)> quad,
-      [List<(double, double)>? rotQuad]) {
+      [List<(double, double)>? rotQuad, List<(double, double)>? tagQuad]) {
     final bounds = _quadBounds(quad);
     for (final o in layout.boxes) {
       if (_boxesOverlap(o, bounds) && _quadsOverlap(_boxQuad(o), quad)) {
@@ -1862,7 +1880,9 @@ LeaderedLabelPlacement? _placePlanLabel({
       }
     }
     for (final l in layout._labels) {
-      final q = rotQuad != null && !_quadHorizontal(l) ? rotQuad : quad;
+      final q = rotQuad != null && !_quadHorizontal(l)
+          ? rotQuad
+          : (tagQuad ?? quad);
       if (_quadsOverlap(l, q)) return true;
     }
     return false;
@@ -1992,20 +2012,29 @@ LeaderedLabelPlacement? _placePlanLabel({
   // line is the fallback before any escape (R6).
   final attach = kPlanAnchorAttachFactor * ts;
   _Block? gridFallback;
-  for (final beyond in const [false, true]) {
-    for (final form in forms) {
-      for (final (cx, cy, side, d) in slots(form, du, beyond: beyond)) {
-        final b = block(form, cx, cy, side, d);
-        if (hitsPlaced(b.padded, b.paddedRot)) continue;
-        if (runHits(b) > 0) continue;
-        if (anchorPoint != null && anchorGap(b) > attach + eps) continue;
-        if (gridHits(b) == 0) return commit(b);
-        gridFallback ??= b;
+  // Round L fix (2026-11-28) — a POINT tag first looks for a beside slot a
+  // full text height clear of every placed tag along its baseline
+  // ([_kPointTagSideGapFactor]); only when no such slot exists does it take
+  // one at the ordinary label gap (as before the fix), so the wider gap
+  // never turns a tag that had a place into a leader or a key.
+  for (final wide in anchorPoint == null ? const [false] : const [true, false]) {
+    for (final beyond in const [false, true]) {
+      for (final form in forms) {
+        for (final (cx, cy, side, d) in slots(form, du, beyond: beyond)) {
+          final b = block(form, cx, cy, side, d);
+          if (hitsPlaced(b.padded, b.paddedRot, wide ? b.paddedTags : null)) {
+            continue;
+          }
+          if (runHits(b) > 0) continue;
+          if (anchorPoint != null && anchorGap(b) > attach + eps) continue;
+          if (gridHits(b) == 0) return commit(b);
+          gridFallback ??= b;
+        }
       }
+      // A beside slot that only crosses a grid line still beats moving past
+      // the run end (and any escape).
+      if (gridFallback != null) return commit(gridFallback);
     }
-    // A beside slot that only crosses a grid line still beats moving past
-    // the run end (and any escape).
-    if (gridFallback != null) return commit(gridFallback);
   }
 
   // 3. Escape row by row, still parallel + opposite a station, leader capped.
@@ -2093,6 +2122,7 @@ LeaderedLabelPlacement? _placePlanLabel({
         var crossings = 0;
         for (final r in layout._runs) {
           if (r.id != null && r.id == ownRunId) continue;
+          if (carrierOutline(r)) continue;
           if (_segmentsCross(
               sx, sy, ex, ey, r.seg.x1, r.seg.y1, r.seg.x2, r.seg.y2)) {
             crossings++;
@@ -2146,7 +2176,8 @@ LeaderedLabelPlacement? _placePlanLabel({
         text: text,
         ts: ts,
         anchor: anchorPoint ?? (x: (ax + bx) / 2, y: (ay + by) / 2),
-        ownRunId: ownRunId);
+        ownRunId: ownRunId,
+        carrierRunIds: carrierRunIds);
   }
   if (best == null) {
     if (optional) return null;
@@ -2177,17 +2208,23 @@ class _Block {
   final List<(double, double)> quad;
   final List<(double, double)> padded;
   final List<(double, double)>? paddedRot;
+  final List<(double, double)>? paddedTags;
   final List<PlacedLabelLine> lines;
   final double cx, cy, v0, v1, halfW;
   const _Block(this.quad, this.padded, this.lines, this.cx, this.cy, this.v0,
       this.v1, this.halfW,
-      {this.paddedRot});
+      {this.paddedRot, this.paddedTags});
 }
 
 /// Consultant-draft round F — the gap (text heights) a point feature's tag
 /// keeps above and below from a ROTATED (non-horizontal) placed tag (the ordinary label gap
 /// is 0.1 there).
 const double _kPointTagRotatedGapFactor = 0.3;
+
+/// Round L fix (2026-11-28) — the gap (text heights) a point feature's tag
+/// keeps from a placed tag ALONG its baseline (the ordinary label gap,
+/// [_kLabelGapFactor], is less than a word space).
+const double _kPointTagSideGapFactor = 1.0;
 
 /// Does quad [q] read HORIZONTALLY (its first edge, the text baseline
 /// direction of a placed label, is horizontal)? A vertical or sloped tag
@@ -2216,6 +2253,7 @@ LeaderedLabelPlacement _placeKeyTag({
   required double ts,
   required ({double x, double y}) anchor,
   String? ownRunId,
+  Set<String> carrierRunIds = const {},
 }) {
   final n = '${keys.keyFor(text)}';
   final tw = helveticaTextWidth(n, ts);
@@ -2282,14 +2320,31 @@ LeaderedLabelPlacement _placeKeyTag({
           final ex = cx - ux * r, ey = cy - uy * r;
           for (final rr in layout._runs) {
             if (rr.id != null && rr.id == ownRunId) continue;
+            // Round N fix — a terminal inside its duct leads out across
+            // the duct's outline.
+            if (rr.outline &&
+                rr.id != null &&
+                carrierRunIds.contains(rr.id)) {
+              continue;
+            }
             if (_segmentsCross(anchor.x, anchor.y, ex, ey, rr.seg.x1, rr.seg.y1,
                 rr.seg.x2, rr.seg.y2)) {
               cost += 1;
             }
           }
           final seg = [(anchor.x, anchor.y), (ex, ey)];
+          // Round L fix (2026-11-28) — a placed tag's quad ends exactly at
+          // its last glyph: the leader keeps a hairline
+          // ([kPlanKeyLeaderTagClearFactor] text heights) from it, so it
+          // never passes 0.3 pt off the end of a rotated run tag (printed
+          // through its last letter). Deliberately small: the 0.2 text
+          // heights a leader keeps from a text BOX, applied to tags, left
+          // other sheets with unresolved keys.
           for (final l in layout._labels) {
-            if (_quadsOverlap(l, seg)) cost += 1;
+            if (_quadsOverlap(
+                _inflatedQuad(l, kPlanKeyLeaderTagClearFactor * ts), seg)) {
+              cost += 1;
+            }
           }
           // Fix round 4 (R1, 2026-11-13) — the leader must also miss every
           // TEXT registered as a box (a detail bubble + its caption, an UP/DN
@@ -2347,6 +2402,30 @@ LeaderedLabelPlacement _placeKeyTag({
   );
 }
 
+/// Round L fix — the clear distance (text heights) a key leader keeps
+/// from a placed tag's quad.
+const double kPlanKeyLeaderTagClearFactor = 0.1;
+
+/// The rectangle quad [q] (corners in order) grown by [m] on every side.
+List<(double, double)> _inflatedQuad(List<(double, double)> q, double m) {
+  if (q.length != 4) return q;
+  final (x0, y0) = q[0];
+  final (x1, y1) = q[1];
+  final (x2, y2) = q[2];
+  final (x3, y3) = q[3];
+  final ul = math.sqrt((x1 - x0) * (x1 - x0) + (y1 - y0) * (y1 - y0));
+  final vl = math.sqrt((x3 - x0) * (x3 - x0) + (y3 - y0) * (y3 - y0));
+  if (ul <= 0 || vl <= 0) return q;
+  final ux = (x1 - x0) / ul * m, uy = (y1 - y0) / ul * m;
+  final vx = (x3 - x0) / vl * m, vy = (y3 - y0) / vl * m;
+  return [
+    (x0 - ux - vx, y0 - uy - vy),
+    (x1 + ux - vx, y1 + uy - vy),
+    (x2 + ux + vx, y2 + uy + vy),
+    (x3 - ux + vx, y3 - uy + vy),
+  ];
+}
+
 /// Distance from (px, py) to the segment [s]. Pure.
 double _segPointDist(LabelSegment s, double px, double py) {
   final dx = s.x2 - s.x1, dy = s.y2 - s.y1;
@@ -2398,6 +2477,9 @@ LeaderedLabelPlacement placeEdgeLabelLeadered({
 /// DXF layer the reference gridlines live on (grey, chain linetype) so a CAD
 /// user can toggle the setting-out grid independently.
 const String kDxfLayerGrid = 'G-ANNO-GRID';
+
+/// Round K — the DXF layer of the room names and areas on a plan.
+const String kDxfLayerRoomName = 'A-AREA-IDEN';
 
 /// One labelled setting-out axis at a fixed sheet-pixel [position] — a vertical
 /// column line (constant x, label like `A`) or a horizontal row line (constant
@@ -2541,11 +2623,30 @@ Length planSettingOutElevation(
 /// storey, cannot be set out on this floor (e.g. a roof tank drawn on a lower
 /// sheet, an explicit plant datum on another level), so it is OMITTED rather
 /// than printed. Pure.
+///
+/// Round N-4 — the canvas / legacy labels (English `drop`); an issued plan
+/// reads [issuedRunCentrelineLabels] in its drawing language.
 Map<String, String> runCentrelineLabels(
   Network net,
   BuildingLevels building, {
   MountingHeights mounting = const MountingHeights(),
-}) {
+}) =>
+    _centrelineLabels(net, building, mounting,
+        const DrawingStrings(DrawingLanguage.english));
+
+/// Round N-4 — [runCentrelineLabels] for an ISSUED plan: the same figures,
+/// the drop word in [language] (`turun 1.20 m` on an Indonesian or
+/// bilingual set). Required language: every issued call site states it.
+Map<String, String> issuedRunCentrelineLabels(
+  Network net,
+  BuildingLevels building, {
+  required DrawingLanguage language,
+  MountingHeights mounting = const MountingHeights(),
+}) =>
+    _centrelineLabels(net, building, mounting, DrawingStrings(language));
+
+Map<String, String> _centrelineLabels(Network net, BuildingLevels building,
+    MountingHeights mounting, DrawingStrings strings) {
   final out = <String, String>{};
   if (building.levelCount == 0) return out;
   const eps = 0.005; // half the printed 0.01 m resolution
@@ -2584,7 +2685,9 @@ Map<String, String> runCentrelineLabels(
       continue;
     }
     final sign = aboveFfl >= 0 ? '+' : '-';
-    final drop = leg > 0 ? ' drop ${leg.toStringAsFixed(2)} m' : '';
+    final drop = leg > 0
+        ? ' ${strings.note(DwgText.tagDrop, {'m': leg.toStringAsFixed(2)})}'
+        : '';
     out[e.id] = 'CL $sign${aboveFfl.abs().toStringAsFixed(2)}$drop';
   }
   return out;

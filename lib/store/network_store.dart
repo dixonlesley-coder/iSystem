@@ -3,7 +3,9 @@ import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:mechx_engine/geometry/run_straighten.dart';
 import 'package:mechx_engine/network/network.dart';
+import 'package:mechx_engine/network/run_chain.dart';
 import 'package:mechx_engine/report/plan_symbols.dart'
     show equipmentNodeTags, equipmentTagPrefix;
 import 'package:mechx_engine/sizing/network_sizing.dart'
@@ -569,7 +571,8 @@ class NetworkController extends Notifier<DrawingState> {
     // the target — all in this one committed edit (one undo step).
     final aNode = nodes.firstWhere((n) => n.id == aId);
     final connectTo = _autoElbowEndpoint(nodes, edges, sheetId, floorIndex,
-        Offset(aNode.x, aNode.y), world, bId, state.service, ortho: ortho);
+        Offset(aNode.x, aNode.y), world, bId, state.service,
+        ortho: ortho, start: aNode);
     edges.add(NetEdge(id: _id('e'), fromId: aId, toId: connectTo, service: state.service));
     final segments = chainSegmentCount;
     final before = state.pendingPoint!;
@@ -1177,7 +1180,60 @@ class NetworkController extends Notifier<DrawingState> {
     final edges = state.network.edges
         .where((e) => e.fromId != id && e.toId != id)
         .toList();
-    _commit(Network(nodes: nodes, edges: edges));
+    _commit(_pruneDanglingBends(
+        state.network, Network(nodes: nodes, edges: edges)));
+  }
+
+  /// Round L — after a delete, remove every TURNING bend the delete left
+  /// dangling, together with its one remaining leg, repeating along the
+  /// pipe: a bend exists only to carry its two legs, so the stub that served
+  /// a deleted fixture goes with it (same undo step). Judged on [prev]: only
+  /// a node that WAS a turning bend ([isBendNode] + [bendTurns]) is pruned —
+  /// a collinear vertex or any other loose end the user drew is kept.
+  Network _pruneDanglingBends(Network prev, Network next) {
+    var nodes = next.nodes;
+    var edges = next.edges;
+    while (true) {
+      final degree = <String, int>{};
+      for (final e in edges) {
+        degree[e.fromId] = (degree[e.fromId] ?? 0) + 1;
+        degree[e.toId] = (degree[e.toId] ?? 0) + 1;
+      }
+      final gone = <String>{
+        for (final n in nodes)
+          if ((degree[n.id] ?? 0) == 1 &&
+              isBendNode(prev, n.id) &&
+              bendTurns(prev, n.id))
+            n.id,
+      };
+      if (gone.isEmpty) break;
+      nodes = [
+        for (final n in nodes)
+          if (!gone.contains(n.id)) n,
+      ];
+      edges = [
+        for (final e in edges)
+          if (!gone.contains(e.fromId) && !gone.contains(e.toId)) e,
+      ];
+    }
+    if (identical(nodes, next.nodes)) return next;
+    // A leg's removal can leave the bare junction it reached isolated.
+    final used = <String>{
+      for (final e in edges) ...[e.fromId, e.toId],
+    };
+    final before = <String>{
+      for (final e in next.edges) ...[e.fromId, e.toId],
+    };
+    return Network(
+      nodes: [
+        for (final n in nodes)
+          if (used.contains(n.id) ||
+              !before.contains(n.id) ||
+              nodeCarriesContent(n))
+            n,
+      ],
+      edges: edges,
+    );
   }
 
   /// Remove edge [id], pruning any junction ([NodeRole.main]) node it leaves
@@ -1191,7 +1247,8 @@ class NetworkController extends Notifier<DrawingState> {
     final nodes = state.network.nodes
         .where((n) => used.contains(n.id) || n.role != NodeRole.main)
         .toList();
-    _commit(Network(nodes: nodes, edges: edges));
+    _commit(_pruneDanglingBends(
+        state.network, Network(nodes: nodes, edges: edges)));
   }
 
   /// Change a node's vertical [role]. Leaving [NodeRole.fixture] clears the
@@ -2208,7 +2265,10 @@ class NetworkController extends Notifier<DrawingState> {
       ));
     }
 
-    _commit(Network(nodes: nodes, edges: priorEdges));
+    // Round L — a re-placement that drops a prior terminal also drops the
+    // bend leg that only served it ([_pruneDanglingBends]).
+    _commit(_pruneDanglingBends(
+        state.network, Network(nodes: nodes, edges: priorEdges)));
     return ids;
   }
 
@@ -2276,7 +2336,7 @@ class NetworkController extends Notifier<DrawingState> {
     // B13: auto-elbow an off-ray connection so a nub-pulled main stays straight
     // (the source node anchors the constrained ray; one undo step).
     final connectTo = _autoElbowEndpoint(nodes, edges, sheetId, floorIndex,
-        Offset(from.x, from.y), world, farId, svc, ortho: ortho);
+        Offset(from.x, from.y), world, farId, svc, ortho: ortho, start: from);
     final edgeId = _id('e');
     edges.add(NetEdge(id: edgeId, fromId: fromId, toId: connectTo, service: svc));
     _commit(Network(nodes: nodes, edges: edges));
@@ -2353,6 +2413,8 @@ class NetworkController extends Notifier<DrawingState> {
       }
     }
     var addedAny = false;
+    final startId = prevId;
+    final bendIds = <String>[];
     for (var i = 1; i < pts.length; i++) {
       final isLast = i == pts.length - 1;
       final String toId;
@@ -2368,6 +2430,7 @@ class NetworkController extends Notifier<DrawingState> {
         toId = _autoElbowEndpoint(nodes, edges, sheetId, floorIndex,
             Offset(anchor.x, anchor.y), pts[i], resolved, service,
             ortho: ortho);
+        if (toId != resolved) bendIds.add(toId); // the auto-elbow's bend
       } else {
         // An interior BEND — an exact fresh junction at the computed corner.
         final jId = _id('n');
@@ -2377,6 +2440,7 @@ class NetworkController extends Notifier<DrawingState> {
             x: pts[i].dx,
             y: pts[i].dy,
             floorIndex: floorIndex));
+        bendIds.add(jId);
         toId = jId;
       }
       if (toId == prevId) continue;
@@ -2386,6 +2450,24 @@ class NetworkController extends Notifier<DrawingState> {
       prevId = toId;
     }
     if (!addedAny) return null;
+    // Round L — the route's bends follow the ONE bend rule ([_mintBend]),
+    // read on the route's two real ends: between two below-ceiling ends
+    // every bend is levelled with the higher end, so the route adds no false
+    // rise and drop (the vertical leg stays one leg).
+    if (bendIds.isNotEmpty) {
+      final a = nodes.where((n) => n.id == startId).firstOrNull;
+      final b = nodes.where((n) => n.id == prevId).firstOrNull;
+      if (a != null &&
+          b != null &&
+          a.sheetId == b.sheetId &&
+          a.floorIndex == b.floorIndex) {
+        for (var i = 0; i < nodes.length; i++) {
+          final n = nodes[i];
+          if (!bendIds.contains(n.id)) continue;
+          nodes[i] = _mintBend(a, b, n.x, n.y, service, id: n.id);
+        }
+      }
+    }
     // H2 — with the Run tool armed the route is one CLICK of a chained run,
     // not a finished draw: keep the chain alive at the route's end (exactly
     // like [placeRunPoint]), so the next click routes on from there instead of
@@ -2729,21 +2811,162 @@ class NetworkController extends Notifier<DrawingState> {
     String farId,
     ServiceType service, {
     required bool ortho,
+    NetNode? start,
   }) {
     if (!ortho) return farId;
     final far = nodes.where((n) => n.id == farId).firstOrNull;
     if (far == null) return farId;
     final bend = orthoElbow(startPos, through, Offset(far.x, far.y));
     if (bend == null) return farId; // on-ray / absorbed — single straight segment
-    final bId = _id('n');
-    nodes.add(NetNode(
-        id: bId,
-        sheetId: sheetId,
-        x: bend.dx,
-        y: bend.dy,
-        floorIndex: floorIndex));
-    edges.add(NetEdge(id: _id('e'), fromId: bId, toId: farId, service: service));
-    return bId;
+    // Round L — the ONE bend rule ([_mintBend]): between two below-ceiling
+    // ends the bend is levelled, so the L adds no false rise and drop.
+    final NetNode k;
+    if (start != null &&
+        start.sheetId == far.sheetId &&
+        start.floorIndex == far.floorIndex) {
+      k = _mintBend(start, far, bend.dx, bend.dy, service);
+    } else {
+      k = NetNode(
+          id: _id('n'),
+          sheetId: sheetId,
+          x: bend.dx,
+          y: bend.dy,
+          floorIndex: floorIndex);
+    }
+    nodes.add(k);
+    edges.add(
+        NetEdge(id: _id('e'), fromId: k.id, toId: farId, service: service));
+    return k.id;
+  }
+
+  /// Round L — mint the bend of the run [a]–[b] of [service] at ([x], [y])
+  /// through the ONE bend rule (`bendNodeBetween`): bare, or levelled with
+  /// the higher end when both ends sit off the ceiling. Every bend this
+  /// controller creates (auto-elbow, two-click route, Straighten, Flip elbow)
+  /// comes from here.
+  NetNode _mintBend(
+      NetNode a, NetNode b, double x, double y, ServiceType service,
+      {String? id}) {
+    final project = ref.read(projectControllerProvider);
+    return bendNodeBetween(
+      id: id ?? _id('n'),
+      a: a,
+      b: b,
+      x: x,
+      y: y,
+      service: service,
+      building: project.building,
+      mounting: project.mounting,
+    );
+  }
+
+  /// Round L — STRAIGHTEN: re-route every off-square run in [edgeIds] as two
+  /// axis / 45-degree legs joined at one bend ([planStraightenRuns]), in ONE
+  /// undo step. Runs of a [lockedServices] service (the caller passes the
+  /// inert — locked / hidden — services) are left as drawn. No existing node
+  /// moves and no riser is touched. The original edge id stays on the leg at
+  /// the content-bearing end (the `to` end only when it alone carries
+  /// content); the other leg is a fresh clone (service, kind, products, hand
+  /// size), orientation preserved. Returns the applied plan, or null — and
+  /// records nothing — when there is nothing to straighten.
+  StraightenPlan? straightenRuns(
+    Set<String> edgeIds, {
+    bool allow45 = true,
+    Set<ServiceType> lockedServices = const {},
+  }) {
+    final net = state.network;
+    final plan = planStraightenPreview(edgeIds,
+        allow45: allow45, lockedServices: lockedServices);
+    if (plan.runs.isEmpty) return null;
+    final byEdge = {for (final r in plan.runs) r.edgeId: r};
+    final nodes = [...net.nodes];
+    final edges = <NetEdge>[];
+    for (final e in net.edges) {
+      final r = byEdge[e.id];
+      final a = net.nodeById(e.fromId);
+      final b = net.nodeById(e.toId);
+      if (r == null || a == null || b == null) {
+        edges.add(e);
+        continue;
+      }
+      final k = _mintBend(a, b, r.bendX, r.bendY, e.service);
+      nodes.add(k);
+      if (nodeCarriesContent(b) && !nodeCarriesContent(a)) {
+        edges
+          ..add(_cloneEdge(e, _id('e'), a.id, k.id))
+          ..add(e.copyWith(fromId: k.id));
+      } else {
+        edges
+          ..add(e.copyWith(toId: k.id))
+          ..add(_cloneEdge(e, _id('e'), k.id, b.id));
+      }
+    }
+    _commit(Network(nodes: nodes, edges: edges));
+    return plan;
+  }
+
+  /// The plan [straightenRuns] would apply to the live network (nothing is
+  /// changed) — the minimum leg is each sheet's calibration
+  /// ([straightenMinLegPx]).
+  StraightenPlan planStraightenPreview(
+    Set<String> edgeIds, {
+    bool allow45 = true,
+    Set<ServiceType> lockedServices = const {},
+  }) {
+    final project = ref.read(projectControllerProvider);
+    return planStraightenRuns(
+      state.network,
+      edgeIds: edgeIds,
+      allow45: allow45,
+      lockedServices: lockedServices,
+      minLegPxOf: (sheetId) =>
+          straightenMinLegPx(project.calibrationFor(sheetId)),
+    );
+  }
+
+  /// Round L — FLIP ELBOW: move the turning bend [bendNodeId] to the opposite
+  /// corner of its two legs (K' = A + B − K: the other L, or the other knee)
+  /// when the planner's hard constraints hold there
+  /// ([straightenRouteIsClear]); its level is re-derived by the one bend
+  /// rule. One undo step. False (nothing recorded) when the node is not a
+  /// turning bend or the opposite corner is not clear.
+  bool flipElbow(String bendNodeId) {
+    final net = state.network;
+    final k = net.nodeById(bendNodeId);
+    if (k == null ||
+        !isBendNode(net, bendNodeId) ||
+        !bendTurns(net, bendNodeId)) {
+      return false;
+    }
+    final legs = net.edgesAt(bendNodeId).toList();
+    final a = net.nodeById(
+        legs[0].fromId == bendNodeId ? legs[0].toId : legs[0].fromId);
+    final b = net.nodeById(
+        legs[1].fromId == bendNodeId ? legs[1].toId : legs[1].fromId);
+    if (a == null || b == null) return false;
+    final nx = a.x + b.x - k.x;
+    final ny = a.y + b.y - k.y;
+    final service = legs.first.service;
+    if (!straightenRouteIsClear(
+      net,
+      fromId: a.id,
+      toId: b.id,
+      service: service,
+      bendX: nx,
+      bendY: ny,
+      ignoreNodeIds: {bendNodeId},
+      ignoreEdgeIds: {legs[0].id, legs[1].id},
+    )) {
+      return false;
+    }
+    final moved = _mintBend(a, b, nx, ny, service, id: bendNodeId);
+    _commit(Network(
+      nodes: [
+        for (final n in net.nodes) n.id == bendNodeId ? moved : n,
+      ],
+      edges: net.edges,
+    ));
+    return true;
   }
 
   /// Resolve a drawn run's far endpoint to a node id, MUTATING [nodes]/[edges]:
@@ -3604,7 +3827,7 @@ class NetworkController extends Notifier<DrawingState> {
             !nodeIds.contains(e.fromId) &&
             !nodeIds.contains(e.toId))
         .toList();
-    _commit(Network(nodes: nodes, edges: edges));
+    _commit(_pruneDanglingBends(net, Network(nodes: nodes, edges: edges)));
   }
 
   // ── Multi-select transforms (rotate / mirror) ───────────────────────────────

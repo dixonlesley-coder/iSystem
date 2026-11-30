@@ -5,13 +5,13 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mechx_engine/network/network.dart';
 
-import '../../store/annotation_store.dart';
+import '../../store/canvas_modes.dart';
 import '../../store/app_state.dart' show statusMessageProvider;
 import '../../store/base_point_command_store.dart';
 import '../../store/layer_store.dart';
 import '../../store/network_store.dart';
 import '../../store/project_store.dart';
-import '../../store/reference_line_store.dart';
+import '../../store/grid_store.dart' show snapLinesProvider;
 import '../../store/selection_scope.dart';
 import '../../store/selection_store.dart';
 import '../../store/sheets_store.dart';
@@ -70,10 +70,7 @@ bool startBasePointCommand(WidgetRef ref, BasePointCommandKind kind) {
   if (ref.read(networkControllerProvider).tool != DrawTool.select) {
     net.setTool(DrawTool.select);
   }
-  ref.read(measureModeProvider.notifier).set(false);
-  ref.read(tankModeProvider.notifier).set(false);
-  ref.read(roomModeProvider.notifier).set(false);
-  ref.read(refLineModeProvider.notifier).set(false);
+  clearCanvasModes(ref.read);
   return ref.read(basePointCommandProvider.notifier).start(
         kind,
         nodeIds: scope.nodeIds,
@@ -166,7 +163,7 @@ class _BasePointOverlayState extends ConsumerState<BasePointOverlay> {
     final inert = ref.watch(inertServicesProvider);
     final ortho = ref.watch(orthoProvider);
     final snapToPlan = ref.watch(snapToPlanProvider);
-    final refLines = ref.watch(referenceLinesProvider);
+    final refLines = ref.watch(snapLinesProvider);
     final sheet = ref.watch(sheetsContentProvider).sheetById(widget.sheetId);
     final underlaySvc = ref.read(underlaySnapServiceProvider);
     final gridMpp = calibration?.metersPerPixel;

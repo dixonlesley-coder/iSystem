@@ -14,6 +14,7 @@ import 'package:mechx_engine/report/equipment_schedule.dart';
 import 'package:mechx_engine/report/sld_sheet.dart';
 
 import 'reference_drawing_loader.dart';
+import 'package:mechx_engine/report/riser_tags.dart' show RiserSystem;
 
 Future<(ProviderContainer, WidgetRef)> _load(
     WidgetTester tester, String key) async {
@@ -37,7 +38,8 @@ Future<(ProviderContainer, WidgetRef)> _load(
 }
 
 List<String> _riserTexts(WidgetRef ref) => [
-      for (final p in buildLiveRiserPages(ref, null))
+      // Consultant-draft round M — the clean-water schematic (M-201).
+      for (final p in buildLiveRiserPages(ref, RiserSystem.cleanWater))
         for (final x in p.prims)
           if (x is SldLabel) x.text,
     ];
@@ -46,8 +48,10 @@ const _note = '(auto) = sized by the app from daily demand; not entered';
 
 // Consultant-draft round G — the riser KETERANGAN note prints in the drawing
 // language (Indonesian on the default bilingual set, as every note).
+// Round N fix — the ONE '(auto)' meaning (the drawing table's
+// `autoMarkMeaning`, as G-003 and the riser legend print it).
 const _riserNote =
-    '(auto) = dihitung aplikasi dari kebutuhan harian; bukan input';
+    '(auto) = Dihitung aplikasi dari kebutuhan harian; tidak diisi';
 
 void main() {
   // Backlog W-7 — the one capacity formatter: whole litres below 1 m3, m3 to
@@ -60,7 +64,7 @@ void main() {
   final cases = <String, ({Map<String, String> schedule, Set<String> riser})>{
     'house': (
       schedule: {'TK-01': '650 L (auto)'},
-      riser: {'TK-01 Roof tank · 650 L (auto)', 'Tangki atap: 650 L (auto)'},
+      riser: {'TK-01 Tangki atap · 650 L (auto)', 'Tangki atap: 650 L (auto)'},
     ),
     'shophouse': (
       schedule: {
@@ -69,13 +73,13 @@ void main() {
         'TK-05': '500 L (auto)', 'TK-06': '250 L (auto)',
       },
       riser: {
-        'TK-01 Ground tank · 500 L (auto)',
-        'TK-02 Roof tank · 250 L (auto)',
+        'TK-01 Tangki bawah · 500 L (auto)',
+        'TK-02 Tangki atap · 250 L (auto)',
       },
     ),
     'office': (
       schedule: {'TK-01': '10 m3 (auto)', 'TK-02': 'capacity not set'},
-      riser: {'TK-01 Ground tank · 10 m3 (auto)', 'Tangki bawah: 10 m3 (auto)'},
+      riser: {'TK-01 Tangki bawah · 10 m3 (auto)', 'Tangki bawah: 10 m3 (auto)'},
     ),
   };
   for (final MapEntry(:key, :value) in cases.entries) {

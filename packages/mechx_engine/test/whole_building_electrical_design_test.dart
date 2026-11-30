@@ -58,6 +58,7 @@ import 'package:mechx_engine/electrical/model.dart';
 import 'package:mechx_engine/electrical/panel_results.dart';
 import 'package:mechx_engine/electrical/sizing.dart';
 import 'package:mechx_engine/electrical/sources.dart';
+import 'package:mechx_engine/report/drawing_strings.dart';
 import 'package:mechx_engine/report/electrical_sld_drawing.dart';
 import 'package:mechx_engine/standards/puil.dart';
 import 'package:mechx_engine/units.dart';
@@ -1412,7 +1413,18 @@ void main() {
       }
       // The TOTAL footer carries the demand + the honest imbalance figure
       // (2.8 % since Round 48's rotation search — group 3 derives it).
-      expect(texts.where((t) => t.contains('TOTAL')).single,
+      // (Round N-2 — English on an English set; the default, bilingual set
+      // prints the Indonesian word for the same solved figure.)
+      final textsEn = buildElectricalPanelDetail(
+              project: project,
+              result: sys,
+              panelId: 'mdp',
+              language: DrawingLanguage.english)
+          .prims
+          .whereType<SldLabel>()
+          .map((l) => l.text)
+          .toList();
+      expect(textsEn.where((t) => t.contains('TOTAL')).single,
           contains('imbalance 2.8%'));
     });
 
@@ -1433,7 +1445,10 @@ void main() {
 
     test('the overview shows all 7 boards, EP-1 in the essential colour', () {
       final ov = buildElectricalOverview(
-          project: project, result: sys, sourceChain: true);
+          project: project,
+          result: sys,
+          sourceChain: true,
+          language: DrawingLanguage.english);
       final labels = ov.prims.whereType<SldLabel>().toList();
       for (final p in project.panels) {
         expect(labels.where((l) => l.text.contains(p.name)), isNotEmpty,
@@ -1526,6 +1541,7 @@ void main() {
           for (final e in advanced.fault.circuits.entries)
             e.key: e.value.breakerKa,
         },
+        language: DrawingLanguage.english,
       );
       final devices = sheet.prims
           .whereType<SldLabel>()

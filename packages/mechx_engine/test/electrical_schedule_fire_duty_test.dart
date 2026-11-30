@@ -18,6 +18,7 @@ import 'package:mechx_engine/electrical/compute.dart';
 import 'package:mechx_engine/electrical/load_kind.dart';
 import 'package:mechx_engine/electrical/model.dart';
 import 'package:mechx_engine/electrical/panel_results.dart';
+import 'package:mechx_engine/report/drawing_strings.dart';
 import 'package:mechx_engine/report/electrical_sld_drawing.dart';
 import 'package:mechx_engine/standards/puil.dart';
 import 'package:mechx_engine/units.dart';
@@ -86,7 +87,7 @@ const _token = ' · no-OL trip (fire)';
 void main() {
   final sys = computeSystem(p, _project);
   final sheet =
-      buildElectricalPanelDetail(project: _project, result: sys, panelId: 'EP');
+      buildElectricalPanelDetail(project: _project, result: sys, panelId: 'EP', language: DrawingLanguage.english);
   final labels = sheet.prims.whereType<SldLabel>().map((l) => l.text).toList();
 
   test('the schedule prints the fire-duty token on the life-safety pump ways',
@@ -169,7 +170,7 @@ void main() {
       ],
     );
     final plainSheet = buildElectricalPanelDetail(
-        project: plain, result: computeSystem(p, plain), panelId: 'EP');
+        project: plain, result: computeSystem(p, plain), panelId: 'EP', language: DrawingLanguage.english);
     expect(
       plainSheet.prims.whereType<SldLabel>().where((l) => l.text.contains('no-OL')),
       isEmpty,

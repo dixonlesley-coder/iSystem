@@ -23,6 +23,7 @@ import 'package:mechx_engine/electrical/load_kind.dart';
 import 'package:mechx_engine/electrical/model.dart';
 import 'package:mechx_engine/electrical/sources.dart';
 import 'package:mechx_engine/electrical/supply_design.dart';
+import 'package:mechx_engine/report/drawing_strings.dart';
 import 'package:mechx_engine/report/electrical_sld_drawing.dart';
 import 'package:mechx_engine/standards/puil.dart';
 import 'package:mechx_engine/units.dart';
@@ -79,7 +80,7 @@ void main() {
 
       test('vertical spine: a transformer + LV section per section, N.O.',
           () {
-        final spine = buildElectricalSourceSpine(project: pr, result: sys);
+        final spine = buildElectricalSourceSpine(project: pr, result: sys, language: DrawingLanguage.english);
         final t = _texts(spine).toList();
         expect(t.where((x) => x.startsWith('TX-1 ')), hasLength(1));
         expect(t.where((x) => x.startsWith('TX-2 ')), hasLength(1));
@@ -87,6 +88,7 @@ void main() {
         // Never one paralleled-bank glyph on one LV main.
         expect(t.any((x) => x.startsWith('TRANSFORMER')), isFalse);
         expect(t, isNot(contains('PANEL UTAMA TEGANGAN RENDAH')));
+        expect(t, isNot(contains('LOW-VOLTAGE MAIN PANEL')));
         expect(spine.legend.map((e) => e.code), contains('N.O.'));
         // Two separate transformer columns.
         expect(_txColumn(spine, 1), lessThan(_txColumn(spine, 2)));
@@ -94,7 +96,7 @@ void main() {
 
       test('horizontal canvas spine: section rows + N.O. + fed boards', () {
         final spine = buildElectricalSourceSpine(
-            project: pr, result: sys, horizontal: true);
+            project: pr, result: sys, horizontal: true, language: DrawingLanguage.english);
         final t = _texts(spine).toList();
         expect(t, containsAll(['LVMDP-1', 'LVMDP-2', 'N.O.']));
         expect(t.where((x) => x.startsWith('TRAFO-')), hasLength(2));
@@ -106,7 +108,7 @@ void main() {
         final sections = serviceSectionOfRoot(pr, sys);
         expect(sections.values.toSet(), {0, 1});
         final overview = buildElectricalOverview(
-            project: pr, result: sys, sourceChain: true);
+            project: pr, result: sys, sourceChain: true, language: DrawingLanguage.english);
         final cols = [_txColumn(overview, 1), _txColumn(overview, 2)];
         final lvTop = _labels(overview)
             .firstWhere((l) => l.text.startsWith('TX-1'))
@@ -122,7 +124,7 @@ void main() {
         }
         expect(overview.legend.map((e) => e.code), contains('N.O.'));
         final riser =
-            buildElectricalRiser(project: pr, result: sys, sourceChain: true);
+            buildElectricalRiser(project: pr, result: sys, sourceChain: true, language: DrawingLanguage.english);
         expect(_texts(riser), containsAll(['LV SECTION 1', 'LV SECTION 2']));
       });
 
@@ -141,7 +143,7 @@ void main() {
         expect(ol.edges.where((e) => e.to == 'bus-s2' && e.label == 'TX-2'),
             hasLength(1));
         expect(ol.interlocks.map((i) => i.id), contains('il-coupler-2'));
-        final sheet = buildPowerOneLineSheet(ol);
+        final sheet = buildPowerOneLineSheet(ol, language: DrawingLanguage.english);
         // Drawn as an OPEN tie between the two section boards on one row
         // (never as a feeder), keyed in the legend.
         expect(_texts(sheet), containsAll(['N.O.', 'TX-2']));
@@ -169,7 +171,7 @@ void main() {
     }
     expect(load.values.reduce(math.max),
         closeTo(minimalMaxSectionLoad(loads, 3), 1e-6));
-    final spine = buildElectricalSourceSpine(project: pr, result: sys);
+    final spine = buildElectricalSourceSpine(project: pr, result: sys, language: DrawingLanguage.english);
     expect(_texts(spine).where((t) => t == 'N.O.'), hasLength(2));
     expect(_texts(spine), contains('LV SECTION 3'));
   });
@@ -202,7 +204,7 @@ void main() {
     expect(serviceSectionOfRoot(pr, sys), isEmpty);
     for (final horizontal in [false, true]) {
       final spine = buildElectricalSourceSpine(
-          project: pr, result: sys, horizontal: horizontal);
+          project: pr, result: sys, horizontal: horizontal, language: DrawingLanguage.english);
       expect(_texts(spine), isNot(contains('N.O.')));
       expect(spine.legend.map((e) => e.code), isNot(contains('N.O.')));
     }

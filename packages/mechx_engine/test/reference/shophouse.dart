@@ -11,17 +11,24 @@
 // sub-boards on L1 / L2 / L3. No hot water, fire or ducts. Pure Dart (no Flutter import): the
 // engine suite and the app suite (relative import) build exactly this.
 //
-// GEOMETRY. Calibration is 0.02 m/px on all three sheets (50 px = 1 m). One
-// unit is built by [_unit] in local pixels and replicated with a +300 px
-// (6.0 m) x-offset per unit and an id suffix `_A` / `_B` / `_C`, so the
-// three units are identical up to that translation. Every RUN's straight
-// pixel span x 0.02 is the spec length EXACTLY: the fill / distribution
-// trunks, the stack outfall and the rainwater runs are axis-aligned on
-// integer pixels; a WC / LAV / KS0 is BOTH the end of a cold branch from its
-// floor's `B` AND the start of a drain to its floor's `D`, so it sits on the
-// INTERSECTION of the two circles ([_onCircles], as in the house). Each unit
-// stays inside its own 300 px band (local x in [0, 300)); the long runs go
-// along y (the shophouse depth). Risers share x/y on their floors.
+// GEOMETRY (round L, 2026-11-28 — the SQUARE drawing). Calibration is
+// 0.02 m/px on all three sheets (50 px = 1 m). Topology and each run's
+// developed length are the specification. No position is typed in this
+// file: `squareNetwork` places every node and draws every run from the
+// proven layout table `shophouseSquareSheets()` (`square_layouts.dart`), so
+// every leg lies on an axis or a 45-degree diagonal and every run's
+// DEVELOPED length x 0.02 is the spec length. One unit is authored once and
+// repeated every 300 px (6.0 m) with the id suffix `_A` / `_B` / `_C`, so
+// the three units are identical up to that translation. The fill and
+// distribution trunks, the stack outfall and the rainwater runs are
+// straight on axis. A WC / LAV / KS0 is BOTH the end of a cold branch from
+// its floor's `B` AND the start of a drain to its floor's `D` (1.5 m east
+// of B); it is placed by the leg solve (`squareMeet`) on one-bend runs: 4
+// bends a floor plus the kitchen sink's two = 14 a unit, 42 in all. Only
+// the KS0 drain has a 45-degree leg. A bend is a bare node
+// `<from>_<to>_k1` minted by the ONE bend rule (`bendNodeBetween`, via
+// `bentRun`); the run's edge id stays on the leg touching the fixture, the
+// other leg is `<id>_a`. Risers share x/y on their floors.
 //
 // SHARED FIXTURE NODES. One fixture node carries both its cold-water branch
 // and its drainage branch (the model keys services per EDGE, not per node).
@@ -31,8 +38,6 @@
 // the room is described here as plain data ([kShophouseRooms]) and the app
 // test draws it through the real `roomAreasProvider` intents.
 library;
-
-import 'dart:math' as math;
 
 import 'package:mechx_engine/electrical/load_kind.dart';
 import 'package:mechx_engine/electrical/model.dart';
@@ -44,6 +49,8 @@ import 'package:mechx_engine/standards/ventilation.dart' show RoomType;
 import 'package:mechx_engine/units.dart';
 
 import 'reference_building.dart';
+import 'square_layouts.dart';
+import 'square_network.dart';
 
 export 'reference_building.dart';
 
@@ -118,25 +125,6 @@ const List<ShophouseRoom> kShophouseRooms = [
   ),
 ];
 
-/// The point at distance [ra] px from [a] AND [rb] px from [b] (two circles'
-/// intersection) nearest [near] — all in un-offset drawing pixels.
-(double, double) _onCircles((double, double) a, double ra, (double, double) b,
-    double rb, (double, double) near) {
-  final dx = b.$1 - a.$1, dy = b.$2 - a.$2;
-  final d = math.sqrt(dx * dx + dy * dy);
-  final along = (ra * ra - rb * rb + d * d) / (2 * d);
-  final h = math.sqrt(math.max(0, ra * ra - along * along));
-  final mx = a.$1 + along * dx / d, my = a.$2 + along * dy / d;
-  final p1 = (mx + h * dy / d, my - h * dx / d);
-  final p2 = (mx - h * dy / d, my + h * dx / d);
-  double dist((double, double) p) =>
-      math.sqrt(math.pow(p.$1 - near.$1, 2) + math.pow(p.$2 - near.$2, 2));
-  return dist(p1) <= dist(p2) ? p1 : p2;
-}
-
-/// Metres → pixels at the shophouse calibration.
-double _px(double meters) => meters / kShopMetersPerPixel;
-
 /// Edge id convention: `e_<svc>_<from>_<to>` (suffixed node ids).
 NetEdge _edge(ServiceType s, String from, String to,
     {EdgeKind kind = EdgeKind.run}) {
@@ -155,25 +143,13 @@ NetEdge _edge(ServiceType s, String from, String to,
       kind: kind);
 }
 
-/// The local (un-offset, un-suffixed) layout of one unit, in pixels.
-/// Distribution trunk per floor: A (down-riser) at (90,-150) → B at
-/// (190,-150) = 100 px = 2.0 m (east); the floor's drainage junction D at
-/// (190,-40) = 110 px (2.2 m) south of B — inside the [0.5, 2.5] m window the
-/// WC circles (1.0 / 1.5 m) and the [2, 6] m window the KS0 circles
-/// (4.0 / 2.0 m) need.
-const _a = (90.0, -150.0);
-const _b = (190.0, -150.0);
-const _d = (190.0, -40.0);
-final _wc = _onCircles(_b, _px(1.0), _d, _px(1.5), (160, -110)); // west
-final _lav = _onCircles(_b, _px(1.5), _d, _px(1.5), (240, -95)); // east
-final _ks = _onCircles(_b, _px(4.0), _d, _px(2.0), (130, 40)); // west
-
-/// One unit's nodes + edges, suffixed `_<u>` and shifted [dx] px east.
-(List<NetNode>, List<NetEdge>) _unit(String u, double dx) {
+/// One unit's nodes + edges, suffixed `_<u>`.
+(List<NetNode>, List<NetEdge>) _unit(String u) {
   String id(String base) => shopId(base, u);
+  // Positions are not typed here: `squareNetwork` places every node from
+  // the layout table (`shophouseSquareSheets()`).
   NetNode node(
-    String base,
-    (double, double) at, {
+    String base, {
     required int floor,
     NodeRole role = NodeRole.main,
     NodeComponent? component,
@@ -183,8 +159,8 @@ final _ks = _onCircles(_b, _px(4.0), _d, _px(2.0), (130, 40)); // west
       NetNode(
         id: id(base),
         sheetId: _sheetByFloor[floor],
-        x: at.$1 + _ox + dx,
-        y: at.$2 + _oy,
+        x: 0,
+        y: 0,
         floorIndex: floor,
         role: component?.role ?? (fixture != null ? NodeRole.fixture : role),
         component: component,
@@ -194,38 +170,38 @@ final _ks = _onCircles(_b, _px(4.0), _d, _px(2.0), (130, 40)); // west
 
   final nodes = <NetNode>[
     // ── Lantai 1 (floor 0): mains entry, ground tank, transfer pump ───────
-    node('WM', (40, 250), floor: 0, component: NodeComponent.waterMeter),
-    node('GT', (40, 100), floor: 0, component: NodeComponent.groundTank),
-    node('TP', (40, 50), floor: 0, component: NodeComponent.pump),
-    node('U0', (40, 0), floor: 0),
+    node('WM', floor: 0, component: NodeComponent.waterMeter),
+    node('GT', floor: 0, component: NodeComponent.groundTank),
+    node('TP', floor: 0, component: NodeComponent.pump),
+    node('U0', floor: 0),
     // ── Fill riser U0 → U1 → U2, roof tank + booster on Lantai 3 ──────────
-    node('U1', (40, 0), floor: 1),
-    node('U2', (40, 0), floor: 2),
-    node('RT', (40, -100), floor: 2, component: NodeComponent.roofTank),
-    node('BS', (40, -150), floor: 2, component: NodeComponent.boosterSet),
+    node('U1', floor: 1),
+    node('U2', floor: 2),
+    node('RT', floor: 2, component: NodeComponent.roofTank),
+    node('BS', floor: 2, component: NodeComponent.boosterSet),
     // ── Distribution: A (down-riser) → B → WC / LAV per floor ─────────────
     for (final f in [2, 1, 0]) ...[
-      node('A$f', _a, floor: f),
-      node('B$f', _b, floor: f),
-      node('WC$f', _wc,
+      node('A$f', floor: f),
+      node('B$f', floor: f),
+      node('WC$f',
           floor: f, fixture: PlumbingFixture.waterClosetFlushTank),
-      node('LAV$f', _lav, floor: f, fixture: PlumbingFixture.lavatory),
-      node('D$f', _d, floor: f),
+      node('LAV$f', floor: f, fixture: PlumbingFixture.lavatory),
+      node('D$f', floor: f),
     ],
-    node('KS0', _ks, floor: 0, fixture: PlumbingFixture.kitchenSink),
-    node('OUT', (190, 360), floor: 0), // D0 -> OUT = 400 px = 8.0 m (south)
-    node('VTR', _d, floor: 2), // vent terminal above D2 (a riser)
+    node('KS0', floor: 0, fixture: PlumbingFixture.kitchenSink),
+    node('OUT', floor: 0), // D0 -> OUT = 400 px = 8.0 m (south)
+    node('VTR', floor: 2), // vent terminal above D2 (a riser)
     // ── Rainwater: roof drain → leader → downpipe → collector ─────────────
-    node('RD', (260, 100),
+    node('RD',
         floor: 2, component: NodeComponent.roofDrain, roofAreaM2: 80),
-    node('RW2', (260, 150), floor: 2), // RD -> RW2 = 50 px = 1.0 m
-    node('RW1', (260, 150), floor: 1),
-    node('RW0', (260, 150), floor: 0),
-    node('RWOUT', (260, 400), floor: 0), // RW0 -> RWOUT = 250 px = 5.0 m
+    node('RW2', floor: 2), // RD -> RW2 = 50 px = 1.0 m
+    node('RW1', floor: 1),
+    node('RW0', floor: 0),
+    node('RWOUT', floor: 0), // RW0 -> RWOUT = 250 px = 5.0 m
     // ── Unit A only: TWO cassette ACs inside the retail room ──────────────
     if (u == 'A') ...[
-      node('AC0', (125, -50), floor: 0, component: NodeComponent.acCassette),
-      node('AC1', (125, 250), floor: 0, component: NodeComponent.acCassette),
+      node('AC0', floor: 0, component: NodeComponent.acCassette),
+      node('AC1', floor: 0, component: NodeComponent.acCassette),
     ],
   ];
 
@@ -275,16 +251,29 @@ final _ks = _onCircles(_b, _px(4.0), _d, _px(2.0), (130, 40)); // west
   return (nodes, edges);
 }
 
+/// The building levels.
+const BuildingLevels kShopLevels = BuildingLevels([
+  Floor('Lantai 1', Length(4.0)),
+  Floor('Lantai 2', Length(4.0)),
+  Floor('Lantai 3', Length(4.0)),
+]);
+
 /// The shophouse row's mechanical network (units A, B, C).
 Network buildShophouseNetwork() {
   final nodes = <NetNode>[];
   final edges = <NetEdge>[];
   for (var i = 0; i < kShopUnits.length; i++) {
-    final (n, e) = _unit(kShopUnits[i], i * kShopUnitPitchPx);
+    final (n, e) = _unit(kShopUnits[i]);
     nodes.addAll(n);
     edges.addAll(e);
   }
-  return Network(nodes: nodes, edges: edges);
+  // Round L — drawn on the proven square layout: positions and bends come
+  // from `shophouseSquareSheets()`; the coordinates above only name the spec.
+  return squareNetwork(
+      nodes: nodes,
+      edges: edges,
+      sheets: shophouseSquareSheets(),
+      building: kShopLevels);
 }
 
 /// One way with the load kind's defaults (cos φ / demand factor from
@@ -380,11 +369,7 @@ ElectricalProject buildShophouseElectrical() => ElectricalProject(
 /// Reference building 2 — the shophouse row.
 ReferenceBuilding buildShophouse() => ReferenceBuilding(
       name: 'Reference 2 - Shophouse row',
-      building: const BuildingLevels([
-        Floor('Lantai 1', Length(4.0)),
-        Floor('Lantai 2', Length(4.0)),
-        Floor('Lantai 3', Length(4.0)),
-      ]),
+      building: kShopLevels,
       sheets: const [
         ReferenceSheet(id: kShopSheetL1, name: 'Lantai 1', floorIndex: 0),
         ReferenceSheet(id: kShopSheetL2, name: 'Lantai 2', floorIndex: 1),

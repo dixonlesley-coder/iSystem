@@ -14,6 +14,7 @@
 /// the Supreme datasheet before a quotation relies on it.
 library;
 
+import '../report/drawing_strings.dart' show drawingCableFamilyDescription;
 import '../standards/puil.dart' show ConductorInsulation;
 import 'load_kind.dart' show LoadKind;
 
@@ -68,12 +69,9 @@ String defaultCableFamily(LoadKind? kind) => switch (kind) {
 /// the large-earth conductor the schedule tokens. An unknown family degrades to
 /// a generic label (never blank). A drafting-office description, not an
 /// engineering value — no `// VERIFY`.
-String cableFamilyDescription(String family) => switch (family) {
-      'NYY' => 'Power cable, PVC 0.6/1 kV (feeders / sub-mains)',
-      'NYM' => 'Sheathed cable, PVC 300/500 V (final circuits)',
-      'NYA' => 'Single-core, PVC 450/750 V (in conduit)',
-      'NYAF' => 'Flexible single-core, PVC (panel wiring)',
-      'FRC' => 'Fire-resistant cable, 90 C class (life-safety)',
-      'BC' => 'Bare copper conductor (earthing)',
-      _ => 'Cable construction ($family)',
-    };
+///
+/// Consultant-draft round N-2 — the ONE source is the drawing string table
+/// (`kDrawingCableFamilyDescriptions`, Indonesian + English); this returns
+/// its English side, byte for byte the text it always returned.
+String cableFamilyDescription(String family) =>
+    drawingCableFamilyDescription(family).$2;

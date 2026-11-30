@@ -8,6 +8,7 @@ import 'package:mechx_engine/electrical/panel_results.dart'
     show ElectricalSystemResult;
 import 'package:mechx_engine/geometry/building.dart';
 import 'package:mechx_engine/network/network.dart';
+import 'package:mechx_engine/report/drawing_strings.dart';
 import 'package:mechx_engine/report/electrical_pagination.dart';
 import 'package:mechx_engine/report/electrical_sld_drawing.dart';
 import 'package:mechx_engine/report/equipment_schedule.dart';
@@ -340,12 +341,12 @@ void main() {
       final t = tower.buildTower();
       final tr = solveRef(t);
       final ov = buildElectricalOverview(
-          project: t.electrical, result: tr, sourceChain: true);
+          project: t.electrical, result: tr, sourceChain: true, language: DrawingLanguage.english);
       expect(labels(ov).any((x) => x.startsWith('PLN MV STATION 20 kV')),
           isTrue);
       final h = house.buildHouse();
       final hv = buildElectricalOverview(
-          project: h.electrical, result: solveRef(h), sourceChain: true);
+          project: h.electrical, result: solveRef(h), sourceChain: true, language: DrawingLanguage.english);
       expect(labels(hv).any((x) => RegExp(r'\bkV\b').hasMatch(x)), isFalse);
     });
 
@@ -353,22 +354,22 @@ void main() {
         'supply head on E-301 and E-401, only when the judge fires', () {
       final h = house.buildHouse();
       final hr = solveRef(h);
-      final note = supplyCapacityShortfallNote(h.electrical, hr);
+      final note = supplyCapacityShortfallNote(h.electrical, hr, language: DrawingLanguage.english);
       expect(note, isNotNull);
       final cap = h.electrical.supplyCapacityVa!.inKilovoltAmperes;
       expect(note, contains('> DECLARED ${cap.toStringAsFixed(1)} kVA'));
       final ov = buildElectricalOverview(
-          project: h.electrical, result: hr, sourceChain: true);
+          project: h.electrical, result: hr, sourceChain: true, language: DrawingLanguage.english);
       expect(labels(ov), contains('RAISE THE SUBSCRIBED DAYA'));
       final riser = buildElectricalRiser(
           project: h.electrical,
           result: hr,
           building: h.building,
-          sourceChain: true);
+          sourceChain: true, language: DrawingLanguage.english);
       expect(labels(riser), contains('RAISE THE SUBSCRIBED DAYA'));
       // The tower declares no shortfall: nothing printed.
       final t = tower.buildTower();
-      expect(supplyCapacityShortfallNote(t.electrical, solveRef(t)), isNull);
+      expect(supplyCapacityShortfallNote(t.electrical, solveRef(t), language: DrawingLanguage.english), isNull);
     });
 
     test('(iii) a tank without capacity prints a dash + ONE footnote', () {

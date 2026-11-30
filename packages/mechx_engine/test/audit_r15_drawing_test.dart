@@ -9,6 +9,7 @@
 //                        fourth gate-valve bow-tie.
 import 'package:mechx_engine/geometry/building.dart';
 import 'package:mechx_engine/network/network.dart';
+import 'package:mechx_engine/report/drawing_strings.dart';
 import 'package:mechx_engine/report/mechanical_sld_drawing.dart';
 import 'package:mechx_engine/report/riser_tags.dart';
 import 'package:mechx_engine/report/sld_sheet.dart';
@@ -170,6 +171,7 @@ void main() {
             id: 'e', fromId: 'wm', toId: 'f', service: ServiceType.coldWater),
       ]);
       final s = buildMechanicalRiserSld(
+        language: DrawingLanguage.english,
         network: net,
         sizing: const <String, EdgeSizing>{},
         building: const BuildingLevels([Floor('G', Length(3.5))]),

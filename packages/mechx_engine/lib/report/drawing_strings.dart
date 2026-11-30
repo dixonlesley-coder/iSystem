@@ -26,6 +26,13 @@ library;
 import '../network/network.dart'
     show NodeComponent, NodeComponentInfo, ServiceType;
 
+// Consultant-draft round N-1 — the table's families live in part files and
+// are spread into [kDrawingText] (one [DwgText] enum, here).
+part 'drawing_strings_electrical.dart';
+part 'drawing_strings_riser.dart';
+part 'drawing_strings_misc.dart';
+part 'drawing_strings_details.dart';
+
 /// The language an issued drawing set prints in.
 enum DrawingLanguage {
   indonesian('id'),
@@ -82,6 +89,24 @@ enum DwgText {
   titleDetailTypical,
   titleElectricalLayout,
   titleMechanicalRiser,
+  // Consultant-draft round M — the per-system riser schematics.
+  titleRiserCleanWater,
+  titleRiserCleanHotWater,
+  titleRiserWasteVent,
+  titleRiserRainwater,
+  titleRiserFire,
+  titleRiserHvac,
+  titleRiserOverview,
+  statusOverviewNotIssued,
+  // Consultant-draft round M — the schematic riser's level tags.
+  levelRoof,
+  levelPlantSuffix, // {name}
+  levelFallback, // {n}
+  partOf, // {n} {m}
+  plantBand,
+  branchesHeader,
+  legendTakeOff,
+  legendLevelDatum,
   titleElectricalSld,
   titleBuildingSingleLine,
   titleElectricalRiser,
@@ -92,12 +117,20 @@ enum DwgText {
   titleDrawingList,
   titleGeneralNotes,
   titleGeneral,
+  titleLegendSheet,
+  titleGeneralNotesSheet,
+  notesSheetOf, // {i} {n}
   // ── Plan legend notes ─────────────────────────────────────────────────────
   noteCentreline, // {where}
   noteSprinklerHeads, // {k} {hazard}
   noteDrainFall, // {slope}
   noteBreakMark,
   noteTypical,
+  // Round K — setting-out.
+  settingOutNote,
+  settingOutLegend,
+  roomDefault,
+  gridLineLegend,
   // ── Riser feed notes ──────────────────────────────────────────────────────
   feedUpfeed,
   feedUpfeedDetailed,
@@ -139,15 +172,345 @@ enum DwgText {
   legendEquipment,
   legendMarkers,
   legendCables,
+  legendFixtures,
+  legendElectrical,
   markerRiserUp,
   markerRiserDown,
   markerFlow,
+  markerRiserId,
   markerFixture,
+  // ── Round N-2: the electrical single-line family ───────────────────────────
+  elColWay,
+  elColDevice,
+  elColConductor,
+  elColLoad,
+  elColRemarks,
+  elIncomerLine,
+  elSystem3ph,
+  elSystem1ph,
+  elOverRange,
+  elNeeds,
+  elEssentialMark,
+  elWaysFirst,
+  elWaysContinued,
+  elNoOlTrip,
+  elClipped,
+  elLeads,
+  elKwhDirect,
+  elSpare,
+  elTotal,
+  elConnected,
+  elDemandHead,
+  elSheets,
+  elImbalance,
+  elSupplyNote,
+  elCodeEssential,
+  elCodeNormal,
+  elCodeSource,
+  elCodeEarth,
+  elCodeBoard,
+  elCodeCurve,
+  elLgEssentialBoard,
+  elLgMcb,
+  elLgMccb,
+  elLgAcb,
+  elLgCurveB,
+  elLgCurveC,
+  elLgCurveD,
+  elLgVd,
+  elLgIz,
+  elLgZs,
+  elLgDiv,
+  elLgTotals,
+  elLgDf,
+  elLgStandby,
+  elLgCap,
+  elLgKa,
+  elLgKaShort,
+  elLgIcs100,
+  elLgKwhDirect,
+  elLgMeters,
+  elLgCt,
+  elLgRcd,
+  elLgRcdS,
+  elLgPvc,
+  elLgTray,
+  elStarterDol,
+  elStarterStarDelta,
+  elStarterReversing,
+  elStarterSoft,
+  elStarterVfd,
+  elStarterAts,
+  elStarterPump,
+  elLgSourceMv,
+  elLgSource,
+  elLgEarth,
+  elLgCoupler,
+  elLgNormalSupply,
+  elLgEssentialSupply,
+  elLgFfl,
+  elLgAts,
+  elLgCos,
+  elLgSupplySource,
+  elLgGenerator,
+  elLgBoard,
+  elLgTx,
+  elLgCapBank,
+  elWarnDemand,
+  elWarnPhase,
+  elWarnRaise,
+  elSrcPlnMv,
+  elSrcGenset,
+  elSrcGensetCompact,
+  elSrcSolar,
+  elGensetKva,
+  elGenModeStandby,
+  elGenModePrime,
+  elTransferTo,
+  elBacks,
+  elBattery,
+  elBatteryKwh,
+  elAutonomy,
+  elChemLeadAcid,
+  elSolarKwp,
+  elTransformer,
+  elTransformerKva,
+  elTrafo,
+  elTrafoKva,
+  elMvMainName,
+  elMvMainSub,
+  elLvMainName,
+  elLvMainSub,
+  elLvSection,
+  elLvSectionSub,
+  elFeeds,
+  elCapBank,
+  elApfcRecommended,
+  elCapInstalledPlusRec,
+  elCapCompactPlusRec,
+  elApfcCompact,
+  elFeederTableTitle,
+  elColPanel,
+  elColFeeder,
+  elTypical,
+  elTier,
+  elMore,
+  elNoPanelAbove,
+  elNoPanelBelow,
+  titleElectricalSingleLine,
+  titleSingleLine,
+  untitledProject,
+  p1SourcesPresent,
+  p1NoSources,
+  p1PlnUtility,
+  p1Genset,
+  p1Battery,
+  p1GensetSupply,
+  p1PvSupply,
+  p1LvSection,
+  p1PhMvSupply,
+  p1PhMvMain,
+  p1PhMvViaTx,
+  p1PhVoltsLv,
+  p1PhDemand,
+  p1PhGensetBasis,
+  p1PhStartDip,
+  p1PhOver,
+  p1PhManualChangeover,
+  p1PhTransferSwitch,
+  p1PhMains,
+  p1PhNormal,
+  p1PhSectioned,
+  p1PhRec,
+  p1PhAcGrid,
+  p1PhCharge,
+  p1PhHvFuse,
+  p1PhMvCbRelay,
+  // ── Round N-3: the mechanical riser family ────────────────────────────────
+  rsGroundTank,
+  rsRoofTank,
+  rsBoosterPump,
+  rsTransferPump,
+  rsHwrPump,
+  rsPumpSetDetail,
+  rsDetailWaterMeter,
+  rsDetailPrvSet,
+  rsDetailFloorDrain,
+  rsDetailVtr,
+  rsToDrain,
+  rsMoreTypes, // {n}
+  rsFixture,
+  rsFxUrinal,
+  rsFxLavatory,
+  rsFxShower,
+  rsFxBathtub,
+  rsFxSink,
+  rsFxHoseBibb,
+  rsLgHwr,
+  rsLgPpr,
+  rsLgPvc,
+  rsLgCi,
+  rsLgHdpe,
+  rsLgBs,
+  rsLgGi,
+  rsLgGravity,
+  rsLgBooster,
+  rsLgTransfer,
+  rsLgGateValve,
+  rsLgUnion,
+  rsLgCheckValve,
+  rsLgStrainer,
+  rsLgPrv,
+  rsLgWaterMeter,
+  rsLgAirVent,
+  rsLgFlexJoint,
+  rsLgFloorDrain,
+  rsLgCleanout,
+  rsLgVtr,
+  rsLgRiserTag,
+  autoMarkMeaning,
+  // ── Round N-4: counter, plan tags, stamps, electrical layout ──────────────
+  tbSheetOf, // {i} {n}
+  sheetLine, // {c}
+  tagDrop, // {m}
+  detailTypicalName, // {floors}
+  warnOverlap, // {n}
+  warnBelowMinPt, // {pt} {min}
+  elPlanTo, // {board}
+  elPlanFrom, // {board}
+  elPlanCable,
+  elPlanUnplacedPanel, // {name}
+  elPlanUnplacedLoadsHere, // {n}
+  elPlanUnplacedLoadsNowhere, // {n}
+  elPlanFeederOtherSheet, // {name}
+  // ── Round N-5: the cover register and discipline line, G-004 groups ──────
+  coverAddress,
+  coverOwner,
+  coverClient,
+  coverConsultant,
+  coverDrawingNo,
+  coverRevision,
+  coverIssueStatus,
+  coverDate,
+  coverDrawingCount,
+  coverPreparedBy,
+  coverDiscipline,
+  gnGroupGeneral,
+  gnGroupPlumbing,
+  gnGroupDrainage,
+  gnGroupFire,
+  gnGroupHvac,
+  gnGroupElectrical,
+  gnGroupProject,
+  // ── Round P: typical installation details (M-701 / E-701) ────────────────
+  titleTypicalDetailsMech,
+  titleTypicalDetailsElec,
+  tdSheetNote,
+  gnTypicalDetails, // {sheets}
+  tdNotToScale,
+  tdPerSpec,
+  tdDimensions,
+  // Pipe hangers and supports.
+  tdPipeHangerTitle,
+  tdPipeHangerSlab,
+  tdPipeHangerRod,
+  tdPipeHangerClevis,
+  tdPipeHangerPipe,
+  tdPipeHangerTrapeze,
+  tdPipeHangerSaddle,
+  tdPipeHangerUBolt,
+  tdPipeHangerDimS,
+  tdPipeHangerDimR,
+  // Sleeve and fire stop.
+  tdSleeveTitle,
+  tdSleeveSlab,
+  tdSleeveSleeve,
+  tdSleeveFireStop,
+  tdSleeveClamp,
+  tdSleeveRiser,
+  tdSleeveWall,
+  tdSleeveDimA,
+  tdSleeveDimB,
+  tdDrainTitle,
+  tdDrainGrate,
+  tdDrainFall,
+  tdDrainMembrane,
+  tdDrainSlab,
+  tdDrainTrap,
+  tdDrainCleanout,
+  tdDrainPipe,
+  tdDrainDimT,
+  tdPumpTitle,
+  tdPumpGateValve,
+  tdPumpStrainer,
+  tdPumpFlex,
+  tdPumpReducer,
+  tdPumpCheckValve,
+  tdPumpGauge,
+  tdPumpPump,
+  tdPumpBase,
+  tdFireTitle,
+  tdFireOsyValve,
+  tdFireReducer,
+  tdFirePump,
+  tdFireCheckValve,
+  tdFireReliefValve,
+  tdFireTestHeader,
+  tdFireJockey,
+  tdTankTitle,
+  tdTankInlet,
+  tdTankOverflow,
+  tdTankVent,
+  tdTankManhole,
+  tdTankLevelSwitch,
+  tdTankOutlet,
+  tdTankDrain,
+  tdTankPlinth,
+  tdTankDimG,
+  tdTankDimO,
+  tdHydrantTitle,
+  tdHydrantCabinet,
+  tdHydrantReel,
+  tdHydrantNozzle,
+  tdHydrantValve,
+  tdHydrantPipe,
+  tdHydrantFloor,
+  tdHydrantDimH,
+  tdSprinklerTitle,
+  tdSprinklerUpright,
+  tdSprinklerHanger,
+  tdSprinklerBranch,
+  tdSprinklerDrop,
+  tdSprinklerEscutcheon,
+  tdSprinklerPendent,
+  tdSprinklerCeiling,
+  tdSprinklerDimD,
+  tdSprinklerDimE,
+  tdEarthTitle,
+  tdEarthPanel,
+  tdEarthPeBar,
+  tdEarthGland,
+  tdEarthConductor,
+  tdEarthMet,
+  tdEarthPit,
+  tdEarthRod,
+  tdEarthDimH,
+  tdEarthDimL,
+  tdEarthDimR,
 }
 
 /// The (Indonesian, English) pair of every [DwgText]. Placeholders `{name}`
-/// are the same on both sides.
+/// are the same on both sides. Round N-1: the core entries here, each
+/// family's in its part file.
 const Map<DwgText, (String, String)> kDrawingText = {
+  ..._kCoreDrawingText,
+  ..._kElectricalDrawingText,
+  ..._kRiserDrawingText,
+  ..._kMiscDrawingText,
+  ..._kDetailDrawingText,
+};
+
+const Map<DwgText, (String, String)> _kCoreDrawingText = {
   DwgText.legend: ('LEGENDA', 'LEGEND'),
   DwgText.notes: ('KETERANGAN', 'NOTES'),
   DwgText.pipeKeyTitle: ('KETERANGAN PIPA', 'PIPE KEY'),
@@ -183,6 +546,29 @@ const Map<DwgText, (String, String)> kDrawingText = {
       'ELECTRICAL LAYOUT'),
   DwgText.titleMechanicalRiser: ('DIAGRAM RISER MEKANIKAL',
       'MECHANICAL RISER SLD'),
+  DwgText.titleRiserCleanWater: ('DIAGRAM SISTEM AIR BERSIH',
+      'CLEAN WATER SCHEMATIC'),
+  DwgText.titleRiserCleanHotWater: ('DIAGRAM SISTEM AIR BERSIH & AIR PANAS',
+      'CLEAN & HOT WATER SCHEMATIC'),
+  DwgText.titleRiserWasteVent: ('DIAGRAM SISTEM AIR KOTOR, AIR BEKAS & VEN',
+      'SOIL, WASTE & VENT SCHEMATIC'),
+  DwgText.titleRiserRainwater: ('DIAGRAM SISTEM AIR HUJAN',
+      'RAINWATER SCHEMATIC'),
+  DwgText.titleRiserFire: ('DIAGRAM SISTEM PEMADAM KEBAKARAN',
+      'FIRE FIGHTING SCHEMATIC'),
+  DwgText.titleRiserHvac: ('DIAGRAM SISTEM TATA UDARA', 'HVAC AIR SCHEMATIC'),
+  DwgText.titleRiserOverview: ('DIAGRAM RISER MEKANIKAL - IKHTISAR',
+      'MECHANICAL RISER - OVERVIEW'),
+  DwgText.statusOverviewNotIssued: ('IKHTISAR - TIDAK DITERBITKAN',
+      'OVERVIEW - NOT ISSUED'),
+  DwgText.levelRoof: ('ATAP', 'ROOF'),
+  DwgText.levelPlantSuffix: ('{name} - RUANG MESIN', '{name} - PLANT'),
+  DwgText.levelFallback: ('Lantai {n}', 'Level {n}'),
+  DwgText.partOf: ('BAGIAN {n}/{m}', 'PART {n}/{m}'),
+  DwgText.plantBand: ('RUANG MESIN', 'PLANT'),
+  DwgText.branchesHeader: ('CABANG', 'BRANCHES'),
+  DwgText.legendTakeOff: ('Titik cabang', 'Take-off'),
+  DwgText.legendLevelDatum: ('Elevasi lantai', 'Floor level'),
   DwgText.titleElectricalSld: ('DIAGRAM PANEL', 'ELECTRICAL SLD'),
   DwgText.titleBuildingSingleLine: ('DIAGRAM SATU GARIS GEDUNG',
       'BUILDING SINGLE-LINE'),
@@ -190,11 +576,20 @@ const Map<DwgText, (String, String)> kDrawingText = {
   DwgText.titlePowerOneLine: ('DIAGRAM DAYA', 'POWER ONE-LINE'),
   DwgText.titleEquipmentSchedule: ('JADWAL PERALATAN', 'EQUIPMENT SCHEDULE'),
   DwgText.titlePanelSchedules: ('JADWAL PANEL', 'PANEL SCHEDULES'),
+  // Round P — the two typical-detail drawings (distinct from each other and
+  // from the M-5nn 'DETAIL - TIPIKAL - Lantai a..b' floor sheets).
+  DwgText.titleTypicalDetailsMech: ('DETAIL TIPIKAL PEMASANGAN MEKANIKAL',
+      'MECHANICAL TYPICAL INSTALLATION DETAILS'),
+  DwgText.titleTypicalDetailsElec: ('DETAIL TIPIKAL PEMASANGAN LISTRIK',
+      'ELECTRICAL TYPICAL INSTALLATION DETAILS'),
   DwgText.titleCoverSheet: ('SAMPUL', 'COVER SHEET'),
   DwgText.titleDrawingList: ('DAFTAR GAMBAR', 'DRAWING LIST'),
   DwgText.titleGeneralNotes: ('CATATAN UMUM & LEGENDA',
       'GENERAL NOTES & LEGEND'),
   DwgText.titleGeneral: ('UMUM', 'GENERAL'),
+  DwgText.titleLegendSheet: ('LEGENDA', 'LEGEND'),
+  DwgText.titleGeneralNotesSheet: ('CATATAN UMUM', 'GENERAL NOTES'),
+  DwgText.notesSheetOf: ('LEMBAR {i} DARI {n}', 'SHEET {i} OF {n}'),
   DwgText.noteCentreline: (
     'CL = sumbu pipa di atas FFL lantai ini ({where})',
     "CL = pipe centreline above this floor's FFL ({where})"
@@ -212,21 +607,31 @@ const Map<DwgText, (String, String)> kDrawingText = {
     '// = pipa berlanjut di luar detail (putus)',
     '// = pipe continues beyond the detail (break)'
   ),
+  DwgText.settingOutNote: (
+    'DIMENSI SETTING-OUT DALAM mm DARI AS TERDEKAT',
+    'SETTING-OUT DIMENSIONS IN mm FROM NEAREST GRID LINE'
+  ),
+  DwgText.settingOutLegend: (
+    'Dimensi setting-out (mm dari as terdekat)',
+    'Setting-out dimension (mm from nearest grid line)'
+  ),
+  DwgText.roomDefault: ('RUANG', 'ROOM'),
+  DwgText.gridLineLegend: ('Garis as', 'Grid line'),
   DwgText.noteTypical: (
     'TIPIKAL: n = lantai yang tercantum; CL di atas FFL masing-masing lantai',
     "TYPICAL: n = each listed floor; CL above each floor's own FFL"
   ),
-  DwgText.feedUpfeed: ('Suplai: upfeed / booster', 'Feed: upfeed / booster'),
+  DwgText.feedUpfeed: ('Suplai: pompa ke atas (booster)', 'Feed: upfeed / booster'),
   DwgText.feedUpfeedDetailed: (
-    'Suplai: upfeed / pompa booster',
+    'Suplai: pompa booster ke atas',
     'Feed: upfeed / booster pump'
   ),
   DwgText.feedDownfeed: (
-    'Suplai: downfeed gravitasi',
+    'Suplai: gravitasi ke bawah',
     'Feed: gravity downfeed'
   ),
   DwgText.feedDownfeedDetailed: (
-    'Suplai: downfeed gravitasi (tangki atap)',
+    'Suplai: gravitasi dari tangki atap',
     'Feed: gravity downfeed (roof tank)'
   ),
   DwgText.feedBooster: ('Suplai: pompa booster', 'Feed: booster pump'),
@@ -258,7 +663,7 @@ const Map<DwgText, (String, String)> kDrawingText = {
   DwgText.tbRevDescription: ('URAIAN', 'DESCRIPTION'),
   DwgText.coverProject: ('PROYEK', 'PROJECT'),
   DwgText.coverDocumentTitle: ('DOKUMEN PERENCANAAN', 'DESIGN SUBMITTAL'),
-  DwgText.coverGeneratedBy: ('Digenerasi oleh iSystem', 'Generated by iSystem'),
+  DwgText.coverGeneratedBy: ('Dibuat dengan iSystem', 'Generated by iSystem'),
   DwgText.listNumber: ('NO. GBR', 'DWG NO.'),
   DwgText.listTitle: ('JUDUL', 'TITLE'),
   DwgText.listDate: ('TANGGAL', 'DATE'),
@@ -269,9 +674,13 @@ const Map<DwgText, (String, String)> kDrawingText = {
   DwgText.legendEquipment: ('PERALATAN & FITTING', 'EQUIPMENT'),
   DwgText.legendMarkers: ('PENANDA', 'MARKERS'),
   DwgText.legendCables: ('KABEL', 'CABLES'),
+  DwgText.legendFixtures: ('ALAT SANITER', 'FIXTURES'),
+  DwgText.legendElectrical: ('PERANGKAT LISTRIK', 'ELECTRICAL DEVICES'),
   DwgText.markerRiserUp: ('Riser naik', 'Riser up'),
   DwgText.markerRiserDown: ('Riser turun', 'Riser down'),
   DwgText.markerFlow: ('Arah aliran', 'Flow direction'),
+  DwgText.markerRiserId:
+      ('Nomor riser: kode layanan + no. riser', 'Riser id: service code + riser no.'),
   DwgText.markerFixture: ('Titik alat', 'Fixture terminal'),
 };
 
@@ -354,6 +763,61 @@ const Map<String, String> kDrawingFixtureNamesId = {
   'HR': 'hose reel',
 };
 
+/// Consultant-draft round I — the (Indonesian, English) legend name of each
+/// FIXTURE symbol, keyed by its plan code (`FixtureSymbol.code`).
+const Map<String, (String, String)> kDrawingFixtureSymbolNames = {
+  'WC': ('Kloset', 'Water closet'),
+  'UR': ('Urinal', 'Urinal'),
+  'LAV': ('Wastafel', 'Lavatory'),
+  'SH': ('Pancuran', 'Shower'),
+  'BT': ('Bak mandi', 'Bathtub'),
+  'KS': ('Bak cuci dapur', 'Kitchen sink'),
+  'HB': ('Kran taman', 'Hose bibb'),
+  'FIX': ('Titik alat', 'Fixture terminal'),
+};
+
+/// Consultant-draft round I — the (Indonesian, English) legend name of each
+/// ELECTRICAL layout symbol, keyed by its G-003 code (`ElectricalSymbol.code`).
+const Map<String, (String, String)> kDrawingElectricalSymbolNames = {
+  'E-PNL': ('Panel', 'Panel'),
+  'E-LT': ('Titik lampu', 'Lighting point'),
+  'E-SO': ('Stop kontak', 'Socket outlet'),
+  'E-M': ('Beban motor', 'Motor load'),
+  'E-AC': ('Beban AC', 'HVAC load'),
+  'E-H': ('Pemanas', 'Heater'),
+  'E-EV': ('Pengisi EV', 'EV charger'),
+  'E-W': ('Mesin las', 'Welding outlet'),
+  'E-C': ('Kapasitor', 'Capacitor bank'),
+  'E-UPS': ('UPS', 'UPS'),
+  'E-LD': ('Titik beban', 'Load point'),
+};
+
+/// Consultant-draft round N-1 — the words an issued sheet prints the SAME
+/// in every drawing language: device and standard abbreviations, starter
+/// short codes, the riser function words (part of the pipe tag), cable and
+/// pipe families, datums and marks, utilities and tag prefixes. A literal
+/// made of these (and numbers / units) needs no table entry; the source
+/// guard (`test/drawing_string_source_guard_test.dart`) reads this set.
+const Set<String> kDrawingUntranslatedTokens = {
+  // Devices / standards.
+  'MCB', 'MCCB', 'ACB', 'RCD', 'RCBO', 'ELCB', 'SPD', 'ATS', 'COS', 'DOL',
+  'VFD', 'REV', 'CT', 'kWh', 'UPS', 'PV', 'AHU', 'FCU', 'VAV', 'AC', 'PRV',
+  'FDC', 'APAR', 'AAV', 'VTR', 'STR', 'HWR', 'CAP', 'STANDBY', 'div',
+  'undiv', 'cap', 'tray', 'DF', 'VD', 'ADS', 'Icu', 'Ics', 'Ics100', 'Icw',
+  'Iz', 'Zs', 'In', 'PE', 'N', 'L1', 'L2', 'L3',
+  // Starter short codes.
+  'star-delta', 'soft-start', 'pump',
+  // Riser function words (the pipe tag's suffix).
+  'GRAVITASI', 'BOOSTER', 'TRANSFER',
+  // Cable / pipe families.
+  'NYY', 'NYM', 'NYA', 'NYAF', 'FRC', 'BC', 'N2XSY', 'PVC', 'PPR', 'HDPE',
+  'GIP', 'Cu', 'Al',
+  // Datums / marks.
+  'FFL', 'CL', 'DN', 'Ø', 'UP', 'NTS', '(auto)',
+  // Utilities / tags.
+  'PLN', 'PDAM', 'LVMDP', 'MVMDP', 'SDP', 'DB',
+};
+
 /// The unit / tag tokens [drawingUpper] never upper-cases (compared after the
 /// token's surrounding punctuation is stripped).
 const Set<String> kDrawingUnitTokens = {
@@ -361,6 +825,8 @@ const Set<String> kDrawingUnitTokens = {
   'm/s', 'm3/h', 'm3/s', 'kPa', 'Pa', 'MPa', 'bar', 'kW', 'W', 'kVA', 'VA',
   'kVAr', 'kV', 'V', 'A', 'kA', 'Hz', 'h', 's', 'min', 'kg', 'psi', 'CMH',
   'CFM', 'BTU/h', 'PK', 'pt', '%',
+  // Round N-2 — the electrical units the single-lines print.
+  'kvar', 'kWp', 'Wp', 'WATT',
 };
 
 /// Upper-case [text] for a drawing title / header / caption, keeping every
@@ -427,6 +893,12 @@ class DrawingStrings {
           id.toLowerCase() == en.toLowerCase() ? en : '$id / $en',
       };
 
+  /// A legend NAME row from the table ([nameOf]: bilingual `Id / En`).
+  String nameOfKey(DwgText k) {
+    final (id, en) = pair(k);
+    return nameOf(id, en);
+  }
+
   /// A NOTE line or callout (sentence case): bilingual prints Indonesian.
   String note(DwgText k, [Map<String, String> args = const {}]) {
     final (id, en) = pair(k, args);
@@ -437,12 +909,57 @@ class DrawingStrings {
   String callout(DwgText k, [Map<String, String> args = const {}]) =>
       drawingUpper(note(k, args));
 
-  /// A title-block row LABEL. Bilingual prints the English label (the 56 pt
-  /// label cell holds one 7 pt word, not `PROYEK / PROJECT`; doubling the row
-  /// pitch would re-flow every sheet), so a bilingual block reads as today.
+  /// A title-block row LABEL: one language (the 56 pt label cell holds one
+  /// 7 pt word, never `PROYEK / PROJECT`). Round N-4b — a bilingual block
+  /// prints the INDONESIAN label, the single-language rule every other
+  /// value in the block (the counter, the notes) already follows; English
+  /// only on an English set. Every Indonesian label fits the cell
+  /// (`consultant_draft_n_test.dart`).
   String titleBlockLabel(DwgText k) {
     final (id, en) = pair(k);
-    return language == DrawingLanguage.indonesian ? id : en;
+    return language == DrawingLanguage.english ? en : id;
+  }
+
+  /// Round N-3 — a plan component's word in riser BODY text (a node tag,
+  /// the note rule: Indonesian when bilingual). [en] is a derived English
+  /// name (`Fire break tank`); its Indonesian side is the plan legend's.
+  String componentNote(NodeComponent c, {String? en}) {
+    final english = en ?? c.label;
+    if (language == DrawingLanguage.english) return english;
+    return kDrawingDerivedNamesId[english] ??
+        (en != null && en != c.label ? english : kDrawingComponentNamesId[c]!);
+  }
+
+  /// Round N-4 — a STAMP (an on-sheet warning): bilingual prints
+  /// `ID / EN` (every reader must see it), else one language. Sentence case
+  /// kept.
+  String stamp(DwgText k, [Map<String, String> args = const {}]) {
+    final (id, en) = pair(k, args);
+    return switch (language) {
+      DrawingLanguage.indonesian => id,
+      DrawingLanguage.english => en,
+      DrawingLanguage.bilingual => '$id / $en',
+    };
+  }
+
+  /// Round N-4 — the index of a centreline label's drop clause (` drop
+  /// 1.20 m` / ` turun 1.20 m`, either language), or -1.
+  static int dropClauseIndex(String label) {
+    final (id, en) = kDrawingText[DwgText.tagDrop]!;
+    var best = -1;
+    for (final w in {id.split(' ').first, en.split(' ').first}) {
+      final i = label.indexOf(' $w ');
+      if (i >= 0 && (best < 0 || i < best)) best = i;
+    }
+    return best;
+  }
+
+  /// Round N fix (2026-11-28) — the name of [s] in an SLD-family legend
+  /// MEANING (the note rule: Indonesian when bilingual), where a riser /
+  /// single-line legend prints one language beside its code.
+  String serviceNote(ServiceType s) {
+    final (id, en) = kDrawingServiceNames[s]!;
+    return language == DrawingLanguage.english ? en : id;
   }
 
   /// The legend name of [s].
@@ -453,10 +970,17 @@ class DrawingStrings {
 
   /// The legend name of a plan symbol whose English name is [en] (a
   /// component's label or a derived name) for component [c].
+  ///
+  /// Round N fix (2026-11-28) — a component's own name reads the ONE legend
+  /// entry G-003 prints ([kDrawingComponentLegendNamesEn]), so a plan legend
+  /// and the master legend name a symbol alike; only a DERIVED name ([en]
+  /// differing from both, `Fire break tank`) is printed as given.
   String componentName(NodeComponent c, {String? en}) {
-    final english = en ?? c.label;
+    final legend = kDrawingComponentLegendNamesEn[c] ?? c.label;
+    final derived = en != null && en != c.label && en != legend;
+    final english = derived ? en : legend;
     final id = kDrawingDerivedNamesId[english] ??
-        (en != null && en != c.label ? english : kDrawingComponentNamesId[c]!);
+        (derived ? english : kDrawingComponentNamesId[c]!);
     return nameOf(id, english);
   }
 
@@ -466,6 +990,20 @@ class DrawingStrings {
       language == DrawingLanguage.english
           ? en
           : (kDrawingFixtureNamesId[code] ?? en);
+
+  /// Consultant-draft round I — the legend row name of the fixture symbol
+  /// with plan [code] ([kDrawingFixtureSymbolNames]).
+  String fixtureSymbolName(String code) {
+    final (id, en) = kDrawingFixtureSymbolNames[code]!;
+    return nameOf(id, en);
+  }
+
+  /// Consultant-draft round I — the legend row name of the electrical
+  /// symbol with G-003 [code] ([kDrawingElectricalSymbolNames]).
+  String electricalSymbolName(String code) {
+    final (id, en) = kDrawingElectricalSymbolNames[code]!;
+    return nameOf(id, en);
+  }
 
   /// Is [name] the code note's name of fixture [code] in ANY language?
   static bool isFixtureName(String code, String name, String en) =>

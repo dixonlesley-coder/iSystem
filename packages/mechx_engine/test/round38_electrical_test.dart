@@ -22,6 +22,7 @@ import 'package:mechx_engine/electrical/power_factor.dart';
 import 'package:mechx_engine/electrical/results.dart';
 import 'package:mechx_engine/electrical/sources.dart';
 import 'package:mechx_engine/electrical/supply_design.dart';
+import 'package:mechx_engine/report/drawing_strings.dart';
 import 'package:mechx_engine/report/electrical_plan_export.dart';
 import 'package:mechx_engine/report/electrical_sld_drawing.dart';
 import 'package:mechx_engine/standards/puil.dart';
@@ -459,7 +460,7 @@ void main() {
       final sys = computeSystem(_p, project,
           originFaultLevel: const Current(16000), busbarClearingTimeS: t);
       final sheet = buildElectricalPanelDetail(
-          project: project, result: sys, panelId: 'mdp');
+          project: project, result: sys, panelId: 'mdp', language: DrawingLanguage.english);
       return _labels(sheet).singleWhere((l) => l.startsWith('Incomer '));
     }
 
@@ -497,7 +498,7 @@ void main() {
     expect(f.rcd.required, isTrue);
     expect(f.rcd.timeDelayed, isTrue);
     final sheet =
-        buildElectricalPanelDetail(project: project, result: sys, panelId: 'mdp');
+        buildElectricalPanelDetail(project: project, result: sys, panelId: 'mdp', language: DrawingLanguage.english);
     expect(_labels(sheet).any((l) => RegExp(r'RCD 300mA \w+ S$').hasMatch(l)),
         isTrue);
     expect(sheet.legend.any((e) => e.code == 'S'), isTrue);
@@ -689,7 +690,7 @@ void main() {
     // 7000 / 231 = 30.3 A each, on two lines.
     expect(f.lineCurrentsA!..sort(), [0.0, 30.3, 30.3]);
     final sheet =
-        buildElectricalPanelDetail(project: project, result: sys, panelId: 'mdp');
+        buildElectricalPanelDetail(project: project, result: sys, panelId: 'mdp', language: DrawingLanguage.english);
     final phaseTexts = [
       for (final p in sheet.prims)
         if (p is SldLabel &&
@@ -835,7 +836,7 @@ void main() {
     final expected =
         feederPhase == PhaseAssignment.l2 ? SldRole.phaseS : SldRole.phaseT;
     final sheet =
-        buildElectricalPanelDetail(project: project, result: sys, panelId: 'lp');
+        buildElectricalPanelDetail(project: project, result: sys, panelId: 'lp', language: DrawingLanguage.english);
     final roles = [
       for (final p in sheet.prims)
         if (p is SldLabel &&

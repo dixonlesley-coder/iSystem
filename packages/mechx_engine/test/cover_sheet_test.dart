@@ -100,11 +100,14 @@ void main() {
         components: const [NodeComponent.pump, NodeComponent.ahu],
         cableFamilies: const ['NYY', 'NYM'],
       );
+      // Without G-004 note groups the historical three sheets stay.
       expect(sheets.length, 3);
-      expect(kFrontMatterDiagramTitles.length, 3);
+      // Consultant-draft round J — four front-matter drawings: G-001 cover,
+      // G-002 list, G-003 legend, G-004 general notes.
+      expect(kFrontMatterDiagramTitles.length, 4);
       // Renders to a real 3-page PDF via the shared SLD path.
       final pdf = sldSheetsToPdf(sheets,
-          diagramTitles: kFrontMatterDiagramTitles,
+          diagramTitles: kFrontMatterDiagramTitles.take(3).toList(),
           projectName: 'Menara Contoh');
       expect(pdf, isNotEmpty);
       expect(String.fromCharCodes(pdf.take(8)), '%PDF-1.4');

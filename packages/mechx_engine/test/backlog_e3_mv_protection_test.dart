@@ -8,6 +8,7 @@ import 'package:mechx_engine/electrical/advanced_study.dart';
 import 'package:mechx_engine/electrical/compute.dart';
 import 'package:mechx_engine/electrical/fault.dart';
 import 'package:mechx_engine/electrical/supply_design.dart';
+import 'package:mechx_engine/report/drawing_strings.dart';
 import 'package:mechx_engine/report/electrical_calc_report.dart';
 import 'package:mechx_engine/report/electrical_sld_drawing.dart';
 import 'package:mechx_engine/standards/puil.dart';
@@ -110,7 +111,7 @@ void main() {
 
     test('E-301 prints it beside the MV main', () {
       final sheet = buildElectricalOverview(
-          project: project, result: sys, sourceChain: true);
+          project: project, result: sys, sourceChain: true, language: DrawingLanguage.english);
       final texts = [
         for (final p in sheet.prims)
           if (p is SldLabel) p.text,

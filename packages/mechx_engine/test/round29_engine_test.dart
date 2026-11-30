@@ -21,6 +21,7 @@ import 'package:mechx_engine/electrical/fault.dart';
 import 'package:mechx_engine/electrical/load_kind.dart';
 import 'package:mechx_engine/electrical/model.dart';
 import 'package:mechx_engine/electrical/supply_design.dart';
+import 'package:mechx_engine/report/drawing_strings.dart';
 import 'package:mechx_engine/report/electrical_sld_drawing.dart';
 import 'package:mechx_engine/standards/puil.dart';
 import 'package:mechx_engine/units.dart';
@@ -183,7 +184,7 @@ void main() {
           'MV via TX 630 kVA');
       final labels = [
         for (final prim in buildElectricalOverview(
-                project: pr, result: sys, sourceChain: true)
+                project: pr, result: sys, sourceChain: true, language: DrawingLanguage.english)
             .prims)
           if (prim is SldLabel) prim.text,
       ];

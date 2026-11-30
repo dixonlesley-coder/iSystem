@@ -99,10 +99,43 @@ void main() {
         NetEdge(id: 'c', fromId: 'p2', toId: 'j', service: ServiceType.coldWater),
       ]);
       expect(riserPlantGroup(n, n.nodes), {'p1', 'v', 'p2'});
-      // The trunk chain lays out adjacent, left to right.
+      // The trunk chain p1 - v - p2 lays out adjacent IN PIPE ORDER (round L
+      // fix): the walk starts at the leftmost END of the chain (p2 at 0.5;
+      // v at 0.1 is the MIDDLE of the chain, and starting there laid the
+      // row out v, p2, p1 — the pipe p1 - v drawn back through p2).
       expect(riserPlantOrder(n, {'p1', 'v', 'p2'}, {'p1': 0.9, 'v': 0.1, 'p2': 0.5}),
-          ['v', 'p2', 'p1']);
+          ['p2', 'v', 'p1']);
     });
+  });
+
+  test('round L fix: a trunk component that fits a row is not broken across '
+      'two rows', () {
+    // Members 100 wide, band 0..350. Components: {a, b} and {c, d}.
+    //   plain packing: a, b, c on row 1 (300 <= 350), d alone on row 2 —
+    //   the trunk c - d would run between the rows.
+    //   by component: c + d = 200 does not fit after a, b (200 + 200 > 350)
+    //   and fits a whole row, so both wrap together.
+    String comp(String id) => id == 'a' || id == 'b' ? 'a' : 'c';
+    final plain =
+        riserPlantRows(['a', 'b', 'c', 'd'], (id) => 100, lo: 0, hi: 350);
+    expect([for (final r in plain) [for (final m in r) m.id]], [
+      ['a', 'b', 'c'],
+      ['d']
+    ]);
+    final rows = riserPlantRows(['a', 'b', 'c', 'd'], (id) => 100,
+        lo: 0, hi: 350, componentOf: comp);
+    expect([for (final r in rows) [for (final m in r) m.id]], [
+      ['a', 'b'],
+      ['c', 'd']
+    ]);
+    expect([for (final m in rows[1]) m.x], [50, 150]);
+    // A component wider than a whole row still wraps member by member.
+    final wide = riserPlantRows(['a', 'b', 'c', 'd'], (id) => 100,
+        lo: 0, hi: 250, componentOf: (_) => 'one');
+    expect([for (final r in wide) [for (final m in r) m.id]], [
+      ['a', 'b'],
+      ['c', 'd']
+    ]);
   });
 
   test('the plant row packs left to right and wraps at the band edge', () {
@@ -139,14 +172,17 @@ void main() {
     test('part 1 hands its plant runs to the PLANT page, which names it', () {
       final p1 = _texts(part(1)), p2 = _texts(part(2));
       // Fix round 6 (T8) — several cut marks each name their pipe.
-      expect(p1.where((t) => t.startsWith('LANJUT KE LANTAI 1 - PLANT')),
+      // Round N-3 — a bilingual set names the plant page in Indonesian
+      // ('<floor> - RUANG MESIN'; English: '<floor> - PLANT').
+      expect(p1.where((t) => t.startsWith('LANJUT KE LANTAI 1 - RUANG MESIN')),
           isNotEmpty);
       for (final m
-          in p1.where((t) => t.startsWith('LANJUT KE LANTAI 1 - PLANT'))) {
-        expect(m, matches(RegExp(r'^LANJUT KE LANTAI 1 - PLANT( \(.+\))?$')));
+          in p1.where((t) => t.startsWith('LANJUT KE LANTAI 1 - RUANG MESIN'))) {
+        expect(m,
+            matches(RegExp(r'^LANJUT KE LANTAI 1 - RUANG MESIN( \(.+\))?$')));
       }
-      expect(p1, isNot(contains('Lantai 1 - PLANT')));
-      expect(p2, contains('Lantai 1 - PLANT'));
+      expect(p1, isNot(contains('Lantai 1 - RUANG MESIN')));
+      expect(p2, contains('Lantai 1 - RUANG MESIN'));
       // Fix round 3 (O2) — each 'LANJUTAN DARI' mark names its pipe tag.
       final marks = p2.where((t) => t.startsWith('LANJUTAN DARI LANTAI 1'));
       expect(marks, isNotEmpty);
@@ -228,6 +264,54 @@ void main() {
       expect(tags, ['F1-PART1', 'F1-PART2', 'F0-PART1', 'F0-PART2']);
       for (final p in out) {
         expect(p.belowMinLabelPt, isNull);
+      }
+    });
+
+    // Round L (2026-11-28) — the builder's own plant row (no plant key
+    // left) on a page that prints below 7 pt on the issued sheet.
+    test('the PLANT page when the built-in plant row prints below 7 pt', () {
+      // Four stacked 8-unit labels cannot grow into each other: on a
+      // 1000-unit-tall sheet they print at 5.9 pt (a lone label would be
+      // grown back to the floor by the plot fit).
+      SldSheet low(String tag, {int plantKeys = 0}) => SldSheet(
+          prims: [
+            for (var i = 0; i < 4; i++)
+              SldLabel(0, 10 + 9.0 * i, i == 0 ? tag : 'XXXXXXXX', size: 8),
+          ],
+          minX: 0,
+          minY: 0,
+          maxX: 600,
+          maxY: 1000,
+          legend: const [],
+          supplyNote: '',
+          plantKeyCount: plantKeys);
+      String tagOf(SldSheet p) =>
+          p.prims.whereType<SldLabel>().first.text;
+      List<SldSheet> run({required List<SldSheet> parts}) =>
+          paginatedRiserSheets(
+            build: (r) => r == null || r.lo != r.hi
+                ? _sheet(h: 9000, tag: 'TALL')
+                : r.lo == 0
+                    ? low('ROW-IN-PAGE')
+                    : _sheet(tag: 'F1'),
+            levelCount: 2,
+            buildPlantRow: (r, bare) => low('ROW'),
+            buildPlantPart: (r, k, bare) => parts[k - 1],
+          );
+      final split = run(parts: [_sheet(tag: 'PART1'), _sheet(tag: 'PART2')]);
+      expect([for (final p in split) tagOf(p)], ['F1', 'PART1', 'PART2']);
+      for (final p in split) {
+        expect(p.belowMinLabelPt, isNull);
+      }
+      // A part that still prints below 7 pt, or keys a plant item, keeps
+      // the page (flagged with the size it prints at).
+      for (final parts in [
+        [low('PART1'), _sheet(tag: 'PART2')],
+        [_sheet(tag: 'PART1'), _sheet(plantKeys: 1, tag: 'PART2')],
+      ]) {
+        final kept = run(parts: parts);
+        expect([for (final p in kept) tagOf(p)], ['F1', 'ROW-IN-PAGE']);
+        expect(kept.last.belowMinLabelPt, isNotNull);
       }
     });
 

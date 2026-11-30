@@ -202,7 +202,7 @@ void main() {
     expect(dxf, contains('scale'));
     expect(dxf, contains('north'));
     expect(dxf, contains('M-101'));
-    expect(dxf, contains('Sheet 2 of 6'));
+    expect(dxf, contains('Lembar 2 dari 6')); // Round N-4: bilingual
     expect(dxf, contains('Cold water'));
   });
 

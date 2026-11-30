@@ -26,6 +26,8 @@ import 'package:mechx/store/sheets_store.dart';
 import 'package:mechx/ui/inspector/project_panel.dart';
 import 'package:mechx_engine/electrical/sources.dart' show GeneratorSource;
 import 'package:mechx_engine/units.dart' show ApparentPower;
+import 'package:mechx/store/network_store.dart';
+import 'package:mechx_engine/network/network.dart';
 
 void main() {
   /// Pump a minimal ProviderScope and capture a live [WidgetRef] — the same
@@ -98,6 +100,19 @@ void main() {
       'no longer needs its own menu trip)', (tester) async {
     final ref = await harness(tester);
     ref.read(projectControllerProvider.notifier).setName('project');
+    // Consultant-draft round M — a riser schematic is issued per DRAWN
+    // system (here clean water, M-201); the combined riser is not issued.
+    ref.read(networkControllerProvider.notifier).loadNetwork(const Network(
+      nodes: [
+        NetNode(id: 'a', sheetId: 's1', x: 0, y: 0, floorIndex: 0),
+        NetNode(id: 'b', sheetId: 's1', x: 100, y: 0, floorIndex: 0),
+      ],
+      edges: [
+        NetEdge(
+            id: 'e', fromId: 'a', toId: 'b', service: ServiceType.coldWater),
+      ],
+    ));
+    await tester.pump();
 
     final wrote =
         await tester.runAsync(() => writeSubmittalPackageToDir(ref, dir.path));
@@ -108,8 +123,9 @@ void main() {
         .whereType<File>()
         .map((f) => f.uri.pathSegments.last)
         .toSet();
-    expect(files, contains('project-riser-sld.pdf'));
-    expect(files, contains('project-riser-sld.dxf'));
+    expect(files, contains('project-m201-CW-riser-sld.pdf'));
+    expect(files, contains('project-m201-CW-riser-sld.dxf'));
+    expect(files.where((f) => f.contains('riser-sld')), hasLength(2));
   });
 
   testWidgets(

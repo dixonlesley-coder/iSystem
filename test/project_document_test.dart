@@ -1,7 +1,12 @@
+import 'dart:convert';
+
 import 'package:flutter/widgets.dart' show Brightness, Offset, Size;
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mechx/data/autosave.dart';
 import 'package:mechx/data/project_document.dart';
 import 'package:mechx/store/annotation_store.dart';
+import 'package:mechx/store/grid_store.dart';
 import 'package:mechx/store/models/sheet.dart';
 import 'package:mechx/store/reference_line_store.dart';
 import 'package:mechx/ui/canvas/viewport.dart';
@@ -12,6 +17,7 @@ import 'package:mechx_engine/electrical/model.dart';
 import 'package:mechx_engine/electrical/sources.dart';
 import 'package:mechx_engine/geometry/building.dart';
 import 'package:mechx_engine/geometry/scale_calibration.dart';
+import 'package:mechx_engine/geometry/structural_grid.dart';
 import 'package:mechx_engine/network/network.dart';
 import 'package:mechx_engine/sizing/fire_sprinkler.dart';
 import 'package:mechx_engine/sizing/network_sizing.dart';
@@ -373,6 +379,145 @@ void main() {
       network: Network(),
     );
     expect(ProjectDocument.decode(bare.encode()).referenceLines, isEmpty);
+  });
+
+  test('round K: gridlines round-trip; no key when empty; tolerant decode',
+      () {
+    const doc = ProjectDocument(
+      projectName: 'X',
+      floors: [Floor('G', Length(3))],
+      calibrations: {},
+      sheets: [Sheet(id: 's1', name: 'P', sizePx: Size(1000, 800))],
+      network: Network(),
+      gridLines: [
+        GridLine(
+            id: 'gl0',
+            sheetId: 's1',
+            family: GridFamily.column,
+            position: 120.5,
+            label: 'A'),
+        GridLine(
+            id: 'gl1',
+            sheetId: 's1',
+            family: GridFamily.row,
+            position: 40,
+            label: '1'),
+      ],
+    );
+    final decoded = ProjectDocument.decode(doc.encode());
+    expect([
+      for (final g in decoded.gridLines)
+        '${g.id}/${g.sheetId}/${g.family.name}/${g.position}/${g.label}',
+    ], [
+      'gl0/s1/column/120.5/A',
+      'gl1/s1/row/40.0/1',
+    ]);
+    // Saving again writes the same bytes.
+    expect(decoded.encode(), doc.encode());
+
+    // A grid-free document writes NO key (bytes of an older save unchanged)
+    // and loads an empty list.
+    const bare = ProjectDocument(
+      projectName: 'Y',
+      floors: [Floor('G', Length(3))],
+      calibrations: {},
+      sheets: [],
+      network: Network(),
+    );
+    expect(bare.encode().contains('gridLines'), isFalse);
+    expect(ProjectDocument.decode(bare.encode()).gridLines, isEmpty);
+
+    // Tolerant decode: malformed entries are dropped, the first id wins.
+    final json = jsonDecode(bare.encode()) as Map<String, dynamic>;
+    json['gridLines'] = [
+      {'id': 'a', 'sheetId': 's1', 'axis': 'col', 'pos': 10, 'label': 'a'},
+      {'id': 'a', 'sheetId': 's1', 'axis': 'col', 'pos': 99, 'label': 'Z'},
+      'nope',
+      {'id': 'b', 'sheetId': 's1', 'axis': 'diag', 'pos': 10, 'label': 'B'},
+      {'id': 'c', 'sheetId': 's1', 'axis': 'row', 'pos': '10', 'label': 'B'},
+      {'id': 'd', 'sheetId': 's1', 'axis': 'row', 'pos': 10, 'label': "B'"},
+      {'id': 'e', 'sheetId': 's1', 'axis': 'row', 'pos': 10},
+      {'id': 'f', 'axis': 'row', 'pos': 10, 'label': '1'},
+      {'id': 'g', 'sheetId': 's1', 'axis': 'row', 'pos': 20, 'label': '2'},
+    ];
+    final tolerant = ProjectDocument.decode(jsonEncode(json));
+    expect([
+      for (final g in tolerant.gridLines) '${g.id}:${g.label}@${g.position}',
+    ], [
+      'a:A@10.0',
+      'g:2@20.0',
+    ]);
+    // A non-list value is ignored.
+    json['gridLines'] = {'x': 1};
+    expect(ProjectDocument.decode(jsonEncode(json)).gridLines, isEmpty);
+  });
+
+  test('round K: an applied document holds the normalised grid, whatever the '
+      'file order', () {
+    List<String> applied(List<GridLine> lines) {
+      final c = ProviderContainer();
+      addTearDown(c.dispose);
+      final doc = ProjectDocument(
+        projectName: 'X',
+        floors: const [Floor('G', Length(3))],
+        calibrations: const {},
+        sheets: const [Sheet(id: 's1', name: 'P', sizePx: Size(1000, 800))],
+        network: const Network(),
+        gridLines: lines,
+      );
+      applyDocument(c.read, ProjectDocument.decode(doc.encode()));
+      // The grid survives a save of the applied project.
+      final saved = ProjectDocument.decode(buildDocument(c.read).encode());
+      expect(saved.gridLines.length, c.read(gridLinesProvider).length);
+      return [
+        for (final g in c.read(gridLinesProvider))
+          '${g.family.name}:${g.label}@${g.position}',
+      ];
+    }
+
+    const lines = [
+      GridLine(
+          id: 'g1',
+          sheetId: 's1',
+          family: GridFamily.column,
+          position: 400,
+          label: 'B'),
+      GridLine(
+          id: 'g2',
+          sheetId: 's1',
+          family: GridFamily.column,
+          position: 100,
+          label: 'A'),
+      // Coincident with A (0.5 px), a duplicate label, and outside the sheet
+      // (width 1000 allows up to 1100): all three are dropped on load.
+      GridLine(
+          id: 'g3',
+          sheetId: 's1',
+          family: GridFamily.column,
+          position: 100.5,
+          label: 'C'),
+      GridLine(
+          id: 'g4',
+          sheetId: 's1',
+          family: GridFamily.column,
+          position: 700,
+          label: 'A'),
+      GridLine(
+          id: 'g5',
+          sheetId: 's1',
+          family: GridFamily.column,
+          position: 1500,
+          label: 'E'),
+      GridLine(
+          id: 'g6',
+          sheetId: 's1',
+          family: GridFamily.row,
+          position: 60,
+          label: '1'),
+    ];
+    final expected = ['column:A@100.0', 'column:B@400.0', 'row:1@60.0'];
+    expect(applied(lines), expected);
+    expect(applied(lines.reversed.toList()), expected);
   });
 
   test('diffuser face size round-trips on a node; absent ⇒ null', () {

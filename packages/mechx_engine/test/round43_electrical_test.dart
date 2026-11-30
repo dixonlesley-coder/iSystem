@@ -21,6 +21,7 @@ import 'package:mechx_engine/electrical/results.dart';
 import 'package:mechx_engine/electrical/sizing.dart';
 import 'package:mechx_engine/geometry/building.dart';
 import 'package:mechx_engine/report/drawing_chrome.dart' show kMinPlotLabelPt;
+import 'package:mechx_engine/report/drawing_strings.dart';
 import 'package:mechx_engine/report/electrical_pagination.dart';
 import 'package:mechx_engine/report/electrical_pdf_export.dart'
     show sldSinglePageMinLabelPt;
@@ -401,7 +402,10 @@ void main() {
     test('the schedule prints the kWh token + legend; submeter false is '
         'byte-identical', () {
       List<String> labels(ElectricalProject pr) => buildElectricalPanelDetail(
-              project: pr, result: computeSystem(_p, pr), panelId: 'U')
+              project: pr,
+              result: computeSystem(_p, pr),
+              panelId: 'U',
+              language: DrawingLanguage.english)
           .prims
           .whereType<SldLabel>()
           .map((l) => l.text)
@@ -409,7 +413,8 @@ void main() {
       final on = buildElectricalPanelDetail(
           project: apt(true),
           result: computeSystem(_p, apt(true)),
-          panelId: 'U');
+          panelId: 'U',
+          language: DrawingLanguage.english);
       expect(labels(apt(true)), contains('kWh direct'));
       expect(on.legend.map((e) => e.code), contains('kWh direct'));
       expect(unitMeters(apt(false)), isEmpty);

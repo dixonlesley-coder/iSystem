@@ -7,6 +7,7 @@
 import 'package:mechx_engine/electrical/compute.dart';
 import 'package:mechx_engine/electrical/load_kind.dart';
 import 'package:mechx_engine/electrical/model.dart';
+import 'package:mechx_engine/report/drawing_strings.dart';
 import 'package:mechx_engine/report/electrical_pdf_export.dart';
 import 'package:mechx_engine/report/electrical_sld_drawing.dart';
 import 'package:mechx_engine/standards/puil.dart';
@@ -77,7 +78,11 @@ void main() {
     expect(labels, contains('Duty set'));
     final keys = sheet.legend.map((e) => e.code).toList();
     expect(keys, containsAll(['TERPASANG / KEBUTUHAN', 'DF', 'STANDBY']));
-    expect(sheet.legend.firstWhere((e) => e.code == 'STANDBY').meaning,
+    // Round N-2 — a legend meaning prints one language: English on an
+    // English set (Indonesian on the default, bilingual one).
+    final sheetEn = buildElectricalSld(
+        project: project, result: sys, language: DrawingLanguage.english);
+    expect(sheetEn.legend.firstWhere((e) => e.code == 'STANDBY').meaning,
         contains('excluded from the demand'));
   });
 

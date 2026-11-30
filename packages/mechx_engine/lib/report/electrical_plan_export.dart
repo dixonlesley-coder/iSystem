@@ -39,13 +39,19 @@ import 'electrical_dxf_export.dart' show SldDxfLayers;
 import 'electrical_sld_drawing.dart' show essentialPanelIds;
 import 'line_weights.dart';
 import 'plan_annotation_layout.dart' show planOverlapWarning;
+import 'plan_setting_out.dart';
 import 'plan_symbols.dart'
     show
         LeaderedLabelPlacement,
         PlanLabelLayout,
+        ReferenceGrid,
+        kDxfLayerGrid,
+        kDxfLayerRoomName,
         placePlanLabel,
         planLengthLabel,
         riserUpDown;
+import 'sld_sheet.dart' show SldCircle, SldLine;
+import 'symbol_library.dart';
 
 /// Whether a plan node is a distribution panel (a stroked box) or a load / meter
 /// (a small circle) — drives the glyph the renderers draw.
@@ -65,6 +71,11 @@ class ElectricalPlanNode {
   final ElectricalPlanNodeKind kind;
   final bool essential;
 
+  /// Consultant-draft round I — the table symbol of a load ([ElectricalSymbol]
+  /// from its circuit's load kind). Null ⇒ the kind's default (a panel's
+  /// symbol, the plain load point).
+  final ElectricalSymbol? loadSymbol;
+
   const ElectricalPlanNode({
     required this.x,
     required this.y,
@@ -72,7 +83,13 @@ class ElectricalPlanNode {
     this.sub,
     required this.kind,
     this.essential = false,
+    this.loadSymbol,
   });
+
+  /// Consultant-draft round I — the symbol this node draws (the ONE table).
+  ElectricalSymbol get symbol => kind == ElectricalPlanNodeKind.panel
+      ? ElectricalSymbol.panel
+      : (loadSymbol ?? ElectricalSymbol.load);
 }
 
 /// A straight cable route between two placed items ([x1]/[y1] → [x2]/[y2],
@@ -203,7 +220,10 @@ ElectricalPlanData buildElectricalPlanData({
   Map<String, ScaleCalibration> calibrations = const {},
   BuildingLevels? building,
   bool listUnhomedUnplaced = true,
+  DrawingLanguage language = kDefaultDrawingLanguage,
 }) {
+  // Round N-4 — the riser verbs and the placement list in [language].
+  final strings = DrawingStrings(language);
   final panelById = {for (final p in project.panels) p.id: p};
   bool onSheet(LayoutPos? pos) =>
       pos != null && pos.sheetId == sheetId && pos.floorIndex == floorIndex;
@@ -274,12 +294,13 @@ ElectricalPlanData buildElectricalPlanData({
   // (`resolveCircuitLengthDetailed`) measures on (the feeding board's sheet
   // scale), so the 'ke' mark on the parent's layout and the 'dari' mark on
   // the child's print one figure for one cable.
-  void offSheetRiser(LayoutPos here, LayoutPos? there, String verb,
+  void offSheetRiser(LayoutPos here, LayoutPos? there, DwgText verb,
       String otherTag, bool essential,
       {required LayoutPos? from, required LayoutPos? to}) {
     final where = there != null ? ' (${floorName(there.floorIndex)})' : '';
     final len = (from != null && to != null) ? routeLabel(from, to) : null;
-    final text = '$verb $otherTag$where${len != null ? ' - $len' : ''}';
+    final text = '${strings.note(verb, {'board': otherTag})}$where'
+        '${len != null ? ' - $len' : ''}';
     risers.add(ElectricalPlanRiser(
       x: here.x,
       y: here.y,
@@ -336,10 +357,11 @@ ElectricalPlanData buildElectricalPlanData({
             essential: routeEss,
           ));
         } else if (onSheet(pos) && target != null && tpos != null) {
-          offSheetRiser(pos!, tpos, 'ke', tagOf(target), routeEss,
+          offSheetRiser(pos!, tpos, DwgText.elPlanTo, tagOf(target), routeEss,
               from: pos, to: tpos);
         } else if (onSheet(tpos) && target != null) {
-          offSheetRiser(tpos!, pos, 'dari', tag, routeEss, from: pos, to: tpos);
+          offSheetRiser(tpos!, pos, DwgText.elPlanFrom, tag, routeEss,
+              from: pos, to: tpos);
         }
         continue;
       }
@@ -357,6 +379,7 @@ ElectricalPlanData buildElectricalPlanData({
               : null,
           kind: ElectricalPlanNodeKind.load,
           essential: ess.contains(p.id) || c.lifeSafety,
+          loadSymbol: electricalSymbolOfLoad(c.loadKind),
         ));
         // The drop from its panel (drawn only when the panel is on-sheet too).
         if (onSheet(pos)) {
@@ -380,12 +403,14 @@ ElectricalPlanData buildElectricalPlanData({
   }
 
   final unplaced = <String>[
-    for (final name in unplacedPanels) 'Panel $name (belum ditempatkan)',
+    for (final name in unplacedPanels)
+      strings.note(DwgText.elPlanUnplacedPanel, {'name': name}),
     if (unplacedLoads > 0)
-      '$unplacedLoads beban belum ditempatkan (panel di lembar ini)',
+      strings.note(DwgText.elPlanUnplacedLoadsHere, {'n': '$unplacedLoads'}),
     if (unhomedLoads > 0)
-      '$unhomedLoads beban belum ditempatkan (panel tanpa lembar)',
-    for (final f in offSheetFeeders) 'Feeder $f (lembar lain)',
+      strings.note(DwgText.elPlanUnplacedLoadsNowhere, {'n': '$unhomedLoads'}),
+    for (final f in offSheetFeeders)
+      strings.note(DwgText.elPlanFeederOtherSheet, {'name': f}),
   ];
 
   return ElectricalPlanData(
@@ -463,9 +488,33 @@ class ElectricalPlanAnnotations {
   /// Fix round F1/F2 (2026-11-13) — node index -> its placed tag / sub-tag
   /// (output units). Empty only for the legacy positional constructor.
   final Map<int, ElectricalPlanNodeTag> nodeTags;
+
+  /// Round K-6 — the setting-out grid as drawn (chain lines + bubbles), and
+  /// the placed room labels (output units). Empty without a grid / rooms.
+  final List<PlanGridMark> grid;
+  final List<PlanRoomLabel> rooms;
   const ElectricalPlanAnnotations(
       this.routeLabels, this.risers, this.overlapCount,
-      [this.nodeTags = const {}]);
+      [this.nodeTags = const {},
+      this.grid = const [],
+      this.rooms = const []]);
+}
+
+/// Round K-6 — the axes of [grid] that lie inside the sheet-pixel [extent]
+/// (a part-plan window shows only those); null when none is left.
+ReferenceGrid? electricalPlanGridWithin(
+    ReferenceGrid? grid,
+    ({double minX, double minY, double maxX, double maxY}) extent) {
+  if (grid == null || grid.isEmpty) return null;
+  const eps = 1e-6;
+  final g = ReferenceGrid(columns: [
+    for (final a in grid.columns)
+      if (a.position >= extent.minX - eps && a.position <= extent.maxX + eps) a,
+  ], rows: [
+    for (final a in grid.rows)
+      if (a.position >= extent.minY - eps && a.position <= extent.maxY + eps) a,
+  ]);
+  return g.isEmpty ? null : g;
 }
 
 /// Round 24 — lay out the electrical plan's route length labels and the
@@ -482,6 +531,22 @@ ElectricalPlanAnnotations layoutElectricalPlanAnnotations(
   ({double minX, double minY, double maxX, double maxY})? area,
   List<({double minX, double minY, double maxX, double maxY})> keepOut =
       const [],
+  // Round K-6 — the setting-out [grid] (sheet px) over [gridExtentPx], laid
+  // FIRST (its bubbles are boxes every tag avoids); [unitsPerMm] is output
+  // units per paper mm. [rooms] are named LAST by the shared placer
+  // ([placePlanRoomLabels]: only a slot clear of every symbol, tag, figure,
+  // route and grid line; never counted). [fixedRooms] are labels already
+  // placed for this sheet in another unit system (the DXF twin of the PDF):
+  // registered before any tag, so the tags keep off them. No dimensions.
+  ReferenceGrid? grid,
+  ({double minX, double minY, double maxX, double maxY})? gridExtentPx,
+  double unitsPerMm = 1,
+  List<PlanRoomTag> rooms = const [],
+  List<PlanRoomLabel> fixedRooms = const [],
+  // The OTHER renderer's glyph sizes in this renderer's units: a room label
+  // also keeps off the symbols and feeder stubs at those sizes, so the label
+  // placed here is clear in the twin too.
+  ElectricalPlanSizes? roomObstacleSizes,
 }) {
   final z = sizes;
   final layout = PlanLabelLayout();
@@ -489,6 +554,30 @@ ElectricalPlanAnnotations layoutElectricalPlanAnnotations(
     final r = data.routes[i];
     final a = map(r.x1, r.y1), b = map(r.x2, r.y2);
     layout.addRun('r$i', a.x, a.y, b.x, b.y);
+  }
+  final gridMarks = grid != null && !grid.isEmpty && gridExtentPx != null
+      ? layoutGridMarks(
+          grid: grid,
+          extentPx: gridExtentPx,
+          map: map,
+          unitsPerMm: unitsPerMm,
+          layout: layout)
+      : const <PlanGridMark>[];
+  // What a node tag keeps off besides symbols and earlier tags: the
+  // caller's boxes, the grid bubbles and the pre-placed room labels.
+  keepOut = [
+    ...keepOut,
+    for (final g in gridMarks)
+      (
+        minX: g.bubbleX - g.bubbleR,
+        minY: g.bubbleY - g.bubbleR,
+        maxX: g.bubbleX + g.bubbleR,
+        maxY: g.bubbleY + g.bubbleR,
+      ),
+    for (final l in fixedRooms) planRoomLabelBox(l),
+  ];
+  for (final l in fixedRooms) {
+    layout.addTextBox(planRoomLabelBox(l));
   }
   // Fix round F1/F2 (2026-11-13) — every node's tag block is PLACED, not
   // pinned to the symbol's right: it tries the right, then the left of its
@@ -601,6 +690,8 @@ ElectricalPlanAnnotations layoutElectricalPlanAnnotations(
   const bearings = [90.0, 135.0, 45.0, 180.0, 0.0, 270.0, 225.0, 315.0];
   final perBoard = <String, int>{};
   final stubs = <(ElectricalPlanRiser, double, double, double, double)>[];
+  // Round K-6 — each stub's bearing (rad) and lap, for [roomObstacleSizes].
+  final stubRays = <({double x, double y, double rad, int lap})>[];
   for (final rs in data.risers) {
     final p = map(rs.x, rs.y);
     final key = '${rs.x},${rs.y}';
@@ -616,6 +707,7 @@ ElectricalPlanAnnotations layoutElectricalPlanAnnotations(
         22.5 * (lap % 2) +
         11.25 * ((lap ~/ 2) % 2);
     final rad = deg * math.pi / 180;
+    stubRays.add((x: p.x, y: p.y, rad: rad, lap: lap));
     final start = z.panelH / 2;
     final reach = start + z.riserStub * (1 + lap);
     final x1 = p.x + math.cos(rad) * start, y1 = p.y + math.sin(rad) * start;
@@ -670,19 +762,79 @@ ElectricalPlanAnnotations layoutElectricalPlanAnnotations(
         anchorPoint: (x: x2, y: y2));
     risers.add(ElectricalPlanRiserLayout(rs, x1, y1, x2, y2, label));
   }
+  // The overlap count is closed BEFORE the room pass (never counted).
+  final overlaps = layout.unresolvedCount + tagOverlaps;
+  // Round K-6 — the room names, LAST.
+  var roomLabels = fixedRooms;
+  if (rooms.isNotEmpty) {
+    for (final b in keepOut) {
+      layout.addBox(b);
+    }
+    final o = roomObstacleSizes;
+    if (o != null) {
+      for (final nd in data.nodes) {
+        final p = map(nd.x, nd.y);
+        final panel = nd.kind == ElectricalPlanNodeKind.panel;
+        final hw = panel ? o.panelW / 2 : o.loadR;
+        final hh = panel ? o.panelH / 2 : o.loadR;
+        layout.addBox(
+            (minX: p.x - hw, minY: p.y - hh, maxX: p.x + hw, maxY: p.y + hh));
+      }
+      for (final s in stubRays) {
+        final start = o.panelH / 2;
+        final reach = start + o.riserStub * (1 + s.lap);
+        final x2 = s.x + math.cos(s.rad) * reach;
+        final y2 = s.y + math.sin(s.rad) * reach;
+        layout.addRun(null, s.x + math.cos(s.rad) * start,
+            s.y + math.sin(s.rad) * start, x2, y2);
+        layout.addBox((
+          minX: x2 - o.riserR,
+          minY: y2 - o.riserR,
+          maxX: x2 + o.riserR,
+          maxY: y2 + o.riserR,
+        ));
+      }
+    }
+    roomLabels = placePlanRoomLabels(
+        rooms: rooms,
+        map: map,
+        unitsPerMm: unitsPerMm,
+        layout: layout,
+        clip: area);
+  }
   return ElectricalPlanAnnotations(
-      routeLabels, risers, layout.unresolvedCount + tagOverlaps, nodeTags);
+      routeLabels, risers, overlaps, nodeTags, gridMarks, roomLabels);
 }
 
 /// Fix round F5 (2026-11-13) — the electrical layout legend's rows.
+/// Consultant-draft round I — one row per drawn device SYMBOL (the ONE
+/// symbol table, [ElectricalSymbol] order), then the cable row.
 enum ElectricalPlanLegendRow {
-  panel('Panel', 'Panel'),
-  load('Titik beban', 'Load point'),
-  cable('Kabel', 'Cable');
+  panel(ElectricalSymbol.panel),
+  lighting(ElectricalSymbol.lighting),
+  socket(ElectricalSymbol.socket),
+  motor(ElectricalSymbol.motor),
+  hvac(ElectricalSymbol.hvac),
+  heating(ElectricalSymbol.heating),
+  evCharger(ElectricalSymbol.evCharger),
+  welding(ElectricalSymbol.welding),
+  capacitor(ElectricalSymbol.capacitor),
+  ups(ElectricalSymbol.ups),
+  load(ElectricalSymbol.load),
+  cable(null);
+
+  const ElectricalPlanLegendRow(this.symbol);
+
+  /// The device symbol the row keys (null: the cable row).
+  final ElectricalSymbol? symbol;
 
   /// Consultant-draft round G — the (Indonesian, English) row name.
-  final String id, en;
-  const ElectricalPlanLegendRow(this.id, this.en);
+  String get id => symbol == null
+      ? kDrawingText[DwgText.elPlanCable]!.$1
+      : kDrawingElectricalSymbolNames[symbol!.code]!.$1;
+  String get en => symbol == null
+      ? kDrawingText[DwgText.elPlanCable]!.$2
+      : kDrawingElectricalSymbolNames[symbol!.code]!.$2;
 
   /// The row name in the default drawing language.
   String get text => textIn(kDefaultDrawingLanguage);
@@ -692,20 +844,28 @@ enum ElectricalPlanLegendRow {
       DrawingStrings(language).nameOf(id, en);
 }
 
-/// The legend rows of one electrical layout sheet: exactly the device kinds
-/// the sheet DRAWS (a panel row only with a placed panel, a cable row only
-/// with a drawn route or off-sheet feeder stub). Both renderers read it, so
-/// the PDF and the DXF twin list the same rows. Pure.
+/// The legend rows of one electrical layout sheet: exactly the device
+/// symbols the sheet DRAWS (one row per symbol kind, in table order; a cable
+/// row only with a drawn route or off-sheet feeder stub). Both renderers read
+/// it, so the PDF and the DXF twin list the same rows. Pure.
 List<ElectricalPlanLegendRow> electricalPlanLegendRows(
-        ElectricalPlanData data) =>
-    [
-      if (data.nodes.any((n) => n.kind == ElectricalPlanNodeKind.panel))
-        ElectricalPlanLegendRow.panel,
-      if (data.nodes.any((n) => n.kind == ElectricalPlanNodeKind.load))
-        ElectricalPlanLegendRow.load,
-      if (data.routes.isNotEmpty || data.risers.isNotEmpty)
-        ElectricalPlanLegendRow.cable,
-    ];
+    ElectricalPlanData data) {
+  final drawn = {for (final n in data.nodes) n.symbol};
+  return [
+    for (final r in ElectricalPlanLegendRow.values)
+      if (r.symbol != null && drawn.contains(r.symbol)) r,
+    if (data.routes.isNotEmpty || data.risers.isNotEmpty)
+      ElectricalPlanLegendRow.cable,
+  ];
+}
+
+/// Consultant-draft round I — the layout symbol box (output units) of a
+/// node: a panel's symbol spans [panelW] (its unit box holds a 1 x 0.6
+/// board, so [panelW] x 0.6 [panelW] = the reserved panel box); a load's
+/// spans 2.5 [loadR], so its 0.40-radius circle is the reserved [loadR].
+double electricalPlanSymbolSize(
+        ElectricalPlanNode nd, double panelW, double loadR) =>
+    nd.kind == ElectricalPlanNodeKind.panel ? panelW : loadR * 2.5;
 
 // ── PDF renderer ─────────────────────────────────────────────────────────────
 
@@ -754,6 +914,16 @@ typedef _ElecPlanFit = ({
   PlottedScale snap,
   bool strip,
   double blockH,
+
+  /// Round O fix — the sheet-pixel WINDOW of a part-plan layout (the
+  /// background is cut at it), null when the whole background is drawn.
+  LabelBox? window,
+
+  /// Round K-6 — the strip (points) the grid bubbles take LEFT of and ABOVE
+  /// the fitted extent (0 without a drawn grid), and the grid as drawn (the
+  /// axes inside the fitted extent; null when none).
+  double gridPad,
+  ReferenceGrid? grid,
 });
 
 /// The ONE fit / snap computation of the electrical layout PDF — bounds over
@@ -771,6 +941,7 @@ _ElecPlanFit _electricalPlanFit({
   double? metersPerPixel,
   PlanUnderlay? underlay,
   PaperSize paper = PaperSize.a3Landscape,
+  ReferenceGrid? grid,
 }) {
   final pageW = paper.widthPt;
   final pageH = paper.heightPt;
@@ -796,14 +967,90 @@ _ElecPlanFit _electricalPlanFit({
   // Consultant-draft round H — an issued layout fits a vector background by
   // its drawn extent (the plan rule, `planUnderlayDrawnBoundsPx`).
   final strip = chrome != null && !chrome.isEmpty && chrome.issuedLayout;
+  // The devices' own extent (before the background joins the fit).
+  final devices = minX.isFinite
+      ? (minX: minX, minY: minY, maxX: maxX, maxY: maxY)
+      : null;
+  // Round K-6 — a setting-out grid joins the fit by every axis, and its
+  // bubbles reserve a strip left of and above the extent — only when the
+  // layout has at least one placed item (the plan's `hasContent` rule).
+  final hasGrid = grid != null && !grid.isEmpty && devices != null;
+  if (hasGrid) {
+    for (final a in grid.columns) {
+      grow(a.position, minY);
+    }
+    for (final a in grid.rows) {
+      grow(minX, a.position);
+    }
+  }
+  // Round K fix — on an issued layout the bubbles stand in the fit margin
+  // ([planGridFitReserveMm]).
+  final gridPad = hasGrid
+      ? planGridFitReserveMm(grid, issued: strip) / kPlanPaperMmPerPt
+      : 0.0;
+  LabelBox? drawnBackground;
   if (underlay != null) {
     final drawn = strip ? planUnderlayDrawnBoundsPx(underlay) : null;
+    drawnBackground = drawn;
     if (drawn != null) {
       grow(drawn.minX, drawn.minY);
       grow(drawn.maxX, drawn.maxY);
     } else {
       grow(0, 0);
       grow(underlay.sheetWidthPx, underlay.sheetHeightPx);
+    }
+  }
+  // Round O fix (2026-11-28) — a vector background may coarsen an issued
+  // layout by at most ONE ladder rung over the scale its devices alone
+  // print at. Beyond that the sheet is a PART PLAN: the window the viewport
+  // shows one rung coarser than the devices' scale, centred on them and
+  // moved to stay over the fitted extent, with the background cut at it.
+  LabelBox? window;
+  if (strip &&
+      devices != null &&
+      drawnBackground != null &&
+      metersPerPixel != null &&
+      metersPerPixel.isFinite &&
+      metersPerPixel > 0) {
+    const mmPerPoint = 25.4 / 72;
+    final fitW = pageW - 2 * margin - kSheetStripW - kSheetStripGap -
+        2 * kIssuedPlanFitMarginPt -
+        gridPad;
+    final fitH = pageH - 2 * margin - 2 * kIssuedPlanFitMarginPt - gridPad;
+    // The index of the first issued rung that fits a [w] x [h] px extent
+    // (the ladder's length when none does).
+    int rung(double w, double h) {
+      final rawN = math.max(w / fitW, h / fitH) *
+          metersPerPixel *
+          1000 /
+          mmPerPoint;
+      for (var i = 0; i < kIssuedPlanScaleLadder.length; i++) {
+        if (kIssuedPlanScaleLadder[i] >= rawN - 1e-9) return i;
+      }
+      return kIssuedPlanScaleLadder.length;
+    }
+
+    final own = rung(devices.maxX - devices.minX, devices.maxY - devices.minY);
+    final all = rung(maxX - minX, maxY - minY);
+    if (all > own + 1 && own + 1 < kIssuedPlanScaleLadder.length) {
+      final n = kIssuedPlanScaleLadder[own + 1];
+      final pxPerPt = n * mmPerPoint / (metersPerPixel * 1000);
+      final w = fitW * pxPerPt, h = fitH * pxPerPt;
+      (double, double) span(double lo, double hi, double c, double size) {
+        if (hi - lo <= size) return (lo, hi);
+        final a = math.min(math.max(c - size / 2, lo), hi - size);
+        return (a, a + size);
+      }
+
+      final (wx0, wx1) =
+          span(minX, maxX, (devices.minX + devices.maxX) / 2, w);
+      final (wy0, wy1) =
+          span(minY, maxY, (devices.minY + devices.maxY) / 2, h);
+      window = (minX: wx0, minY: wy0, maxX: wx1, maxY: wy1);
+      minX = wx0;
+      minY = wy0;
+      maxX = wx1;
+      maxY = wy1;
     }
   }
   final hasContent = minX.isFinite;
@@ -833,16 +1080,21 @@ _ElecPlanFit _electricalPlanFit({
   final spanY = maxY - minY;
   // Round H — the issued layout's viewport is the frame left of the
   // right-hand strip (legend, scale bar, title block), full height.
-  final availW = strip
-      ? pageW - 2 * margin - kSheetStripW - kSheetStripGap
-      : pageW - 2 * margin;
-  final availH = strip
-      ? pageH - 2 * margin
-      : pageH - 2 * margin - (hasChrome ? blockH : 24.0);
+  final availW = (strip
+          ? pageW - 2 * margin - kSheetStripW - kSheetStripGap
+          : pageW - 2 * margin) -
+      gridPad;
+  final availH = (strip
+          ? pageH - 2 * margin
+          : pageH - 2 * margin - (hasChrome ? blockH : 24.0)) -
+      gridPad;
   var scale = 1.0;
   if (spanX > 0 || spanY > 0) {
-    final sx = spanX > 0 ? availW / spanX : double.infinity;
-    final sy = spanY > 0 ? availH / spanY : double.infinity;
+    // Round L fix — an issued sheet keeps [kIssuedPlanFitMarginPt] clear
+    // all round when the scale is chosen (never hard against the frame).
+    final fitPad = strip ? 2 * kIssuedPlanFitMarginPt : 0.0;
+    final sx = spanX > 0 ? (availW - fitPad) / spanX : double.infinity;
+    final sy = spanY > 0 ? (availH - fitPad) / spanY : double.infinity;
     scale = math.min(sx, sy);
     if (!scale.isFinite || scale <= 0) scale = 1.0;
   } else if (strip && hasContent && metersPerPixel != null) {
@@ -869,8 +1121,117 @@ _ElecPlanFit _electricalPlanFit({
     blockTitle: blockTitle,
     blockDate: blockDate,
     snap: snap,
+    window: window,
+    gridPad: gridPad,
+    grid: hasGrid
+        ? electricalPlanGridWithin(
+            grid, (minX: minX, minY: minY, maxX: maxX, maxY: maxY))
+        : null,
   );
 }
+
+/// Round O fix — the sheet-pixel WINDOW the electrical layout PDF cuts its
+/// vector background at for these inputs (a part plan: the background would
+/// otherwise coarsen the layout by more than one scale rung), or null when
+/// it draws the whole background. Pass the SAME arguments as the
+/// [electricalPlanToPdf] call and hand the result to [electricalPlanToDxf]
+/// (`underlayWindowPx`) so the DXF twin cuts the background at the same
+/// window. Pure.
+LabelBox? electricalPlanUnderlayWindowPx({
+  required ElectricalPlanData data,
+  required String projectName,
+  required String sheetName,
+  required String dateString,
+  DrawingChrome? chrome,
+  double? metersPerPixel,
+  PlanUnderlay? underlay,
+  PaperSize paper = PaperSize.a3Landscape,
+  ReferenceGrid? grid,
+}) =>
+    _electricalPlanFit(
+            grid: grid,
+            data: data,
+            projectName: projectName,
+            sheetName: sheetName,
+            dateString: dateString,
+            chrome: chrome,
+            metersPerPixel: metersPerPixel,
+            underlay: underlay,
+            paper: paper)
+        .window;
+
+/// Round O fix — the KNOCKOUT quads of an electrical layout in its output
+/// frame (y-up): every device symbol, every placed tag block, every route /
+/// off-sheet figure and riser mark, each grown by [pad]; plus, for a part
+/// plan, everything outside [window] (output frame). Both writers cut the
+/// screened background away under these ([pdfVectorUnderlayOps] /
+/// [dxfUnderlayEntities]), so no wall or room name prints through a tag —
+/// the mechanical plan's rule (`planKnockoutQuads`). Pure.
+List<PlanKnockout> electricalPlanKnockoutQuads(
+  ElectricalPlanData data,
+  ElectricalPlanAnnotations ann, {
+  required ({double x, double y}) Function(double xPx, double yPx) map,
+  required ElectricalPlanSizes sizes,
+  LabelBox? window,
+}) {
+  final out = <PlanKnockout>[];
+  void box(double x0, double y0, double x1, double y1) =>
+      out.add([(x0, y0), (x1, y0), (x1, y1), (x0, y1)]);
+  final z = sizes;
+  final pad = 0.15 * z.routeTextSize;
+  for (var i = 0; i < data.nodes.length; i++) {
+    final nd = data.nodes[i];
+    final p = map(nd.x, nd.y);
+    final panel = nd.kind == ElectricalPlanNodeKind.panel;
+    final half = electricalPlanSymbolSize(nd, z.panelW, z.loadR) / 2;
+    final hw = math.max(half, panel ? z.panelW / 2 : z.loadR) + pad;
+    final hh = math.max(half, panel ? z.panelH / 2 : z.loadR) + pad;
+    box(p.x - hw, p.y - hh, p.x + hw, p.y + hh);
+    final t = ann.nodeTags[i];
+    if (t != null) {
+      box(t.box.minX - pad, t.box.minY - pad, t.box.maxX + pad,
+          t.box.maxY + pad);
+    }
+  }
+  void placed(LeaderedLabelPlacement pl) {
+    final a = pl.angleDeg * math.pi / 180;
+    final ca = math.cos(a), sa = math.sin(a);
+    final ts = z.routeTextSize;
+    for (final line in pl.lines) {
+      if (line.text.trim().isEmpty) continue;
+      final w = helveticaTextWidth(line.text, ts);
+      final u0 = -pad, u1 = w + pad, v0 = -0.25 * ts - pad, v1 = 0.8 * ts + pad;
+      (double, double) at(double u, double v) =>
+          (line.x + ca * u - sa * v, line.y + sa * u + ca * v);
+      out.add([at(u0, v0), at(u1, v0), at(u1, v1), at(u0, v1)]);
+    }
+  }
+
+  for (final l in ann.routeLabels.values) {
+    placed(l);
+  }
+  for (final rl in ann.risers) {
+    box(rl.x2 - z.riserR - pad, rl.y2 - z.riserR - pad, rl.x2 + z.riserR + pad,
+        rl.y2 + z.riserR + pad);
+    placed(rl.label);
+  }
+  // Round K-6 — a room label is a knockout too (for the background and for
+  // the grid lines).
+  for (final l in ann.rooms) {
+    final b = planRoomLabelBox(l);
+    box(b.minX - pad, b.minY - pad, b.maxX + pad, b.maxY + pad);
+  }
+  if (window != null) {
+    const far = 1e7;
+    box(-far, -far, window.minX, far);
+    box(window.maxX, -far, far, far);
+    box(window.minX, -far, window.maxX, window.minY);
+    box(window.minX, window.maxY, window.maxX, far);
+  }
+  return out;
+}
+
+const _kElecUnderlaySlot = '%%MECHX-ELEC-UNDERLAY%%';
 
 /// The snapped plotted-scale denominator ([kPlanScaleLadder]) the electrical
 /// layout PDF prints for these inputs (`1 : N @ A3`), or null when it prints
@@ -887,8 +1248,10 @@ int? electricalPlanPlottedScaleDenominator({
   double? metersPerPixel,
   PlanUnderlay? underlay,
   PaperSize paper = PaperSize.a3Landscape,
+  ReferenceGrid? grid,
 }) {
   final snap = _electricalPlanFit(
+          grid: grid,
           data: data,
           projectName: projectName,
           sheetName: sheetName,
@@ -918,12 +1281,42 @@ Uint8List electricalPlanToPdf({
   double? metersPerPixel,
   PlanUnderlay? underlay,
   PaperSize paper = PaperSize.a3Landscape,
+  // Round K-6 — the sheet's setting-out grid (chain lines + bubbles, the
+  // plan's own marks) and the rooms to name (text only). No dimensions.
+  ReferenceGrid? grid,
+  List<PlanRoomTag> rooms = const [],
+}) =>
+    _electricalPlanPdf(
+        data: data,
+        projectName: projectName,
+        sheetName: sheetName,
+        dateString: dateString,
+        chrome: chrome,
+        metersPerPixel: metersPerPixel,
+        underlay: underlay,
+        paper: paper,
+        grid: grid,
+        rooms: rooms);
+
+Uint8List _electricalPlanPdf({
+  required ElectricalPlanData data,
+  required String projectName,
+  required String sheetName,
+  required String dateString,
+  DrawingChrome? chrome,
+  double? metersPerPixel,
+  PlanUnderlay? underlay,
+  PaperSize paper = PaperSize.a3Landscape,
+  ReferenceGrid? grid,
+  List<PlanRoomTag> rooms = const [],
+  List<ElectricalPlanRoomLabelPx>? roomsOut,
 }) {
   final lang = chrome?.language ?? kDefaultDrawingLanguage;
   final pageW = paper.widthPt;
   final pageH = paper.heightPt;
   const margin = _kElecPlanMargin;
   final fit = _electricalPlanFit(
+      grid: grid,
       data: data,
       projectName: projectName,
       sheetName: sheetName,
@@ -944,8 +1337,9 @@ Uint8List electricalPlanToPdf({
 
   final drawnW = spanX * scale;
   final drawnH = spanY * scale;
-  final offX = margin + (availW - drawnW) / 2;
-  final offY = margin + (availH - drawnH) / 2;
+  // Round K-6 — the grid-bubble strip sits LEFT of and ABOVE the extent.
+  final offX = margin + fit.gridPad + (availW - drawnW) / 2;
+  final offY = margin + fit.gridPad + (availH - drawnH) / 2;
   double tx(double x) => offX + (x - minX) * scale;
   double ty(double y) => (pageH - offY) - (y - minY) * scale; // flip y
 
@@ -953,8 +1347,10 @@ Uint8List electricalPlanToPdf({
 
   // Underlay first (pale plan beneath every stroke).
   switch (underlay) {
-    case final VectorPlanUnderlay v:
-      cs.write(pdfVectorUnderlayOps(v, tx: tx, ty: ty, pageScale: scale));
+    case VectorPlanUnderlay():
+      // Round O fix — stroked once the annotations are placed (its
+      // knockouts), in this slot so it still paints first.
+      cs.writeln(_kElecUnderlaySlot);
     case final RasterPlanUnderlay r:
       cs.write(pdfRasterUnderlayOps(
           x: tx(0),
@@ -1003,6 +1399,19 @@ Uint8List electricalPlanToPdf({
     cs.writeln(fill ? 'f' : 'S');
   }
 
+  // Consultant-draft round I — a table symbol centred on page point
+  // (px, py) in a [size] box (the prims are y-down; mirrored about py).
+  void drawSymbol(DrawingSymbol sym, double px, double py, double size) {
+    for (final pr in symbolSldPrims(sym, cx: px, cy: py, size: size)) {
+      if (pr is SldLine) {
+        cs.writeln('${_n(pr.x1)} ${_n(2 * py - pr.y1)} m '
+            '${_n(pr.x2)} ${_n(2 * py - pr.y2)} l S');
+      } else if (pr is SldCircle) {
+        circle(pr.cx, 2 * py - pr.cy, pr.r);
+      }
+    }
+  }
+
   // Round 24 — the route figures + off-sheet feeder marks are placed by the
   // shared plan label placer (along the route, clear of every line / glyph).
   // Fix round F1 (2026-11-13) — the drawing frame the annotations stay in:
@@ -1010,11 +1419,17 @@ Uint8List electricalPlanToPdf({
   // arrow, the device legend and the corner notes (laid out first, in
   // columns that never run into the title-block band).
   final strip = fit.strip;
-  final stripX0 = pageW - margin - kSheetStripW;
+  // Consultant-draft round N-7 — the strip's anchors from the ONE
+  // [issuedStripLayout] the plan sheet reads (north arrow at the strip's
+  // top left, scale bar, legend).
+  final stripLayout = strip
+      ? issuedStripLayout(
+          pageW: pageW, pageH: pageH, margin: margin, blockH: fit.blockH)
+      : null;
   final frameArea = (
     minX: margin + 2,
-    minY: pageH - margin - availH,
-    maxX: strip ? stripX0 - kSheetStripGap : pageW - margin - 2,
+    minY: pageH - margin - availH - fit.gridPad,
+    maxX: stripLayout?.viewport.maxX ?? pageW - margin - 2,
     maxY: pageH - margin - 2,
   );
   final notesTop = pageH - margin - (hasChrome ? 14.0 : 30.0);
@@ -1033,12 +1448,13 @@ Uint8List electricalPlanToPdf({
         maxY: margin + 72,
       ),
     if (hasChrome)
-      (
-        minX: pageW - margin - 44,
-        minY: pageH - margin - 70,
-        maxX: pageW - margin,
-        maxY: pageH - margin,
-      ),
+      stripLayout?.northBox ??
+          (
+            minX: pageW - margin - 44,
+            minY: pageH - margin - 70,
+            maxX: pageW - margin,
+            maxY: pageH - margin,
+          ),
     // The overlap warning's line (it is stamped only after the layout has
     // counted the overlaps, so its band is reserved whether or not it prints).
     (
@@ -1052,7 +1468,44 @@ Uint8List electricalPlanToPdf({
       map: (x, y) => (x: tx(x), y: ty(y)),
       sizes: kElectricalPlanPdfSizes,
       area: frameArea,
-      keepOut: keepOut);
+      keepOut: keepOut,
+      grid: fit.grid,
+      gridExtentPx: (
+        minX: minX,
+        minY: minY,
+        maxX: minX + spanX,
+        maxY: minY + spanY
+      ),
+      unitsPerMm: 1 / kPlanPaperMmPerPt,
+      rooms: rooms,
+      // The DXF twin's glyph sizes (quarter-mm of paper), in points.
+      roomObstacleSizes: rooms.isEmpty
+          ? null
+          : electricalPlanDxfSizes((v) => v / (4 * kPlanPaperMmPerPt)));
+  // Round K-6 — the grid beneath every electrical stroke: chain lines cut
+  // away under every symbol, tag, figure and room name, then the bubbles
+  // (the plan's own geometry and pens).
+  final gridKnockouts = ann.grid.isEmpty
+      ? const <PlanKnockout>[]
+      : electricalPlanKnockoutQuads(data, ann,
+          map: (x, y) => (x: tx(x), y: ty(y)), sizes: kElectricalPlanPdfSizes);
+  if (ann.grid.isNotEmpty) {
+    cs.writeln('0.55 0.55 0.55 RG ${pdfLineWidthOp(kLwBackgroundMm)}');
+    cs.writeln('[8 3 2 3] 0 d');
+    for (final g in ann.grid) {
+      for (final (x1, y1, x2, y2) in clipSegmentOutsideKnockouts(
+          g.line.x1, g.line.y1, g.line.x2, g.line.y2, gridKnockouts)) {
+        cs.writeln('${_n(x1)} ${_n(y1)} m ${_n(x2)} ${_n(y2)} l S');
+      }
+    }
+    cs.writeln('[] 0 d');
+    cs.writeln('0.25 0.25 0.25 RG ${pdfLineWidthOp(kLwAnnotationMm)}');
+    for (final g in ann.grid) {
+      circle(g.bubbleX, g.bubbleY, g.bubbleR);
+      cs.writeln('BT /F1 ${_n(g.textSize)} Tf 0 0 0 rg '
+          '${_n(g.textX)} ${_n(g.textY)} Td (${_pdfText(g.label)}) Tj ET');
+    }
+  }
   void placedLabel(LeaderedLabelPlacement p, double size) {
     final lead = p.leaderAnchor, end = p.leaderEnd;
     if (lead != null && end != null) {
@@ -1089,19 +1542,18 @@ Uint8List electricalPlanToPdf({
     final px = tx(nd.x), py = ty(nd.y);
     final t = ann.nodeTags[i]!;
     setInk(nd.essential ? _kEssentialInk : _kNormalInk);
-    // Round B — panels / loads on the main pen.
-    cs.writeln(pdfLineWidthOp(kLwMainMm));
+    // Round B — panels on the main pen. Consultant-draft round I — a load
+    // symbol (letters / prongs inside a 12.5 pt box) on the branch pen, so
+    // its detail stays legible.
     final panel = nd.kind == ElectricalPlanNodeKind.panel;
-    if (panel) {
-      // A panel: a small stroked box with a diagonal (distribution-board glyph).
-      const w = 20.0, h = 12.0;
-      cs.writeln('${_n(px - w / 2)} ${_n(py - h / 2)} ${_n(w)} ${_n(h)} re S');
-      cs.writeln('${_n(px - w / 2)} ${_n(py - h / 2)} m '
-          '${_n(px + w / 2)} ${_n(py + h / 2)} l S');
-    } else {
-      // A load / outlet: a small circle.
-      circle(px, py, 5);
-    }
+    cs.writeln(pdfLineWidthOp(panel ? kLwMainMm : kLwBranchMm));
+    // Consultant-draft round I — the ONE symbol table's device symbol.
+    drawSymbol(
+        electricalSymbol(nd.symbol),
+        px,
+        py,
+        electricalPlanSymbolSize(nd, kElectricalPlanPdfSizes.panelW,
+            kElectricalPlanPdfSizes.loadR));
     final lead = t.leader;
     if (lead != null) {
       cs.writeln('0.30 0.30 0.30 RG ${pdfLineWidthOp(kLwAnnotationMm)}');
@@ -1121,9 +1573,20 @@ Uint8List electricalPlanToPdf({
     placedLabel(rl.label, kElectricalPlanPdfSizes.routeTextSize);
   }
 
+  // Round K-6 — the room names (capitals) over their net areas: text only.
+  for (final r in ann.rooms) {
+    cs.writeln('BT /F1 ${_n(r.nameSize)} Tf 0 0 0 rg '
+        '${_n(r.nameX)} ${_n(r.nameY)} Td (${_pdfText(r.name)}) Tj ET');
+    if (r.area != null) {
+      cs.writeln('BT /F1 ${_n(r.areaSize)} Tf 0 0 0 rg '
+          '${_n(r.areaX)} ${_n(r.areaY)} Td (${_pdfText(r.area!)}) Tj ET');
+    }
+  }
+
   // Round 24 — the overlap warning when labels had to overprint (top-left,
   // below the loose title line). Round E — no unplaced list follows it.
-  final overlapNote = planOverlapWarning(ann.overlapCount);
+  final overlapNote = planOverlapWarning(ann.overlapCount,
+      language: chromeStampLanguage(chrome));
   if (overlapNote != null) {
     cs.writeln('BT /F1 8 Tf 0.75 0.10 0.10 rg '
         '${_n(margin + 4)} ${_n(notesTop)} Td (${_pdfText(overlapNote)}) Tj ET');
@@ -1139,9 +1602,9 @@ Uint8List electricalPlanToPdf({
   if (legendRows.isNotEmpty) {
     // Round H — on an issued layout the legend stacks in the right-hand
     // strip above the scale bar and the title block.
-    final lx = strip ? stripX0 + 6 : margin + 6;
-    var ly = strip
-        ? margin + fit.blockH + 40 + 13.0 * (legendRows.length - 1)
+    final lx = stripLayout?.legendOrigin.x ?? margin + 6;
+    var ly = stripLayout != null
+        ? stripLayout.legendOrigin.y + 13.0 * (legendRows.length - 1)
         : margin + 44;
     cs.writeln('BT /F1 9 Tf 0 0 0 rg '
         '${_n(lx)} ${_n(ly + 14)} Td '
@@ -1149,14 +1612,13 @@ Uint8List electricalPlanToPdf({
     setInk(_kNormalInk);
     cs.writeln(pdfLineWidthOp(kLwBranchMm)); // round B: legend swatches
     for (final row in legendRows) {
-      switch (row) {
-        case ElectricalPlanLegendRow.panel:
-          cs.writeln('${_n(lx)} ${_n(ly + 2)} 12 8 re S');
-        case ElectricalPlanLegendRow.load:
-          circle(lx + 6, ly + 6, 4);
-        case ElectricalPlanLegendRow.cable:
-          cs.writeln(
-              '${_n(lx)} ${_n(ly + 6)} m ${_n(lx + 12)} ${_n(ly + 6)} l S');
+      final sym = row.symbol;
+      if (sym == null) {
+        cs.writeln(
+            '${_n(lx)} ${_n(ly + 6)} m ${_n(lx + 12)} ${_n(ly + 6)} l S');
+      } else {
+        // Round I — the swatch IS the drawn symbol (same table primitives).
+        drawSymbol(electricalSymbol(sym), lx + 6, ly + 5, 12);
       }
       label(lx + 18, ly + 2, row.textIn(lang), size: 8);
       ly -= 13;
@@ -1175,29 +1637,126 @@ Uint8List electricalPlanToPdf({
             titleTextOverride: blockTitle,
             dateTextOverride: blockDate)
         .ops);
-    cs.write(pdfNorthArrow(chrome,
-        cx: pageW - margin - 18, cy: pageH - margin - 40));
+    final northAt = stripLayout?.northAt ??
+        (x: pageW - margin - 18, y: pageH - margin - 40);
+    cs.write(pdfNorthArrow(chrome, cx: northAt.x, cy: northAt.y));
   }
   if (pointsPerMeter != null) {
     // drafting-9: on a framed (chrome) sheet the bar sits kScaleBarFrameInset
     // above the frame line so its figures print INSIDE the frame.
     cs.write(pdfScaleBarReal(
         pointsPerMeter: pointsPerMeter,
-        centerX: strip ? stripX0 + kSheetStripW / 2 - 10 : pageW / 2,
-        baseY: strip
-            ? margin + fit.blockH + 18
-            : hasChrome
-                ? margin + kScaleBarFrameInset
-                : margin));
+        centerX: stripLayout?.scaleBarAt.x ?? pageW / 2,
+        baseY: stripLayout?.scaleBarAt.y ??
+            (hasChrome ? margin + kScaleBarFrameInset : margin)));
   }
 
+  // Round O fix — the background, cut away under every symbol, tag and
+  // figure and (a part plan) outside the window.
+  final win = fit.window;
+  final content = underlay is VectorPlanUnderlay
+      ? cs.toString().replaceFirst(
+          '$_kElecUnderlaySlot\n',
+          pdfVectorUnderlayOps(underlay,
+              tx: tx,
+              ty: ty,
+              pageScale: scale,
+              knockouts: electricalPlanKnockoutQuads(data, ann,
+                  map: (x, y) => (x: tx(x), y: ty(y)),
+                  sizes: kElectricalPlanPdfSizes,
+                  window: win == null
+                      ? null
+                      : (
+                          minX: tx(win.minX),
+                          minY: ty(win.maxY),
+                          maxX: tx(win.maxX),
+                          maxY: ty(win.minY),
+                        ))))
+      : cs.toString();
+  if (roomsOut != null) {
+    // The placed room labels, their block centres back in sheet pixels.
+    for (final l in ann.rooms) {
+      final c = planRoomLabelCentre(l);
+      roomsOut.add((
+        name: l.name,
+        area: l.area,
+        xPx: (c.x - offX) / scale + minX,
+        yPx: (pageH - offY - c.y) / scale + minY,
+      ));
+    }
+  }
   return assemblePlanPdfDocument(
-    content: cs.toString(),
+    content: content,
     pageW: pageW,
     pageH: pageH,
     raster: underlay is RasterPlanUnderlay ? underlay : null,
   );
 }
+
+/// Round K-6 — a room label the electrical layout PDF placed: its printed
+/// [name] / [area] lines and the block's centre in SHEET PIXELS.
+typedef ElectricalPlanRoomLabelPx = ({
+  String name,
+  String? area,
+  double xPx,
+  double yPx
+});
+
+/// Round K-6 — the room labels the electrical layout PDF places for these
+/// inputs. Pass the SAME arguments as the [electricalPlanToPdf] call and
+/// hand the result to [electricalPlanToDxf] (`roomLabels`), so the DXF twin
+/// names the same rooms at the same spots (the two formats lay their tags
+/// out in different units; the room names are placed once). Pure.
+List<ElectricalPlanRoomLabelPx> electricalPlanRoomLabelsPx({
+  required ElectricalPlanData data,
+  required String projectName,
+  required String sheetName,
+  required String dateString,
+  DrawingChrome? chrome,
+  double? metersPerPixel,
+  PlanUnderlay? underlay,
+  PaperSize paper = PaperSize.a3Landscape,
+  ReferenceGrid? grid,
+  List<PlanRoomTag> rooms = const [],
+}) {
+  if (rooms.isEmpty) return const [];
+  final out = <ElectricalPlanRoomLabelPx>[];
+  _electricalPlanPdf(
+      data: data,
+      projectName: projectName,
+      sheetName: sheetName,
+      dateString: dateString,
+      chrome: chrome,
+      metersPerPixel: metersPerPixel,
+      // The layout reads only an underlay's frame, never its pixels.
+      underlay: underlay,
+      paper: paper,
+      grid: grid,
+      rooms: rooms,
+      roomsOut: out);
+  return out;
+}
+
+/// The DXF renderer's glyph / text sizes: legacy quarter-millimetres of
+/// paper (10 → 2.5 mm text), each through [a] (quarter-mm → output units).
+ElectricalPlanSizes electricalPlanDxfSizes(double Function(double v) a) => (
+      panelW: a(40),
+      panelH: a(24),
+      panelTagSize: a(12),
+      panelSubSize: a(8),
+      panelTagGap: a(6),
+      panelTagDy: 0.0,
+      panelSubDy: -a(16),
+      loadR: a(10),
+      loadTagSize: a(9),
+      loadSubSize: a(7),
+      loadTagGap: a(14),
+      loadTagDy: 0.0,
+      loadSubDy: -a(12),
+      routeTextSize: a(9),
+      riserStub: a(32),
+      riserR: a(6),
+    );
 
 // ── DXF renderer ─────────────────────────────────────────────────────────────
 
@@ -1235,6 +1794,12 @@ String electricalPlanToDxf({
   double? metersPerPixel,
   int? plottedScaleDenominator,
   VectorPlanUnderlay? underlay,
+  LabelBox? underlayWindowPx,
+  // Round K-6 — the sheet's setting-out grid, and the room labels the PDF
+  // twin placed ([electricalPlanRoomLabelsPx] over the PDF call's own
+  // arguments): the same rooms, at the same spots, in this drawing's units.
+  ReferenceGrid? grid,
+  List<ElectricalPlanRoomLabelPx> roomLabels = const [],
 }) {
   final lang = chrome?.language ?? kDefaultDrawingLanguage;
   final world =
@@ -1264,8 +1829,24 @@ String electricalPlanToDxf({
       grow(r.x1, r.y1);
       grow(r.x2, r.y2);
     }
+    // Round K-6 — every grid axis joins the extent, as in the PDF's fit (a
+    // part plan shows only the axes inside its window instead).
+    if (x0.isFinite &&
+        grid != null &&
+        !(drawUnderlay && underlayWindowPx != null)) {
+      for (final ax in grid.columns) {
+        grow(ax.position, y0 / mmPerPx);
+      }
+      for (final ay in grid.rows) {
+        grow(x0 / mmPerPx, ay.position);
+      }
+    }
     // Round D — the underlay frame joins the extent, as in the PDF's fit.
-    if (drawUnderlay) {
+    if (drawUnderlay && underlayWindowPx != null) {
+      // Round O fix — a part plan: the window the PDF twin shows.
+      grow(underlayWindowPx.minX, underlayWindowPx.minY);
+      grow(underlayWindowPx.maxX, underlayWindowPx.maxY);
+    } else if (drawUnderlay) {
       grow(0, 0);
       grow(underlay.sheetWidthPx, underlay.sheetHeightPx);
     }
@@ -1314,6 +1895,20 @@ String electricalPlanToDxf({
     g(40, r);
   }
 
+  // Consultant-draft round I — a table symbol at (cx, cy) (screen y-down,
+  // as [line] / [dxfCircle] take it).
+  void drawSymbol(String layer, DrawingSymbol sym, double cx, double cy,
+      double size,
+      {int? color}) {
+    for (final pr in symbolSldPrims(sym, cx: cx, cy: cy, size: size)) {
+      if (pr is SldLine) {
+        line(layer, pr.x1, pr.y1, pr.x2, pr.y2, color: color);
+      } else if (pr is SldCircle) {
+        dxfCircle(layer, pr.cx, pr.cy, pr.r, color: color);
+      }
+    }
+  }
+
   void text(String layer, double x, double y, String value,
       {double size = 10, int? color}) {
     g(0, 'TEXT');
@@ -1330,34 +1925,139 @@ String electricalPlanToDxf({
 
   // Round D — the architectural background FIRST, so every electrical
   // entity lands above it (same frame as [gx]: X = x·mmPerPx, Y = −y·mmPerPx).
-  if (drawUnderlay) {
-    b.write(dxfUnderlayEntities(underlay, unitsPerSheetPx: mmPerPx));
-  }
+  // Round O fix — written into this slot once the annotations are placed
+  // (its knockouts: every symbol, tag and figure, and outside a part
+  // plan's window).
+  const underlaySlot = '999\n%%MECHX-ELEC-UNDERLAY%%\n';
+  if (drawUnderlay) b.write(underlaySlot);
 
   int? redIf(bool essential) => essential ? 1 : null;
 
   // Round 24 — the same shared annotation layout as the PDF, in this
   // drawing's y-up output space (screen y negated) at its own glyph sizes.
-  final sizes = (
-    panelW: a(40),
-    panelH: a(24),
-    panelTagSize: a(12),
-    panelSubSize: a(8),
-    panelTagGap: a(6),
-    panelTagDy: 0.0,
-    panelSubDy: -a(16),
-    loadR: a(10),
-    loadTagSize: a(9),
-    loadSubSize: a(7),
-    loadTagGap: a(14),
-    loadTagDy: 0.0,
-    loadSubDy: -a(12),
-    routeTextSize: a(9),
-    riserStub: a(32),
-    riserR: a(6),
-  );
+  final sizes = electricalPlanDxfSizes(a);
+  // Round K-6 — the grid over this drawing's extent (sheet px), the axes
+  // inside it; output units per paper mm = 4 legacy quarter-mm units.
+  ({double minX, double minY, double maxX, double maxY})? gridExtent;
+  if (grid != null && !grid.isEmpty) {
+    var ex0 = double.infinity, ey0 = double.infinity;
+    var ex1 = double.negativeInfinity, ey1 = double.negativeInfinity;
+    void take(double x, double y) {
+      ex0 = math.min(ex0, x);
+      ey0 = math.min(ey0, y);
+      ex1 = math.max(ex1, x);
+      ey1 = math.max(ey1, y);
+    }
+
+    for (final nd in data.nodes) {
+      take(nd.x, nd.y);
+    }
+    for (final r in data.routes) {
+      take(r.x1, r.y1);
+      take(r.x2, r.y2);
+    }
+    if (ex0.isFinite) {
+      if (world) {
+        gridExtent = (
+          minX: x0 / mmPerPx,
+          minY: y0 / mmPerPx,
+          maxX: x1 / mmPerPx,
+          maxY: y1 / mmPerPx
+        );
+      } else {
+        for (final ax in grid.columns) {
+          take(ax.position, ey0);
+        }
+        for (final ay in grid.rows) {
+          take(ex0, ay.position);
+        }
+        gridExtent = (minX: ex0, minY: ey0, maxX: ex1, maxY: ey1);
+      }
+    }
+  }
+  final perMm = a(4);
   final ann = layoutElectricalPlanAnnotations(data,
-      map: (x, y) => (x: gx(x), y: -gx(y)), sizes: sizes);
+      map: (x, y) => (x: gx(x), y: -gx(y)),
+      sizes: sizes,
+      grid: gridExtent == null
+          ? null
+          : electricalPlanGridWithin(grid, gridExtent),
+      gridExtentPx: gridExtent,
+      unitsPerMm: perMm,
+      fixedRooms: [
+        for (final l in roomLabels)
+          planRoomLabelAt(
+              name: l.name,
+              area: l.area,
+              cx: gx(l.xPx),
+              cy: -gx(l.yPx),
+              ts: kPlanLabelTextMm * perMm,
+              fs: kPlanTieTextMm * perMm),
+      ]);
+  // Round K-6 — the grid: chain LINEs cut away under every symbol, tag,
+  // figure and room name, then each bubble (a CONTINUOUS circle + its
+  // label) on the plan DXF's own grid layer.
+  final gridKnockouts = ann.grid.isEmpty
+      ? const <PlanKnockout>[]
+      : electricalPlanKnockoutQuads(data, ann,
+          map: (x, y) => (x: gx(x), y: -gx(y)), sizes: sizes);
+  for (final gm in ann.grid) {
+    for (final (lx1, ly1, lx2, ly2) in clipSegmentOutsideKnockouts(
+        gm.line.x1, gm.line.y1, gm.line.x2, gm.line.y2, gridKnockouts)) {
+      g(0, 'LINE');
+      g(8, kDxfLayerGrid);
+      g(10, lx1);
+      g(20, ly1);
+      g(11, lx2);
+      g(21, ly2);
+    }
+  }
+  for (final gm in ann.grid) {
+    g(0, 'CIRCLE');
+    g(8, kDxfLayerGrid);
+    g(6, 'CONTINUOUS');
+    g(10, gm.bubbleX);
+    g(20, gm.bubbleY);
+    g(40, gm.bubbleR);
+    g(0, 'TEXT');
+    g(8, kDxfLayerGrid);
+    g(10, gm.textX);
+    g(20, gm.textY);
+    g(40, gm.textSize);
+    g(1, gm.label);
+  }
+  // Round K-6 — the room names over their net areas, on their own layer.
+  for (final r in ann.rooms) {
+    g(0, 'TEXT');
+    g(8, kDxfLayerRoomName);
+    g(10, r.nameX);
+    g(20, r.nameY);
+    g(40, r.nameSize);
+    g(1, r.name);
+    if (r.area != null) {
+      g(0, 'TEXT');
+      g(8, kDxfLayerRoomName);
+      g(10, r.areaX);
+      g(20, r.areaY);
+      g(40, r.areaSize);
+      g(1, r.area!);
+    }
+  }
+  final underlayEntities = !drawUnderlay
+      ? ''
+      : dxfUnderlayEntities(underlay,
+          unitsPerSheetPx: mmPerPx,
+          knockouts: electricalPlanKnockoutQuads(data, ann,
+              map: (x, y) => (x: gx(x), y: -gx(y)),
+              sizes: sizes,
+              window: underlayWindowPx == null
+                  ? null
+                  : (
+                      minX: gx(underlayWindowPx.minX),
+                      minY: -gx(underlayWindowPx.maxY),
+                      maxX: gx(underlayWindowPx.maxX),
+                      maxY: -gx(underlayWindowPx.minY),
+                    )));
   // A placed label in the y-up layout space (TEXT rotation group 50).
   void placedText(LeaderedLabelPlacement p, double size, int? color) {
     for (final ln in p.lines) {
@@ -1401,14 +2101,13 @@ String electricalPlanToDxf({
     // layout space is y-up; [text] / [line] take screen y, hence the minus).
     final t = ann.nodeTags[i]!;
     final panel = nd.kind == ElectricalPlanNodeKind.panel;
-    if (panel) {
-      final w = a(40.0), h = a(24.0);
-      box(layers.device, nx - w / 2, ny - h / 2, w, h, color: col);
-      line(layers.device, nx - w / 2, ny - h / 2, nx + w / 2, ny + h / 2,
-          color: col);
-    } else {
-      dxfCircle(layers.device, nx, ny, a(10), color: col);
-    }
+    // Consultant-draft round I — the ONE symbol table's device symbol (the
+    // PDF's primitives), announced by a `999 SYMBOL` comment.
+    final sym = electricalSymbol(nd.symbol);
+    g(999, dxfSymbolComment(sym, nd.symbol.code));
+    drawSymbol(layers.device, sym, nx, ny,
+        electricalPlanSymbolSize(nd, sizes.panelW, sizes.loadR),
+        color: col);
     final lead = t.leader;
     if (lead != null) {
       line(layers.text, lead.x1, -lead.y1, lead.x2, -lead.y2);
@@ -1424,7 +2123,8 @@ String electricalPlanToDxf({
   // drawing extent (DXF has no page). Consultant-draft round E — the
   // unplaced list is no longer printed (a typed design issue instead).
   var noteY = a(-40.0);
-  final overlapNote = planOverlapWarning(ann.overlapCount);
+  final overlapNote = planOverlapWarning(ann.overlapCount,
+      language: chromeStampLanguage(chrome));
   if (overlapNote != null) {
     text(layers.text, 0, noteY, overlapNote, size: a(10), color: 1);
     noteY -= a(16);
@@ -1439,9 +2139,34 @@ String electricalPlanToDxf({
   final scaleText =
       world && plotN != null ? titleBlockScaleText(plotN, 'A3') : null;
   final rows = _dxfChromeRows(chrome, scaleOverride: scaleText);
-  final frameH = rows.isEmpty ? a(96) : a(60.0 + rows.length * 18);
+  // Round P fix (2026-11-28) — the TITLE is word-wrapped to the 360-wide box
+  // (Helvetica metrics at the em whose cap height is the written a(10)),
+  // each extra line growing the block by a(14); a title that fits on one
+  // line writes the bytes it always wrote (pre-check TB3 now reads the
+  // `E-FRAME` block too).
+  final titleText = chrome?.drawingTitle ??
+      drawingSeriesTitle(DrawingSeries.electricalLayout,
+          sheetName: sheetName, language: lang);
+  final titleEm = a(10) / kHelveticaCapHeightEm;
+  final titleWrap = wrapTitleLines(titleText, a(360) - a(16),
+          maxSize: titleEm, minSize: titleEm)
+      .lines;
+  // A dash separator stays at the end of its line ('… LAYOUT -' /
+  // 'LANTAI 1'), never leading the next one like a list item.
+  for (var i = 1; i < titleWrap.length; i++) {
+    if (titleWrap[i].startsWith('- ')) {
+      titleWrap[i - 1] = '${titleWrap[i - 1]} -';
+      titleWrap[i] = titleWrap[i].substring(2);
+    }
+  }
+  final titleLines = titleWrap.length > 1 ? titleWrap : <String>[titleText];
+  final titleExtra = (titleLines.length - 1) * a(14);
+  final frameH =
+      (rows.isEmpty ? a(96) : a(60.0 + rows.length * 18)) + titleExtra;
   final frameTop = noteY - a(24) - frameH;
-  final pname = projectName.isNotEmpty ? projectName : 'Untitled project';
+  final pname = projectName.isNotEmpty
+      ? projectName
+      : DrawingStrings(lang).note(DwgText.untitledProject);
   box(layers.frame, 0, frameTop, a(360), frameH);
   // Drawing-review D6 — the PDF title block's PROJECT / TITLE cell labels.
   text(layers.frame, a(8), frameTop + a(10),
@@ -1452,18 +2177,14 @@ String electricalPlanToDxf({
   text(layers.frame, a(8), frameTop + a(22), pname, size: a(16));
   // Consultant-draft round G — the PDF title block's own TITLE (the chrome's
   // register title), else the series title in the drawing language.
-  text(
-      layers.frame,
-      a(8),
-      frameTop + a(44),
-      chrome?.drawingTitle ??
-          drawingSeriesTitle(DrawingSeries.electricalLayout,
-              sheetName: sheetName, language: lang),
-      size: a(10));
+  for (var i = 0; i < titleLines.length; i++) {
+    text(layers.frame, a(8), frameTop + a(44) + i * a(14), titleLines[i],
+        size: a(10));
+  }
   if (rows.isNotEmpty) {
     final rowH = a(18.0);
     final labelW = a(88.0);
-    final bandTop = frameTop + a(56);
+    final bandTop = frameTop + a(56) + titleExtra;
     for (var i = 0; i < rows.length; i++) {
       final (l, v) = rows[i];
       final rowTop = bandTop + i * rowH;
@@ -1516,13 +2237,13 @@ String electricalPlanToDxf({
     ly += a(3);
     for (final row in legendRows) {
       ly += a(13);
-      switch (row) {
-        case ElectricalPlanLegendRow.panel:
-          box(layers.device, lx, ly - a(8), a(12), a(8));
-        case ElectricalPlanLegendRow.load:
-          dxfCircle(layers.device, lx + a(6), ly - a(4), a(4));
-        case ElectricalPlanLegendRow.cable:
-          line(layers.feeder, lx, ly - a(4), lx + a(12), ly - a(4));
+      final sym = row.symbol;
+      if (sym == null) {
+        line(layers.feeder, lx, ly - a(4), lx + a(12), ly - a(4));
+      } else {
+        final ds = electricalSymbol(sym);
+        g(999, dxfLegendComment(ds));
+        drawSymbol(layers.device, ds, lx + a(6), ly - a(4), a(12));
       }
       text(layers.frame, lx + a(18), ly, row.textIn(lang), size: a(8));
     }
@@ -1571,12 +2292,19 @@ String electricalPlanToDxf({
     if (drawUnderlay) (kDxfLayerUnderlay, kDxfUnderlayAci, 'CONTINUOUS'),
     // Round H — the north arrow's layer, declared only when drawn.
     if (drawNorth) (kDxfLayerNorth, 7, 'CONTINUOUS'),
+    // Round K-6 — the grid and room-name layers, only when drawn.
+    if (ann.grid.isNotEmpty) (kDxfLayerGrid, 8, 'DASHDOT'),
+    if (ann.rooms.isNotEmpty) (kDxfLayerRoomName, 7, 'CONTINUOUS'),
   ]);
   // drafting-5: a minimal HEADER declaring the R12 format.
   // Round 27 (export-files-2-4) — no R2000 $INSUNITS / R14 $MEASUREMENT in
   // an AC1009 file: the world-mm drawing states its plotted 1 : N on the
   // title block's SCALE row instead.
-  const header = '0\nSECTION\n2\nHEADER\n9\n\$ACADVER\n1\nAC1009\n0\nENDSEC\n';
+  // Round K-6 — with a grid drawn in world millimetres, $LTSCALE plots the
+  // chain line at the PDF's paper dash (the plan DXF's rule).
+  final header = '0\nSECTION\n2\nHEADER\n9\n\$ACADVER\n1\nAC1009\n'
+      '${ann.grid.isNotEmpty && world ? '9\n\$LTSCALE\n40\n${dxfLtScaleFor(u).toStringAsFixed(4)}\n' : ''}'
+      '0\nENDSEC\n';
   // Round D — the background layer's pen stated once (R12 has no group 370).
   // Consultant-draft round F — and every class layer's, as the PDF strokes
   // them: panels / loads (device) on the main pen, routes and riser stubs
@@ -1592,8 +2320,14 @@ String electricalPlanToDxf({
     for (final (name, _) in classLayers) (name, penOf(name)),
     if (drawUnderlay) (kDxfLayerUnderlay, kLwBackgroundMm),
     if (drawNorth) (kDxfLayerNorth, kLwBranchMm),
+    if (ann.grid.isNotEmpty) (kDxfLayerGrid, kLwBackgroundMm),
+    if (ann.rooms.isNotEmpty) (kDxfLayerRoomName, kLwAnnotationMm),
   ]);
-  return header + weights + tables + b.toString();
+  final body = b.toString();
+  return header +
+      weights +
+      tables +
+      (drawUnderlay ? body.replaceFirst(underlaySlot, underlayEntities) : body);
 }
 
 List<(String, String)> _dxfChromeRows(DrawingChrome? chrome,
@@ -1605,3 +2339,15 @@ List<(String, String)> _dxfChromeRows(DrawingChrome? chrome,
       scaleText: scaleOverride ??
           (st != null && st.isNotEmpty ? st : titleBlockScaleText(null, 'A3')));
 }
+
+/// Consultant-draft round I — every device symbol the electrical layouts of
+/// [project] draw (a placed panel, a placed non-feeder load by its kind): the
+/// G-003 master legend's ELECTRICAL DEVICES rows.
+Set<ElectricalSymbol> electricalLayoutSymbolsOf(ElectricalProject project) => {
+      for (final p in project.panels) ...[
+        if (p.layoutPos != null) ElectricalSymbol.panel,
+        for (final c in p.circuits)
+          if (c.feedsPanelId == null && c.loadPos != null)
+            electricalSymbolOfLoad(c.loadKind),
+      ],
+    };

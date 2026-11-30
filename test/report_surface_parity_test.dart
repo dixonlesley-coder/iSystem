@@ -340,7 +340,8 @@ void main() {
         DrawingSeries.electricalPowerOneLine,
       ]) {
         final chrome = electricalExportChrome(ref, series: series);
-        expect(chrome.sheetCounter, '1 of 1',
+        // Round N-4 — the bilingual set's counter is Indonesian.
+        expect(chrome.sheetCounter, '1 dari 1',
             reason: 'the $series export must print a SHEET row');
       }
     });

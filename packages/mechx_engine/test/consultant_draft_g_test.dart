@@ -157,7 +157,8 @@ void main() {
           'Feed: upfeed / booster');
       expect(
           riserFeedNote(downfeed: false, hasRoofTank: false, hasPump: true),
-          'Suplai: upfeed / booster');
+          // Round N fix — the Indonesian side translated (no 'upfeed').
+          'Suplai: pompa ke atas (booster)');
     });
 
     test('parse is tolerant; the storage tokens round-trip', () {
@@ -209,11 +210,16 @@ void main() {
       expect(_planPdf(DrawingLanguage.english), isNot(contains('Air bersih')));
     });
 
-    test('title-block labels: Indonesian / English; bilingual = English', () {
+    // Round N-4b — a bilingual block prints the Indonesian labels (the
+    // single-language rule of every other value in the block).
+    test('title-block labels: Indonesian / English; bilingual = Indonesian',
+        () {
       expect(_planPdf(DrawingLanguage.indonesian), contains('(PROYEK) Tj'));
       expect(_planPdf(DrawingLanguage.indonesian), contains('(SKALA) Tj'));
       expect(_planPdf(DrawingLanguage.english), contains('(PROJECT) Tj'));
-      expect(_planPdf(DrawingLanguage.bilingual), contains('(PROJECT) Tj'));
+      expect(_planPdf(DrawingLanguage.bilingual), contains('(PROYEK) Tj'));
+      expect(_planPdf(DrawingLanguage.bilingual),
+          isNot(contains('(PROJECT) Tj')));
       expect(_planDxf(DrawingLanguage.indonesian), contains('\nPROYEK\n'));
       expect(titleBlockLabelText('DWG NO', DrawingLanguage.indonesian),
           'NO. GAMBAR');
@@ -278,7 +284,8 @@ void main() {
       expect(en.any((t) => t.contains('DAFTAR') || t.contains('KETERANGAN')),
           isFalse);
       expect(frontMatterDiagramTitles(DrawingLanguage.indonesian),
-          ['SAMPUL', 'DAFTAR GAMBAR', 'CATATAN UMUM & LEGENDA']);
+          // Consultant-draft round J — G-003 is the legend, G-004 the notes.
+          ['SAMPUL', 'DAFTAR GAMBAR', 'LEGENDA', 'CATATAN UMUM']);
     });
   });
 

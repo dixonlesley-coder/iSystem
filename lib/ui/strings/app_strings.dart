@@ -349,6 +349,11 @@ enum StringKey {
   inspectorApprovedBy,
   inspectorRevisionHistory,
   inspectorAddRevision,
+  inspectorGeneralNotes,
+  inspectorGeneralNotesHint,
+  inspectorGeneralNoteAddHint,
+  inspectorAddGeneralNote,
+  inspectorHideDefaultNotes,
   inspectorRevisionDateHint,
   inspectorRevisionDescHint,
   // Consultant-draft round A — the title-block project identity.
@@ -425,6 +430,21 @@ enum StringKey {
   electricalMepFeedNoteEmpty,
   electricalMepFeedNote,
   paletteEditDocControlSub,
+  inspectorTypicalDetails,
+  inspectorTypicalDetailsHint,
+  typicalDetailModeAuto,
+  typicalDetailModeAlways,
+  typicalDetailModeNever,
+  typicalDetailPrints,
+  typicalDetailNotDrawn,
+  typicalDetailNoElectricalSet,
+  typicalDetailValueHint,
+  exportSheetTypicalMech,
+  exportSheetTypicalElec,
+  exportTitleTypicalPdf,
+  exportTitleTypicalDxf,
+  paletteEditTypicalDetails,
+  paletteEditTypicalDetailsSub,
   paletteEditEquipmentSpecsSub,
   exportIdentityTitle,
   exportIdentityDrawingNo,
@@ -536,6 +556,28 @@ enum StringKey {
   // other packages (autoSizedRuns by app_state.dart H4, recoveryTornUnreadable
   // by app_shell.dart H5).
   autoSizedRuns, // {count} — the sizing-success status toast
+
+  // Round L — Straighten runs (palette, context menu, Draw panel, preview bar).
+  straightenAction,
+  straightenAllAction,
+  straightenSubtitle,
+  straightenAllSubtitle,
+  straightenFlipElbow,
+  straightenNothing,
+  straightenNothingSkipped, // {k}
+  straightenBarRuns, // {n}
+  straightenBarRunOne,
+  straightenBarAddedM, // {m}
+  straightenBarUncalibrated,
+  straightenBarElbows, // {n} {k}
+  straightenBarElbowOne, // {k}
+  straightenBarLeft, // {k}
+  straightenBarHotBranches, // {k}
+  straightenAllow45,
+  straightenApply,
+  straightenCancel,
+  straightenDone, // {n}
+  straightenDoneOne,
   autoSizedRunOne, // {count} — its singular form (Round 12: never "1 runs")
   recoveryTornUnreadable, // torn / unreadable crash-recovery banner
 
@@ -772,6 +814,13 @@ enum StringKey {
   // Round 71 r2 — a roof tank drawn below the top storey reads its floor.
   issueRoofTankBelowTopTitle,
   issueRoofTankBelowTopMessage, // {floor} {floors} {elevation}
+  // Round L-9 — runs drawn off the 0 / 45 / 90 degree directions.
+  issueRunsOffSquareTitle,
+  issueRunsOffSquareMessage, // {runs} {name}
+  issueGridMissingTitle,
+  issueGridMissingMessage, // {name}
+  issueNounRunOne,
+  issueNounRunMany,
   issueUpfeedAssumedTitle,
   issueUpfeedAssumedMessage,
   issueFirePumpAssumedTitle,
@@ -1776,6 +1825,12 @@ const Map<StringKey, String> _en = {
   StringKey.inspectorApprovedBy: 'Approved by',
   StringKey.inspectorRevisionHistory: 'Revision history',
   StringKey.inspectorAddRevision: 'Add revision',
+  StringKey.inspectorGeneralNotes: 'General notes (G-004)',
+  StringKey.inspectorGeneralNotesHint:
+      'Project notes print after the default notes; edit a note to change it, clear it to remove it.',
+  StringKey.inspectorGeneralNoteAddHint: 'New project note',
+  StringKey.inspectorAddGeneralNote: 'Add note',
+  StringKey.inspectorHideDefaultNotes: 'Hide default notes',
   StringKey.inspectorRevisionDateHint: 'YYYY-MM-DD',
   StringKey.inspectorRevisionDescHint: 'Description',
   StringKey.inspectorOwner: 'Owner',
@@ -1870,6 +1925,22 @@ const Map<StringKey, String> _en = {
       'no re-entry of the kW. Fire pumps carry life-safety '
       'treatment. Placed equipment always feeds the panel.',
   StringKey.paletteEditDocControlSub: 'Sign-off + revisions on Projects',
+  StringKey.inspectorTypicalDetails: 'Typical details (M-701 / E-701)',
+  StringKey.inspectorTypicalDetailsHint: 'Number-free standard details print for what the project draws. Type a value for a letter, or leave it to read "per specification".',
+  StringKey.typicalDetailModeAuto: 'Auto',
+  StringKey.typicalDetailModeAlways: 'Always',
+  StringKey.typicalDetailModeNever: 'Never',
+  StringKey.typicalDetailPrints: 'prints',
+  StringKey.typicalDetailNotDrawn: 'nothing drawn',
+  StringKey.typicalDetailNoElectricalSet:
+      'not issued: no electrical set',
+  StringKey.typicalDetailValueHint: 'Per specification',
+  StringKey.exportSheetTypicalMech: 'Mechanical typical details (M-701)',
+  StringKey.exportSheetTypicalElec: 'Electrical typical details (E-701)',
+  StringKey.exportTitleTypicalPdf: 'Export typical details (PDF)',
+  StringKey.exportTitleTypicalDxf: 'Export typical details (DXF)',
+  StringKey.paletteEditTypicalDetails: 'Edit typical details',
+  StringKey.paletteEditTypicalDetailsSub: 'M-701 / E-701 on Projects',
   StringKey.paletteEditEquipmentSpecsSub: 'Equipment model/spec on Projects',
   StringKey.exportIdentityTitle: 'Document control',
   StringKey.exportIdentityDrawingNo: 'Drawing no.',
@@ -1995,6 +2066,30 @@ const Map<StringKey, String> _en = {
 
   // Apple design review Wave 2 — status + recovery copy.
   StringKey.autoSizedRuns: 'Auto-sized {count} runs · sizes shown on the plan',
+  StringKey.straightenAction: 'Straighten',
+  StringKey.straightenAllAction: 'Straighten all runs',
+  StringKey.straightenSubtitle:
+      'Square the selected runs (or this sheet) with one bend each',
+  StringKey.straightenAllSubtitle:
+      'Square every off-square run in the project',
+  StringKey.straightenFlipElbow: 'Flip elbow',
+  StringKey.straightenNothing: 'Nothing to straighten',
+  StringKey.straightenNothingSkipped:
+      'Nothing to straighten · {k} left as drawn',
+  StringKey.straightenBarRuns: 'Straighten {n} runs',
+  StringKey.straightenBarRunOne: 'Straighten 1 run',
+  StringKey.straightenBarAddedM: '+{m} m',
+  StringKey.straightenBarUncalibrated: 'uncalibrated',
+  StringKey.straightenBarElbows: '+{n} elbows ({k} at 45 degrees)',
+  StringKey.straightenBarElbowOne: '+1 elbow ({k} at 45 degrees)',
+  StringKey.straightenBarLeft: '{k} left as drawn',
+  StringKey.straightenBarHotBranches:
+      '{k} hot-water branch(es): recirculated length grows',
+  StringKey.straightenAllow45: 'Allow 45',
+  StringKey.straightenApply: 'Apply',
+  StringKey.straightenCancel: 'Cancel',
+  StringKey.straightenDone: 'Straightened {n} runs · Ctrl+Z to undo',
+  StringKey.straightenDoneOne: 'Straightened 1 run · Ctrl+Z to undo',
   StringKey.autoSizedRunOne: 'Auto-sized {count} run · sizes shown on the plan',
   StringKey.recoveryTornUnreadable:
       'The recovery file could not be read. Start a new project or open a '
@@ -2387,6 +2482,18 @@ const Map<StringKey, String> _en = {
       'no flow from the roof tank, above the SNI max fixture pressure of '
       '{limit} kPa (pressure relief is mandatory from {relief} kPa). Draw a '
       'PRV on the riser above this zone.',
+  StringKey.issueRunsOffSquareTitle: 'Runs drawn off square',
+  StringKey.issueRunsOffSquareMessage:
+      '{runs} on "{name}" lie on neither an axis nor a 45-degree line. '
+      'Straighten squares them up: each gets one bend and the length of '
+      'its squared route.',
+  StringKey.issueGridMissingTitle: 'Sheet has no grid',
+  StringKey.issueGridMissingMessage:
+      '"{name}" carries drawn work but no grid lines, while other sheets '
+      'have a grid: it would print without grid bubbles and setting-out '
+      'dimensions. Copy the grid to it (Grid section: Copy grid to sheets).',
+  StringKey.issueNounRunOne: 'run',
+  StringKey.issueNounRunMany: 'runs',
   StringKey.issueRoofTankBelowTopTitle:
       'Roof tank drawn below the top floor',
   StringKey.issueRoofTankBelowTopMessage:
@@ -3537,6 +3644,12 @@ const Map<StringKey, String> _id = {
   StringKey.inspectorApprovedBy: 'Disetujui oleh',
   StringKey.inspectorRevisionHistory: 'Riwayat revisi',
   StringKey.inspectorAddRevision: 'Tambah revisi',
+  StringKey.inspectorGeneralNotes: 'Catatan umum (G-004)',
+  StringKey.inspectorGeneralNotesHint:
+      'Catatan proyek dicetak setelah catatan baku; ubah teks untuk mengedit, kosongkan untuk menghapus.',
+  StringKey.inspectorGeneralNoteAddHint: 'Catatan proyek baru',
+  StringKey.inspectorAddGeneralNote: 'Tambah catatan',
+  StringKey.inspectorHideDefaultNotes: 'Sembunyikan catatan baku',
   StringKey.inspectorRevisionDateHint: 'YYYY-MM-DD',
   StringKey.inspectorRevisionDescHint: 'Uraian',
   StringKey.inspectorOwner: 'Pemilik',
@@ -3628,6 +3741,22 @@ const Map<StringKey, String> _id = {
       'tanpa mengetik ulang kW. Pompa kebakaran mendapat perlakuan '
       'keselamatan jiwa. Peralatan yang ditempatkan selalu masuk ke panel.',
   StringKey.paletteEditDocControlSub: 'Pengesahan + revisi di Proyek',
+  StringKey.inspectorTypicalDetails: 'Detail tipikal (M-701 / E-701)',
+  StringKey.inspectorTypicalDetailsHint: 'Detail standar tanpa angka dicetak sesuai isi gambar proyek. Isi nilai untuk huruf, atau biarkan terbaca "sesuai spesifikasi".',
+  StringKey.typicalDetailModeAuto: 'Otomatis',
+  StringKey.typicalDetailModeAlways: 'Selalu',
+  StringKey.typicalDetailModeNever: 'Tidak',
+  StringKey.typicalDetailPrints: 'dicetak',
+  StringKey.typicalDetailNotDrawn: 'tidak ada di gambar',
+  StringKey.typicalDetailNoElectricalSet:
+      'tidak diterbitkan: tanpa gambar listrik',
+  StringKey.typicalDetailValueHint: 'Sesuai spesifikasi',
+  StringKey.exportSheetTypicalMech: 'Detail tipikal mekanikal (M-701)',
+  StringKey.exportSheetTypicalElec: 'Detail tipikal listrik (E-701)',
+  StringKey.exportTitleTypicalPdf: 'Ekspor detail tipikal (PDF)',
+  StringKey.exportTitleTypicalDxf: 'Ekspor detail tipikal (DXF)',
+  StringKey.paletteEditTypicalDetails: 'Edit detail tipikal',
+  StringKey.paletteEditTypicalDetailsSub: 'M-701 / E-701 di Proyek',
   StringKey.paletteEditEquipmentSpecsSub:
       'Model/spesifikasi peralatan di Proyek',
   StringKey.exportIdentityTitle: 'Kontrol dokumen',
@@ -3754,6 +3883,30 @@ const Map<StringKey, String> _id = {
   // Apple design review Wave 2 — status + recovery copy.
   StringKey.autoSizedRuns:
       'Ukuran otomatis {count} saluran · ukuran ditampilkan pada denah',
+  StringKey.straightenAction: 'Luruskan',
+  StringKey.straightenAllAction: 'Luruskan semua jalur',
+  StringKey.straightenSubtitle:
+      'Siku-kan jalur terpilih (atau lembar ini), satu belokan per jalur',
+  StringKey.straightenAllSubtitle:
+      'Siku-kan semua jalur miring dalam proyek',
+  StringKey.straightenFlipElbow: 'Balik siku',
+  StringKey.straightenNothing: 'Tidak ada yang perlu diluruskan',
+  StringKey.straightenNothingSkipped:
+      'Tidak ada yang perlu diluruskan · {k} dibiarkan apa adanya',
+  StringKey.straightenBarRuns: 'Luruskan {n} jalur',
+  StringKey.straightenBarRunOne: 'Luruskan 1 jalur',
+  StringKey.straightenBarAddedM: '+{m} m',
+  StringKey.straightenBarUncalibrated: 'belum dikalibrasi',
+  StringKey.straightenBarElbows: '+{n} siku ({k} pada 45 derajat)',
+  StringKey.straightenBarElbowOne: '+1 siku ({k} pada 45 derajat)',
+  StringKey.straightenBarLeft: '{k} dibiarkan apa adanya',
+  StringKey.straightenBarHotBranches:
+      '{k} cabang air panas: panjang sirkulasi bertambah',
+  StringKey.straightenAllow45: 'Izinkan 45',
+  StringKey.straightenApply: 'Terapkan',
+  StringKey.straightenCancel: 'Batal',
+  StringKey.straightenDone: '{n} jalur diluruskan · Ctrl+Z untuk membatalkan',
+  StringKey.straightenDoneOne: '1 jalur diluruskan · Ctrl+Z untuk membatalkan',
   StringKey.autoSizedRunOne:
       'Ukuran otomatis {count} saluran · ukuran ditampilkan pada denah',
   StringKey.recoveryTornUnreadable:
@@ -4164,6 +4317,19 @@ const Map<StringKey, String> _id = {
       '{static} kPa saat tanpa aliran dari tangki atap, di atas tekanan '
       'fikstur maksimum SNI {limit} kPa (pelepas tekanan wajib mulai {relief} '
       'kPa). Pasang PRV pada riser di atas zona ini.',
+  StringKey.issueRunsOffSquareTitle: 'Jalur digambar tidak siku',
+  StringKey.issueRunsOffSquareMessage:
+      '{runs} di "{name}" tidak searah sumbu maupun garis 45 derajat. '
+      'Luruskan merapikannya: tiap jalur mendapat satu belokan dan panjang '
+      'rute sikunya.',
+  StringKey.issueGridMissingTitle: 'Lembar tanpa garis as',
+  StringKey.issueGridMissingMessage:
+      '"{name}" berisi gambar tetapi tidak punya garis as, sedangkan lembar '
+      'lain memilikinya: lembar ini akan tercetak tanpa balon as dan dimensi '
+      'setting-out. Salin garis as ke lembar ini (bagian Grid: Copy grid to '
+      'sheets).',
+  StringKey.issueNounRunOne: 'jalur',
+  StringKey.issueNounRunMany: 'jalur',
   StringKey.issueRoofTankBelowTopTitle:
       'Tangki atap digambar di bawah lantai teratas',
   StringKey.issueRoofTankBelowTopMessage:
@@ -4859,7 +5025,7 @@ const Map<StringKey, String> _id = {
   StringKey.schematicNotesGroundTank:
       'Tangki bawah: {m3}',
   StringKey.schematicNotesOccupancy:
-      'Hunian: {label}',
+      'Fungsi bangunan: {label}',
   StringKey.schematicNotesPeakFlow:
       'Debit desain puncak: {lps} L/s',
   StringKey.schematicNotesFeedUpfeed:

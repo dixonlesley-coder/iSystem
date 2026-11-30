@@ -21,10 +21,13 @@ import 'dart:typed_data';
 import 'drawing_chrome.dart'
     show
         DrawingChrome,
+        chromeFrameStrings,
         TitleBlockRevisionRow,
+        titleBlockLabelText,
         titleBlockRevisionRows,
         titleBlockValueLines,
         winAnsiByte;
+import 'drawing_strings.dart' show DrawingLanguage, DrawingStrings, DwgText;
 import 'report_blocks.dart';
 import 'report_strings.dart';
 import 'sld_sheet.dart';
@@ -927,8 +930,21 @@ String _coverPage({
   String? approvedBy,
   ReportStrings strings = const ReportStrings.en(),
   double blockReserve = 0,
+  DrawingLanguage? issueLabels,
 }) {
   final cs = StringBuffer();
+  // Round N fix (2026-11-28) — an ISSUED sheet's cover ([issueLabels], the
+  // drawing language of its title block) names its revision and date
+  // (`REV A`, `TANGGAL / DATE 2026-11-30`) instead of printing bare values.
+  final il = issueLabels == null ? null : DrawingStrings(issueLabels);
+  if (il != null) {
+    if (revisionTag != null && revisionTag.isNotEmpty) {
+      revisionTag = '${il.header(DwgText.tbRev)} $revisionTag';
+    }
+    if (dateString != null && dateString.isNotEmpty) {
+      dateString = '${il.header(DwgText.coverDate)} $dateString';
+    }
+  }
   // Round 23 (report-pdf-cover-standards-overflow) — every cover run is
   // WRAPPED to the content width and each line centred, returning the
   // baseline of the next line: a long standards provenance line / title /
@@ -1139,8 +1155,18 @@ List<(String, List<String>)> _sheetBlockRight(
       ('DRAWN', [_dash(b.drawnBy)]),
       ('CHECKED', [_dash(b.checkedBy)]),
       ('APPROVED', [_dash(b.approvedBy)]),
-      ('SHEET', ['$index of $total']),
+      // Round N-4 — the counter in the drawing language, from the table
+      // [DrawingChrome.sheetCounter] composes too (one spelling per set).
+      ('SHEET', [
+        DrawingStrings(_sheetLanguage(b))
+            .note(DwgText.tbSheetOf, {'i': '$index', 'n': '$total'}),
+      ]),
     ];
+
+/// Round N-4 — a report sheet's drawing language: its identity chrome's
+/// (the issued M-601 / E-601), English without one (legacy).
+DrawingLanguage _sheetLanguage(ReportSheetTitleBlock b) =>
+    chromeFrameStrings(b.identity).language;
 
 double _sheetColumnH(List<(String, List<String>)> rows) => rows.fold(0.0,
     (a, r) => a + _kSheetBlockRowH + (r.$2.length - 1) * _kSheetBlockLinePitch);
@@ -1226,8 +1252,10 @@ String _sheetTitleBlockOps(ReportSheetTitleBlock b, int index, int total) {
             '${_n(x + w)} ${_n(rowTop)} l S');
       }
       final base = rowTop - 9;
+      // Round N-4 — the row LABEL in the drawing language (the row key
+      // stays the canonical English key).
       cs.writeln('BT /F1 7 Tf $_inkMuted rg ${_n(x + 3)} ${_n(base)} Td '
-          '(${_esc(k)}) Tj ET');
+          '(${_esc(titleBlockLabelText(k, _sheetLanguage(b)))}) Tj ET');
       final maxW = w - labelW - 6;
       for (var j = 0; j < lines.length; j++) {
         var text = lines[j];
@@ -1343,6 +1371,7 @@ Uint8List reportBlocksToPdf(
     strings: strings,
     blockReserve:
         sheetTitleBlock == null ? 0 : _sheetBlockHeight(sheetTitleBlock),
+    issueLabels: sheetTitleBlock?.identity?.language,
   );
   final coverWithBlock = sheetTitleBlock == null
       ? cover

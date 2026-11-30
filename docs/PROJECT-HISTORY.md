@@ -3,6 +3,181 @@
 Moved out of `CLAUDE.md` (2026-11-09) so agents do not load it on every turn. Read the part you need; `CLAUDE.md` keeps the guardrails and conventions.
 
 
+- **Round P — typical installation details (2026-11-28) — recorded residuals**: (1) P5 (library reference values with a source, an on-sheet `*` mark and note, calc-report and Review entries) is NOT built: no sourced figure was available, so every letter reads 'SESUAI SPESIFIKASI' unless the engineer types a value; (2) second-wave details not drawn: duct hanger (a spacing would have to read the one constant behind `computeDuctAccessories`), FCU condensate trap, fixture connection; no detail yet for the pillar hydrant or the fire department connection; (3) no plan / riser bubble points at an individual detail (only the G-004 cross-reference note, P-6); (4) fire-detail TEXT sits on the mechanical text layer (`M-TEXT`) while its linework is on `F-DETL-*`, so isolating the F-* layers in CAD shows the geometry without its words — a separate fire sheet is the alternative; (5) [closed by the round P fix: the page fills the frame beside the title block, 4-6 details per sheet] — still open: E-701 carries one detail, so it prints one cell on an otherwise empty A3 sheet (a second electrical detail, or merging E-701 into M-701, is the owner's call); (6) a pump with no pipe reads as a domestic pump set; (7) [closed: the Export sheet lists the rows only when issued]; (8) round P fix — the fire pump detail shows the jockey pump only as its discharge joining the header (the jockey is scheduled where provided); (9) the leader rule lets a leader cross a FITTING (`-DETL-FINE`) stroke and hatch, and the outline of an enclosure holding its anchor; (10) the Daftar Gambar keeps each plan's M-5nn detail sheets beside their plan inside the M group (issue order, not strict number order).
+- **Consultant-draft round N — review fix round (2026-11-28) — recorded residuals / not done**:
+  (1) tower Lantai 16 (1 : 250) still opens two detail windows round one supply diffuser each on its
+  crowded 1000x700 trunk (the keyed form overprints there), and a detail window draws a duct
+  single-line (no true width at the detail scale); no pre-check class for single-terminal windows
+  yet (it would FAIL that sheet); (2) MEP-synced way names (`Pump P-02`, `FCU FCU-02`, `HW
+  recirculation pump`) and the `MEP Equipment` board are persisted project data minted in English:
+  translating them on a sheet needs a persisted structured twin (kind + tag) on `ElectricalCircuit`,
+  outside round N's no-new-field rule; (3) N-8 (strip-form key table, merged single-row riser key
+  blocks) not built: the key tables still float / split as in N0; (4) M-205 is still issued for a
+  building whose only HVAC items are pipe-less AC units (deliberate since round M; units are named on
+  the sheet), single-line bodies are not centred, house M-101 fills under half its viewport at
+  1 : 100; (5) finding-9 placements (tower E-103 tags past the part-plan cut, leader ends touching a
+  tag, a room label on a grid cross-hair, the E-201 GRUP head close to its rule) not changed; (6) the
+  shophouse M-101 `CW-L1 · DN15 3.5 m` tag is the WM -> GT run's tag in its beyond-the-end slot below
+  the water meter (the run itself runs up to the ground tank), so it reads detached from its pipe;
+  (7) the 'Panel utama' (E-501) and 'PANEL UTAMA TEGANGAN RENDAH' (E-301) name the same board and are
+  kept; device-cell phase tokens `3ph` / `1ph` stay tokens.
+- **Consultant-draft round N-3 — mechanical riser language (2026-11-28) — recorded residuals**:
+  the Indonesian riser terms (RUANG MESIN for PLANT, Bak cuci for the kitchen sink, Sambungan union,
+  Pelepas udara otomatis, Ven tembus atap, DETAIL SET POMPA, Titik alat ...) are proposals for owner
+  review. Indonesian words are wider than the English ones, so a riser's plant-row / plant-split choice
+  can differ between languages (the shophouse clean-water riser issues a `Lantai 1 - RUANG MESIN` page on
+  a bilingual set); page counts are unchanged. The formerly Indonesian glossary / drain words now print
+  real English on an English set (`TO DRAIN`, `ROOF`, `PPR pipe ...`). The mechanical schematic canvas
+  (`schematic_view.dart`) keeps its own English captions.
+- **Consultant-draft round N-2 — electrical single-line language (2026-11-28) — recorded residuals**:
+  (1) the tower's LVMDP schedule prints its 'GRUP' column head at 6.26 pt on one page (as it did
+  before round N), so it splits over two pages on a bilingual / Indonesian E-201 while the English
+  'WAY' reaches 7 pt (English E-201 32 pages vs 33); (2) E-501 localizes the model's composed
+  captions by whole-word FIXED phrases (`_kP1Phrases`, the English side the model's own phrase)
+  after the calc report's own label / sub map, not by a structured twin on `PowerOneLine`; a user
+  board name containing one of those phrases (e.g. a board named 'normal') would be translated on
+  E-501; (3) the source guard does not see a literal nested inside a string interpolation (`'${x ?
+  ' · ESSENTIAL' : ''}'`): N-2 keyed every such case in the electrical builders by hand, the scanner
+  limit stays; (4) a chrome-less (legacy, non-issued) electrical export keeps the English
+  title / project-name placeholders while its body follows the default (bilingual) language; (5) a
+  report FIGURE of the single-line follows the report locale (English / Indonesian), never the
+  bilingual set form.
+- **Consultant-draft round K — structural grid (2026-11-28) — recorded residuals**: (1) grids are
+  axis-aligned to the sheet (no skewed / rotated / radial grid); (2) no bay-to-bay dimension chain
+  along the bubbles; (3) a raster (PDF) sheet snaps the grid tool only to ink, not to a CAD line;
+  (4) electrical layouts carry the grid and room names but NO setting-out dimensions, and the grid
+  tool does not arm on the Electrical layer; (5) room names are not printed on detail sheets;
+  (6) a grid copied between sheets that share no source file and no DXF frame is scaled about the
+  pixel origin and may need 'Move grid'; (7) a build older than round K opens a gridded file,
+  drops `gridLines` on save and falls back to printing reference lines as grid (additive key, no
+  version bump); (8) CLOSED by the review fix round — a dimension too short for its figure ties to the next
+  nearest axis, a point item's line also tries twice the offset, and the legend note prints only
+  with a figure; what still finds no legal slot is omitted and counted (`999 SETTING-OUT`,
+  pre-check DM1); (9) CLOSED — the reference background no longer letters a room the fixture
+  draws (a real imported plan that names its rooms can still read twice: no per-sheet switch to
+  suppress the app's room labels yet); (10) CLOSED — the bubbles stand in the fit margin
+  (`planGridFitReserveMm`, 1.91 mm reserved), every reference sheet keeps its scale; (11) the
+  pipe-key table is wider than the right-hand strip, so on a sheet the building fills it stands
+  inside the plan (clear of background strokes, grid cut away under it); (12) a detail-window
+  grid bubble sits at the bottom / right edge when the top / left spot is taken (by design, not
+  noted in the legend); (13) an electrical part plan's cut sides carry no break line of their
+  own (the reference backgrounds draw theirs).
+- **Consultant-draft round O fix (2026-11-28) — what the review round closed and what stays open**:
+  CLOSED: residual (2) below (electrical layouts now cut the background under their tags, PDF + DXF);
+  residual (3) (no layout is more than one scale rung coarser: a layout the background would coarsen
+  further issues as a part plan cut at a window); residual (6) (the layout's knockouts cover the
+  app-derived placements, and the generator's names avoid everything the issued sheets print); room
+  names cut by tag knockouts (a name prints whole or not at all, 2.5 mm high). STILL OPEN: (a) the
+  apartment plate has no unit partitions or corridor strip — the two mirrored units' bathrooms share
+  one 'KM/WC' room and the open area is one 'KORIDOR'; it needs a unit-layout program derived from
+  the fixture (its own round). (b) A part plan carries no key plan and its title still reads
+  'DENAH / PLAN': the product has no part-plan notion (a customer's background is the whole floor),
+  so title and key plan would be a product round; the cut is shown by long-break lines only. (c) A
+  column clashing with a run or point is still skipped on every floor rather than moved along its
+  grid line. (d) Riser shafts are 0.6-1 m boxes too small for a 2.5 mm 'SHAFT' name; wet rooms and
+  pump rooms whose free space cannot hold their name at 2.5 mm print unnamed. (e) The three shophouse
+  units are not dressed identically: unit A carries the room the fixture drew ('Toko A'), which also
+  clips its wet rooms. (f) An electrical part plan's window is cut at the viewport without a break
+  line (the cut is the sheet's fit area). (g) A room wholly inside a detail window is not named on
+  the plan or on its M-5nn sheet (names keep out of detail windows so no detail tag can cut one).
+  (h) Tower Lantai 16 shows no core: its content starts 0.6 m east of the core's west wall and
+  already fills the 1 : 250 viewport's width. (i) Tower M-130: detail A's bubble leader passes 2 pt
+  inside the corner of detail window B; forbidding it cost the sheet two more detail sheets, so the
+  rule was withdrawn. (j) Where a plan fills its viewport the pipe-key table still stands over the
+  background (the beside-the-building rule is soft).
+- **Consultant-draft round O — reference backgrounds (2026-11-28) — recorded residuals**: (1) TEXT /
+  MTEXT in an imported DXF is dropped by `parseDxf`, so a real architect's room names never print on an
+  issued plan; the generated backgrounds stroke their names as LINEs instead. The durable fix is
+  parseDxf TEXT support (its own product round); `ArchLabel` (text kept apart from its strokes) is the
+  switch point for the generator. (2) Electrical layouts print the background WITHOUT knockouts
+  (mechanical plans cut them): a wall or a room name can print through a panel / load tag on E-1nn.
+  Pre-check BG2-f counts it (0-17 strokes per layout on the reference set); the cure is a product round
+  adding the plan's knockouts to `electrical_plan_export.dart`. (3) Scale of electrical layouts: the
+  layout fit unions the background's drawn extent, so a layout that used to fit its few devices at
+  1 : 50 issues at the floor window's scale — five reference layouts are two ladder rungs coarser
+  (office E-102, apartment Lantai 6 / 12, tower Lantai 16 / 30). OPEN OWNER DECISION: fit an electrical
+  layout to its devices and clip the background, or accept the floor-wide layout. (4) The stroke
+  alphabet `kArchStrokeFont` is a second stroke font beside the product's `kSymbolStrokeFont` (test
+  support only). (5) Fixture facts the background cannot repair (only a fixture redraw can): 17 of the
+  20 outdoor nodes (water meters, drain / rainwater outfalls) lie inside the footprint the other nodes
+  need; each shophouse unit's kitchen sink stands 0.15 m past the unit pitch (a fourth bay, the sink
+  beyond its party wall); the tower's exhaust fan and first grille stand 0.10 m inside the drawn Toilet
+  room's walls (three wall gaps). (6) The electrical placements the app derives after load (MEP sync)
+  are not in the generator's clearance set — the fixtures carry no `layoutPos` / `loadPos`; they sit
+  on equipment nodes, which are. (7) Door leaves: a room too small for a clear swing gets an opening
+  without a leaf (shophouse 18, apartment 25 over all sheets).
+- **Round L — straighten runs (2026-11-28, in progress) — recorded residuals**: (1) a
+  LEVELLED bend (`bendNodeBetween`, between two below-ceiling ends) stores its level as an
+  ordinary mounting height; it does not follow a later edit of the ends' mounting heights, so a
+  small vertical leg can appear after such an edit (visible and editable on the node).
+  (2) A 45-degree knee is counted and priced as an ordinary elbow in the fittings take-off —
+  there is no separate 45-degree elbow fitting type yet.
+  (3) The hot-water recirculation loop is NOT bend-invariant: its dead leg is the last drawn
+  edge into a fixture, so a bend on a hot branch to a fixture (drawn, auto-elbowed or
+  straightened) adds the leg before the bend to the circulated length (more heat loss and
+  recirculation flow — the conservative direction). OPEN OWNER DECISION (fix round 2,
+  2026-11-28; it was never decided by the owner — L-8 only kept the Round-16 rule). The
+  bend-invariant alternative (dead leg = the whole pipe into a fixture, `pipeEndsByEdge`)
+  was implemented and tried in fix round 2 and backed out: it restores the tower pins
+  (10.0 m, 0.02389 L/s) and removes the L-0 exception, but a bare two-pipe node at the end
+  of a main is indistinguishable from a bend, so every hot main that ends by turning (or
+  merely passing a node) into its last fixture loses that span — the Round-26 wing drops
+  43.2 -> 33.2 m and a heater -> main -> one fixture line (Round-16 / 17 fixtures,
+  `audit_fanin_wiring_test` M14, `round17_followup_app_test`) loses its loop, its pump way
+  and its Legionella check altogether. Choose: (a) keep the last-drawn-vertex rule
+  (conservative; Straighten on a hot branch raises the recirculation flow, the bar says so),
+  or (b) the whole-pipe rule (bend-invariant; to circulate a main to its end the engineer
+  draws the return or ends the main at a tee).
+  (4) L-8: the tower's 5.5 m hot branch HW-LAVb bends once on the square drawing (the first
+  layout needed two bends; the re-chosen toilet core needs one), and by (3) the tower's
+  recirculation pins moved: return 10.0 -> 12.207 m, flow 0.02389 -> 0.03443 L/s.
+  (5) L-6: the on-canvas schematic riser (Auto and Edit) still draws a plan bend as a
+  junction; only the issued M-201 riser contracts bent pipes (`contractBendChains`).
+  (6) L-6: `BomLine.segmentCount` counts legs, so a bent pipe counts as two segments (the
+  metres are right).
+  (7) L-6: Straighten plans one bend per run; on the frozen diagonal house it leaves 2 of 12
+  off-square runs as drawn (one below the 0.10 m minimum leg, one with no clear one-bend
+  route at a four-pipe tee). A two-bend route is not offered.
+  (8) L-7: the office is drawn square (second half of L-7): the key-leader defect is cured by
+  the fix round's 0.1 text-height margin, and a riser page whose built-in plant row would
+  print below 7 pt now gets its own PLANT page. The public toilet core was re-chosen by
+  search so every office riser page places every tag and the tower's hot branches close
+  without a second bend. Residual: the office M-501 detail window boxes only the densest
+  part of the core (the two WCs and the stack); the lavatories and the urinal are keyed on
+  the plan.
+  A 45-degree knee is counted and priced as an ordinary 90-degree elbow (no 45 fitting type).
+  Fix round (2026-11-28, two reviews of the house / shophouse set) — still open:
+  (9) L-9 landed (Review info `runs-off-square`, pre-check SQ1): the issue also lists a
+  run Straighten skips for lack of a clear one-bend route (redraw it; only runs under the
+  minimum leg are left out). All five reference buildings are square (L-8). On
+  the square tower the lone riser page of the relay plant floor (Lantai 15) leaves one
+  'Pump' key without a clear slot (recorded residual in `drawing_review_test.dart`; the
+  issued set paginates that floor's plant and is clear).
+  (10) Identical units on one floor are detailed once EACH (three congruent windows); a
+  single TIPIKAL detail is not issued because their riser numbers differ (D-R1 / D-R2 /
+  D-R3) — it needs the level-code masking of `planDetailContentSignature` extended to riser
+  numbers and a shared bubble letter. The shophouse Lantai 2 details plot at 1:50 (three
+  windows miss one row at 1:25 by about 14 mm) and key most of their tags.
+  (11) Residual (3) stands: the recirculation dead-leg rule was NOT changed (reading the
+  dead leg through the bend chain would turn a main drawn to its last elbow into dead leg
+  and move the Round-26 pins — an owner decision). The Straighten bar now states how many
+  planned runs are hot-water branches into a fixture, before Apply.
+  (12) Residual (5) stands: the canvas riser still draws bends as junctions.
+  (13) A combined riser page (two storeys) still keys plant items directly when it clears
+  (the plant row / PLANT page rules act on a lone-floor page only).
+  Fix round 2 (2026-11-28, review of the full five-building set) — still open:
+  (14) A detail window still boxes only the dense part of a toilet core (office M-501, tower
+  typical): the fixtures outside it are keyed on the plan. Its frame now cuts no symbol and
+  carries no run, but a 45-degree run may still leave through a window corner.
+  (15) The square toilet cores keep two long 45-degree cold-water legs (urinal, WCa) across
+  the drain cluster; SQ1 passes and the spec allows 45-degree legs, but an orthogonal reroute
+  of the reference core (new bends, new elbow pins on office and tower) was not done.
+  (16) Two point labels on one baseline may still print side by side with only the 0.2
+  text-height gap ('LAV TK-04' on the shophouse M-103); a zero-length PRV splice's key row
+  prints no length; a plan tag displaced far from a short run gets no leader; a riser tag does
+  not say UP / DN where two sizes meet at one riser.
+
+
 - **Workflow-friction review (2026-07-30) — `WORKFLOW-FRICTION-REVIEW.md` (root),
   a post-campaign review of HOW THE WORK IS DONE — is COMPLETE: all four waves
   LANDED 2026-07-31** (three ultracode batches, 11 agents + orchestrator seams —
@@ -1164,3 +1339,22 @@ Moved out of `CLAUDE.md` (2026-11-09) so agents do not load it on every turn. Re
 - App lifecycle: the root `ProviderContainer` and autosave `Timer` in `main`
   live for the whole process and are not explicitly disposed (fine for a
   single-window desktop app; revisit if multi-window).
+- **Round M follow-up (dated debt, 2026-11-28).** The issued riser set is one
+  schematic per system (M-201..M-205, schematic style), but the combined
+  overview (the Riser view's 'All' export) and the calc / MEP report figures
+  still draw the CLASSIC riser. Follow-up: move the overview and the report
+  figures to `MechRiserStyle.schematic`, then delete the classic branches,
+  the builder's `focus` parameter, `SldDxfLayers.forRiser` and the legacy
+  level literals ('ATAP', 'BAGIAN', 'BRANCHES', 'PLANT'). Residuals: M-203
+  has no rainwater outfall terminus (the model has none, none is invented);
+  only M-201 carries a notes block (no fire-zone / pump basis notes on
+  M-204, no fan-duty notes on M-205); a system sheet paginated over every
+  building level even where its system draws on one floor (fixed in the
+  round M fix round: `riserSheetFloorSpan`). Still open: a sparse
+  single-riser system (the tower's M-203) paginates floor by floor at the
+  combined band height — a content-sized band or collapsed pass-through
+  floors ('Lantai a..b') would change every band index the placer and the
+  paginator read; the spec's "riser
+  pin" (riser end in a spread group's middle slot) was NOT adopted — the
+  Round L rule (the riser end keeps the column x, the group spreads away from
+  it in pipe order) already keeps every such riser straight.

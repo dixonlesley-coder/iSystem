@@ -45,11 +45,18 @@ class PowerNode {
   final String label;
   final String? sub;
 
+  /// Round N fix (2026-11-28) — the PROJECT-DATA tail of [sub] (a board's
+  /// own name + incomer, `LVMDP mains 1600A 4P`): a translated sheet prints
+  /// it verbatim and translates only the model's words before it. Null ⇒
+  /// the whole [sub] is model text.
+  final String? subData;
+
   const PowerNode({
     required this.id,
     required this.kind,
     required this.label,
     this.sub,
+    this.subData,
   });
 }
 
@@ -252,6 +259,7 @@ PowerOneLine buildPowerOneLine(
     kind: PowerNodeKind.mainPanel,
     label: 'Main panel',
     sub: mainPanelSub,
+    subData: mainPanelSub,
   ));
   edge('bus', 'main');
 
@@ -400,6 +408,7 @@ PowerOneLine buildPowerOneLine(
       label: transferLabel ?? (manualTransfer ? 'COS' : 'ATS'),
       sub: (manualTransfer ? 'manual changeover' : 'transfer switch') +
           (transferSub == null ? '' : ' · $transferSub'),
+      subData: transferSub,
     ));
     gridOut = 'ats';
     if (essentialSplit) {

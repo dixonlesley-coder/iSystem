@@ -34,6 +34,7 @@ import 'package:mechx_engine/geometry/dxf_drawing.dart' show DxfDrawing;
 import 'package:pdfrx/pdfrx.dart';
 
 import '../../data/dxf_import.dart' show dxfMappingBounds;
+import '../../store/grid_store.dart' show snapLinesProvider;
 import '../../store/models/sheet.dart';
 import '../../store/reference_line_store.dart';
 import '../../store/sheets_store.dart';
@@ -136,12 +137,18 @@ Offset? Function(Offset world)? underlaySnapFor(
   double scale, {
   Offset? orthoAnchor,
   Offset? anchor,
+  bool includeGrid = true,
 }) {
   final sheet = ref.read(sheetsControllerProvider).sheetById(sheetId);
   if (sheet == null) return null;
   return ref.read(underlaySnapServiceProvider).callback(
         sheet,
-        ref.read(referenceLinesProvider),
+        // Round K — the structural gridlines snap like reference lines
+        // ([snapLinesProvider]); the grid tool itself opts out so a gridline
+        // never snaps to the grid.
+        includeGrid
+            ? ref.read(snapLinesProvider)
+            : ref.read(referenceLinesProvider),
         scale,
         orthoAnchor: orthoAnchor,
         anchor: anchor,

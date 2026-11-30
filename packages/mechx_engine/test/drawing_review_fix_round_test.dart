@@ -149,7 +149,13 @@ void main() {
       ], routes: [
         ElectricalPlanRoute(x1: 0, y1: 0, x2: 9, y2: 0),
       ]);
-      expect(electricalPlanLegendRows(d), ElectricalPlanLegendRow.values);
+      // Consultant-draft round I — one row per drawn symbol kind: the
+      // panel, the plain load point, the cable.
+      expect(electricalPlanLegendRows(d), [
+        ElectricalPlanLegendRow.panel,
+        ElectricalPlanLegendRow.load,
+        ElectricalPlanLegendRow.cable,
+      ]);
     });
     test('the PDF / DXF print no row the sheet does not draw', () {
       const d = ElectricalPlanData(nodes: [
@@ -327,16 +333,16 @@ void main() {
     test('E-501 and E-301 print the same TX and bank strings', () {
       Set<String> texts(SldSheet s) =>
           {for (final p in s.prims) if (p is SldLabel) p.text};
-      final e501 = texts(buildPowerOneLineSheet(adv.powerOneLine!));
+      final e501 = texts(buildPowerOneLineSheet(adv.powerOneLine!, language: DrawingLanguage.english));
       final e301 =
-          texts(buildElectricalSourceSpine(project: project, result: sys));
+          texts(buildElectricalSourceSpine(project: project, result: sys, language: DrawingLanguage.english));
       for (final t in [arr.transformer!, arr.capacitor!.sub]) {
         expect(e501, contains(t), reason: 'E-501 lacks "$t"');
         expect(e301.any((x) => x.contains(t)), isTrue,
             reason: 'E-301 spine lacks "$t"');
       }
       // The fuller chain still plots at the 7 pt floor on one A3 sheet.
-      expect(sldSinglePageMinLabelPt(buildPowerOneLineSheet(adv.powerOneLine!)),
+      expect(sldSinglePageMinLabelPt(buildPowerOneLineSheet(adv.powerOneLine!, language: DrawingLanguage.english)),
           greaterThanOrEqualTo(6.995));
     });
   });

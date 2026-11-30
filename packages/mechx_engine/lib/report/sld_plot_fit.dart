@@ -56,6 +56,11 @@ const double kSldA3PlotAvailW = 1190.55 - 2 * 40 - 2 * 12;
 /// See [kSldA3PlotAvailW].
 const double kSldA3PlotAvailH = 841.89 - 2 * 40 - 2 * 12 - 96;
 
+/// Round P fix — the drawing height (points) a [SldSheet.fullFramePlot]
+/// sheet is fitted into by BOTH writers: the A3 page less the 40 pt frame
+/// margins and the 12 pt inset, no title-block strip (737.89 pt).
+const double kSldA3PlotFullFrameH = 841.89 - 2 * 40 - 2 * 12;
+
 /// The outcome of [fitSldSheetForPlot]: the sheet to draw (labels grown, bounds
 /// covering every label's text) and the geometry scale (page points per
 /// drawing unit, at most 1) to draw it at.
@@ -81,6 +86,23 @@ _Box _labelBox(SldLabel l, double size) => _Box(
       l.x + helveticaTextWidth(l.text, size),
       l.y + kSldLabelDescent * size,
     );
+
+/// The left edge [l] takes at [size]: its own x, or — a [SldLabel.growLeft]
+/// label — the x that keeps its right edge where it is at its drawn size.
+double _labelLeftAt(SldLabel l, double size) => l.growLeft
+    ? l.x + helveticaTextWidth(l.text, l.size) - helveticaTextWidth(l.text, size)
+    : l.growCentred
+        ? l.x +
+            (helveticaTextWidth(l.text, l.size) -
+                    helveticaTextWidth(l.text, size)) /
+                2
+        : l.x;
+
+/// [_labelBox] of [l] grown to [size] about its anchor edge.
+_Box _grownBox(SldLabel l, double size) => l.growLeft || l.growCentred
+    ? _labelBox(
+        SldLabel(_labelLeftAt(l, size), l.y, l.text, size: l.size), size)
+    : _labelBox(l, size);
 
 /// A non-label obstacle, reduced to segments (lines, rectangle edges) or a box
 /// (a circle's bounding square).
@@ -189,7 +211,7 @@ SldSheet floorSldLabels(SldSheet sheet, double floorSize) {
 
   bool clear(int i, double size) {
     final l = prims[i] as SldLabel;
-    final t = _labelBox(l, size);
+    final t = _grownBox(l, size);
     final pad = kSldLabelClearance * size;
     final b = _Box(t.l, t.t, t.r + pad, t.b);
     for (final j in labelIdx) {
@@ -230,7 +252,7 @@ SldSheet floorSldLabels(SldSheet sheet, double floorSize) {
       }
       if (size > cur + 1e-9) {
         sizeOf[i] = size;
-        boxes[i] = _labelBox(l, size);
+        boxes[i] = _grownBox(l, size);
       }
     }
   }
@@ -238,7 +260,12 @@ SldSheet floorSldLabels(SldSheet sheet, double floorSize) {
     final l = prims[i] as SldLabel;
     final size = sizeOf[i]!;
     if (size > l.size + 1e-9) {
-      out[i] = SldLabel(l.x, l.y, l.text, size: size, bold: l.bold, role: l.role);
+      out[i] = SldLabel(_labelLeftAt(l, size), l.y, l.text,
+          size: size,
+          bold: l.bold,
+          role: l.role,
+          growLeft: l.growLeft,
+          growCentred: l.growCentred);
     }
   }
   return _withTextBounds(sheet, out);
@@ -268,7 +295,11 @@ SldSheet _withTextBounds(SldSheet sheet, List<SldPrim> prims) {
     overlapCount: sheet.overlapCount,
     keyCount: sheet.keyCount,
     plantKeyCount: sheet.plantKeyCount,
+    riserJogCount: sheet.riserJogCount,
+    riserJogEdgeIds: sheet.riserJogEdgeIds,
+    glyphClashCount: sheet.glyphClashCount,
     belowMinLabelPt: sheet.belowMinLabelPt,
+    fullFramePlot: sheet.fullFramePlot,
   );
 }
 

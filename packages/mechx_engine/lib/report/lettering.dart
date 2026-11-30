@@ -36,6 +36,10 @@ const double kLetterTitleMm = 5.0;
 /// [kLetterAnnotationMm] in points (7.09 pt).
 const double kLetterAnnotationPt = kLetterAnnotationMm * kPtPerMm;
 
+/// Round K — the label inside a setting-out grid bubble: annotation
+/// lettering (2.5 mm, 7.09 pt).
+const double kLetterGridBubblePt = kLetterAnnotationPt;
+
 /// [kLetterSubtitleMm] in points (9.92 pt).
 const double kLetterSubtitlePt = kLetterSubtitleMm * kPtPerMm;
 

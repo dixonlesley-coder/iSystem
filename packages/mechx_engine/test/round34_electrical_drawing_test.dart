@@ -21,6 +21,7 @@ import 'package:mechx_engine/electrical/headroom.dart';
 import 'package:mechx_engine/electrical/load_kind.dart';
 import 'package:mechx_engine/electrical/model.dart';
 import 'package:mechx_engine/report/drawing_chrome.dart' show kMinPlotLabelPt;
+import 'package:mechx_engine/report/drawing_strings.dart';
 import 'package:mechx_engine/report/electrical_pagination.dart';
 import 'package:mechx_engine/report/electrical_pdf_export.dart'
     show electricalBoardScheduleSheets, sldSinglePageMinLabelPt;
@@ -121,9 +122,13 @@ void main() {
           }
           expect(count, 1, reason: 'W$w');
         }
-        expect(texts(0).any((t) => t.startsWith('Incomer ')), isTrue);
+        // Round N-2 — the default (bilingual) set prints the incomer line in
+        // Indonesian; its lead word is the drawing string table's.
+        final incomer =
+            '${const DrawingStrings().note(DwgText.elIncomerLine).split(' ').first} ';
+        expect(texts(0).any((t) => t.startsWith(incomer)), isTrue);
         for (var i = 1; i < pages.length; i++) {
-          expect(texts(i).any((t) => t.startsWith('Incomer ')), isFalse);
+          expect(texts(i).any((t) => t.startsWith(incomer)), isFalse);
           expect(texts(i).any((t) => t.contains('LANJUTAN W')), isTrue);
         }
         expect(texts(pages.length - 1).any((t) => t.startsWith('TOTAL ')),
@@ -199,9 +204,9 @@ void main() {
 
     test('the essential board says so; a normal board does not', () {
       final ess = buildElectricalSld(
-          project: project, result: r, onlyPanelId: 'SDP3');
+          project: project, result: r, onlyPanelId: 'SDP3', language: DrawingLanguage.english);
       final normal = buildElectricalSld(
-          project: project, result: r, onlyPanelId: 'SDP1');
+          project: project, result: r, onlyPanelId: 'SDP1', language: DrawingLanguage.english);
       expect(
           ess.prims.whereType<SldLabel>().any(
               (l) => l.text.contains('ESSENTIAL (GENSET)') &&
@@ -219,11 +224,11 @@ void main() {
 
     test('an all-essential overview page keys no Normal; LV is not MV', () {
       final sub = buildElectricalOverview(
-          project: project, result: r, subtreeRootId: 'SDP3');
+          project: project, result: r, subtreeRootId: 'SDP3', language: DrawingLanguage.english);
       expect(sub.legend.map((e) => e.code), isNot(contains('Normal')));
       expect(sub.legend.map((e) => e.code), contains('Essential'));
       final lv = buildElectricalOverview(
-          project: project, result: r, sourceChain: true);
+          project: project, result: r, sourceChain: true, language: DrawingLanguage.english);
       final source = lv.legend.firstWhere((e) => e.code == 'Source');
       expect(source.meaning, 'Utility supply chain');
     });

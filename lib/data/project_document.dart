@@ -5,9 +5,17 @@ import 'package:mechx_engine/electrical/model.dart';
 import 'package:mechx_engine/geometry/building.dart';
 import 'package:mechx_engine/geometry/dxf_drawing.dart' show DxfBounds;
 import 'package:mechx_engine/geometry/scale_calibration.dart';
+import 'package:mechx_engine/geometry/structural_grid.dart' show GridLine;
 import 'package:mechx_engine/network/network.dart';
 import 'package:mechx_engine/report/drawing_strings.dart'
     show DrawingLanguage, kDefaultDrawingLanguage;
+import 'package:mechx_engine/report/typical_details.dart'
+    show
+        TypicalDetail,
+        TypicalDetailMode,
+        typicalDetailModesFromJson,
+        typicalDetailModesToJson,
+        typicalDetailValuesFromJson;
 import 'package:mechx_engine/sizing/fire_sprinkler.dart';
 import 'package:mechx_engine/sizing/network_sizing.dart';
 import 'package:mechx_engine/standards/custom_fixture.dart';
@@ -19,6 +27,7 @@ import 'package:mechx_engine/standards/sni.dart';
 import 'package:mechx_engine/units.dart';
 
 import '../store/annotation_store.dart';
+import '../store/grid_store.dart' show gridLineFromJson, gridLineToJson;
 import '../store/models/sheet.dart';
 import '../store/reference_line_store.dart';
 import '../ui/canvas/viewport.dart';
@@ -275,6 +284,18 @@ class DesignSettings {
   /// missing token reads as the default.
   final DrawingLanguage drawingLanguage;
 
+  /// Consultant-draft round J (2026-11-28) — the engineer's own G-004 notes
+  /// (printed as typed, in order) and whether the default note set is hidden.
+  /// Additive: written only when non-empty / true.
+  final List<String> generalNotes;
+  final bool hideDefaultGeneralNotes;
+
+  /// Round P (2026-11-28) — the typical-detail modes (non-auto only) and the
+  /// engineer's values per `<detail>.<letter>`. Additive: written only when
+  /// non-empty; unknown detail tokens / letters are dropped on load.
+  final Map<TypicalDetail, TypicalDetailMode> typicalDetailModes;
+  final Map<String, String> typicalDetailValues;
+
   /// The revision history (date + description), reusing the engine's own
   /// `Revision` value object (`standards/sni.dart`) so this is the one revision
   /// table type in the app, not a duplicate. Defaults to empty — an untouched
@@ -354,6 +375,10 @@ class DesignSettings {
     this.projectAddress,
     this.issueStatus,
     this.drawingLanguage = kDefaultDrawingLanguage,
+    this.generalNotes = const [],
+    this.hideDefaultGeneralNotes = false,
+    this.typicalDetailModes = const {},
+    this.typicalDetailValues = const {},
     this.revisions = const [],
     this.savedAssemblies = const [],
     this.acknowledgedIssues = const [],
@@ -422,6 +447,17 @@ class DesignSettings {
         // Consultant-draft round G — additive, written only when not default.
         if (drawingLanguage != kDefaultDrawingLanguage)
           'drawingLanguage': drawingLanguage.storageName,
+        // Consultant-draft round J — additive.
+        if (generalNotes.isNotEmpty) 'generalNotes': generalNotes,
+        if (hideDefaultGeneralNotes) 'hideDefaultGeneralNotes': true,
+        // Round P — additive.
+        if (typicalDetailModesToJson(typicalDetailModes).isNotEmpty)
+          'typicalDetailModes': typicalDetailModesToJson(typicalDetailModes),
+        if (typicalDetailValues.isNotEmpty)
+          'typicalDetailValues': {
+            for (final k in (typicalDetailValues.keys.toList()..sort()))
+              k: typicalDetailValues[k],
+          },
         if (revisions.isNotEmpty)
           'revisions': [
             for (final r in revisions)
@@ -546,6 +582,16 @@ class DesignSettings {
         issueStatus:
             json['issueStatus'] is String ? json['issueStatus'] as String : null,
         drawingLanguage: DrawingLanguage.parse(json['drawingLanguage']),
+        generalNotes: [
+          if (json['generalNotes'] is List)
+            for (final n in json['generalNotes'] as List)
+              if (n is String) n,
+        ],
+        hideDefaultGeneralNotes: json['hideDefaultGeneralNotes'] == true,
+        typicalDetailModes:
+            typicalDetailModesFromJson(json['typicalDetailModes']),
+        typicalDetailValues:
+            typicalDetailValuesFromJson(json['typicalDetailValues']),
         revisions: _revisionsFromJson(json['revisions']),
         savedAssemblies: _savedAssembliesFromJson(json['savedAssemblies']),
         acknowledgedIssues: _acknowledgedIssuesFromJson(json),
@@ -891,6 +937,10 @@ class ProjectDocument {
   /// network; empty by default.
   final List<ReferenceLine> referenceLines;
 
+  /// Round K — the structural grid (column / row gridlines per sheet).
+  /// Additive: written only when non-empty; absent on an older file ⇒ empty.
+  final List<GridLine> gridLines;
+
   /// Optional electrical sub-model (panels + earthing system). Added in v2;
   /// null for a v1 file or a project with no electrical design yet.
   final ElectricalProject? electrical;
@@ -937,6 +987,7 @@ class ProjectDocument {
     this.tanks = const [],
     this.rooms = const [],
     this.referenceLines = const [],
+    this.gridLines = const [],
     this.assets = const {},
     this.networkNextSeq,
     this.networkTagSeq = const {},
@@ -964,6 +1015,7 @@ class ProjectDocument {
         tanks: tanks,
         rooms: rooms,
         referenceLines: referenceLines,
+        gridLines: gridLines,
         assets: assets ?? this.assets,
         networkNextSeq: networkNextSeq,
         networkTagSeq: networkTagSeq,
@@ -1043,6 +1095,8 @@ class ProjectDocument {
         'rooms': [for (final r in rooms) r.toJson()],
         if (roomNextSeq != null) 'roomNextSeq': roomNextSeq,
         'referenceLines': [for (final r in referenceLines) r.toJson()],
+        if (gridLines.isNotEmpty)
+          'gridLines': [for (final g in gridLines) gridLineToJson(g)],
         if (electrical != null) 'electrical': electrical!.toJson(),
         // Embedded source plans (base64), only when present ⇒ path-only projects
         // stay byte-identical.
@@ -1215,6 +1269,17 @@ class ProjectDocument {
       for (final r in (json['referenceLines'] as List? ?? const []))
         ?ReferenceLine.fromJson(r),
     ];
+    // Structural grid (round K; additive, absent on an older file ⇒ empty).
+    // Tolerant: a malformed entry is dropped, and of entries sharing an id the
+    // first wins. Coincident / duplicate-label / out-of-range lines are
+    // dropped by the store's normaliser when the document is applied.
+    final gridLines = <GridLine>[];
+    final gridIds = <String>{};
+    final rawGrid = json['gridLines'];
+    for (final g in (rawGrid is List ? rawGrid : const [])) {
+      final line = gridLineFromJson(g);
+      if (line != null && gridIds.add(line.id)) gridLines.add(line);
+    }
     // Embedded source plans (additive; absent ⇒ empty ⇒ paths used as-is).
     final assets = <String, String>{
       for (final e in (json['assets'] as Map? ?? const {}).entries)
@@ -1239,6 +1304,7 @@ class ProjectDocument {
       tanks: tanks,
       rooms: rooms,
       referenceLines: referenceLines,
+      gridLines: gridLines,
       assets: assets,
       networkNextSeq: _seqOrNull(net['nextSeq']),
       networkTagSeq: {

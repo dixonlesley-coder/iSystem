@@ -1585,3 +1585,120 @@ PNGs to re-check in `drawings-z4`: `tower/png/Menara Contoh 30-plan-5-Lantai 5-d
 | Obs 9 / T7 coarse windows (part 4, optional tags) | PASS | tower M-505 Detail B (drawings-z4): every CW run tagged, bottom-right fixture reads UR; page counts unchanged |
 | Key 7 off its own run (part 4) | PASS | tower M-512 Detail C (drawings-z4): circle 7 sits beside the DN150 run, leader only |
 
+## Round O - generated backgrounds (2026-11-28)
+
+Two exports of the five reference buildings from the same tree: the bare
+baseline (`REF_EXPORT_BACKGROUND=0`) and the default (every sheet over its
+generated background). Pre-check run on both.
+
+| Building | Pages (base / bg) | Detail files (base / bg) | Pre-check PASS / FAIL / N-A, baseline | with background | BG2 PASS / FAIL |
+|---|---|---|---|---|---|
+| House | 15 / 15 | 1 / 1 | 190 / 0 / 30 | 203 / 0 / 26 | 10 / 0 |
+| Shophouse | 31 / 31 | 3 / 3 | 345 / 0 / 48 | 377 / 0 / 39 | 24 / 0 |
+| Office | 34 / 34 | 4 / 4 | 401 / 0 / 48 | 442 / 0 / 35 | 29 / 0 |
+| Apartment | 76 / 76 | 6 / 6 | 828 / 0 / 97 | 916 / 0 / 75 | 67 / 0 |
+| Tower | 156 / 156 | 12 / 12 | 1694 / 0 / 180 | 1885 / 0 / 137 | 147 / 0 |
+
+Scale per sheet (title-block SCALE, baseline -> background):
+
+| Building | Mechanical plans | Electrical layouts |
+|---|---|---|
+| House | Lantai 1 1:100 = ; Lantai 2 1:50 = | none issued |
+| Shophouse | all three 1:100 = | Lantai 1, 3: 1:50 -> 1:100 |
+| Office | Lantai 1, 3 1:100 = ; Lantai 4 1:200 = ; **Lantai 2 1:100 -> 1:200** | Lantai 1 1:100 = ; **Lantai 2 1:50 -> 1:200 (2 rungs)** |
+| Apartment | typical floors 1:100 = ; Lantai 1, 6, 12 1:200 = | Lantai 1 1:100 -> 1:200 ; **Lantai 6, 12 1:50 -> 1:200 (2 rungs)** |
+| Tower | 28 floors 1:100 = ; Lantai 16 1:250 = ; Lantai 30 1:200 = | Lantai 1 1:100 = ; Lantai 15 1:50 -> 1:100 ; **Lantai 16 1:100 -> 1:250 (2 rungs)** ; **Lantai 30 1:50 -> 1:200 (2 rungs)** |
+
+Tuning history (the first export snapped the window to whole bays): 28
+mechanical plans dropped a rung, the tower issued 18 detail files (12 at
+baseline) and, drawn whole at 1 : 500, the tower's Lantai 16 failed class L1
+(no supply-air run long enough for an inline code). Cutting the window to
+the content (0.4 m round the drawn points, a fixture-drawn room cut by the
+window) returned every mechanical plan but office Lantai 2 to its baseline
+scale and the detail counts to baseline.
+
+Gate verdict: mechanical plans, stamps, pre-check classes, BG2 a-e and the
+detail-sheet counts hold. **Not met: five electrical layouts are two rungs
+coarser** (the gate allows one). Open owner decision (see
+`docs/PROJECT-HISTORY.md`, round O residual 3).
+
+Visual notes (rasterised sheets looked at: house M-101, shophouse M-101,
+apartment M-101, tower M-103 and M-116, office E-102): the background prints
+as faint grey walls, columns, a door or two and room names beneath the
+services; mechanical tags knock it out, so a room name under a dense cluster
+is partly cut; break lines read as thin grey lines with one small zigzag;
+on E-102 the single FCU sits on a 31 m part plan at 1 : 200. BG2-f (INFO):
+0-17 background strokes cross a word per electrical layout.
+
+
+## Round O fix - review of the generated backgrounds (2026-11-28)
+
+Two reviewers, 17 findings. Verdicts and what was done:
+
+| # | Finding | Verdict | Done |
+|---|---|---|---|
+| 1, 12 | Room names cut by tag knockouts | real | A name prints whole or not at all; the export measures a first issue and places names clear of every tag, key, symbol, run and detail window. Pre-check BG2-g. |
+| 2 | Electrical layouts print tags over names and walls | real | Product: the layout cuts the background under symbols, tags and figures (PDF + DXF). BG2-f is a failing check. |
+| 3 | Part plans read as different buildings; cut edges look like walls | real | The window grows to what the sheet holds at its scale (whole building where it fits); cut edges are long-break lines. No key plan / part-plan title (open). |
+| 4 | No stair / lift core on the multi-storey sheets | real | The core is on 50 of 51 sheets (tower Lantai 16 excepted). |
+| 5 | Apartment plate is one 'KORIDOR' | real, not done | Needs a unit-layout program (open). |
+| 6 | Shophouse: 4 bays for 3 units, units dressed differently | partly | Party walls now keep every unit whole, one 'TOKO' per unit, the fourth bay is the stair bay (the drawn room and the piping together span 18.45 m, more than three 6 m bays). Unit A still carries the fixture's own room. |
+| 7 | Columns, riser boxes, unnamed rooms | partly | Square columns on house and shophouse; perimeter columns show now that sheets draw the whole building. Shaft names and small-room names do not fit at 2.5 mm (open). |
+| 8 | Scale drops and near-empty layouts | real | Electrical layouts within one rung (part plan at a window). Office Lantai 2 stays 1 : 200 (30.0 m of content in a 30.1 m viewport) but shows the whole building. |
+| 9 | Pipe-key table over the outline | real | Product: the table first tries a spot beside the background. Where the plan fills the viewport it still stands over it (soft rule). |
+| 10 | Names faint, small, oddly placed | partly | 2.5 mm at every scale, floor code dropped, clear of columns. The pen and grey are the background's (0.13 mm, 75 %). |
+| 11 | Stage-3 gate not met (electrical two rungs) | real | Met now: no sheet more than one rung coarser. |
+| 13 | BG2-e did not measure | real | Measured on the DXF twin and the PDF; 2.5 mm floor. |
+| 14 | Electrical clearance set empty in practice | real | Synthetic-placement test added; the claim is corrected; the issued layout's knockouts and the measured hints do the work. |
+| 15 | Sweep could delete a file in use | real | A reused file is touched. |
+| 16 | Neutrality test covered two buildings | real | All five. |
+| 17 | Invariant row lettering | real | (a)-(i) in order. |
+
+Export with the fix (five buildings), pre-check on the result:
+
+| Building | Pages | Detail files (baseline / fixed) | Pre-check PASS / FAIL / N-A | BG2 PASS / FAIL | Room names whole / listed (electrical part plans cut the rest away whole) |
+|---|---|---|---|---|---|
+| House | 15 | 1 / 1 | 205 / 0 / 26 | 12 / 0 | 4 / 4 |
+| Shophouse | 31 | 3 / 3 | 384 / 0 / 39 | 31 / 0 | 20 / 20 |
+| Office | 34 | 4 / 4 | 450 / 0 / 35 | 37 / 0 | 14 / 15 |
+| Apartment | 76 | 6 / 6 | 934 / 0 / 75 | 85 / 0 | 47 / 48 |
+| Tower | 156 | 12 / 12 | 1922 / 0 / 137 | 184 / 0 | 153 / 154 |
+
+Scale per sheet (title-block SCALE), baseline -> fixed. Mechanical plans:
+all equal but office Lantai 2 (1 : 100 -> 1 : 200). Electrical layouts:
+shophouse Lantai 1, 3 1 : 50 -> 1 : 100; office Lantai 1 1 : 100 =, Lantai 2
+1 : 50 -> 1 : 100; apartment Lantai 1 1 : 100 -> 1 : 200, Lantai 6, 12
+1 : 50 -> 1 : 100; tower Lantai 1 1 : 100 =, Lantai 15, 30 1 : 50 -> 1 : 100,
+Lantai 16 1 : 100 -> 1 : 200. No sheet is more than one rung coarser.
+
+One pre-check report met on the way: tower M-130, item 8 '1 / A leaders
+cross'. Key circle 1 sits on the corner of detail window B, so the window's
+dashed edge read as that key's leader, and detail A's bubble leader passes
+2 pt inside that corner. Item 8 now reads only solid strokes as leaders. A
+product rule forbidding a bubble leader to cross another window's boundary
+was tried and withdrawn: on this sheet it left bubble A without a slot and
+the detail search answered with three overlapping windows on three sheets
+instead of two windows on one. The 2 pt clip stays (recorded).
+
+Sheets looked at (rasterised): shophouse M-101, office M-102 and E-102,
+apartment E-101, tower M-108 and M-130.
+
+## Round M - per-system riser schematics (2026-11-28)
+
+Stage M-2: the package issues one riser schematic per drawn system instead
+of the combined riser. Pre-check classes added: RS1 (services on their
+system's schematic, no foreign service code) and RS2 (register rows = riser
+files = title blocks; no combined riser). TX1 reads a title wrapped over the
+title-block cell as one line (the waste / vent title wraps to five lines).
+
+Sheets looked at (rasterised): house M-202, shophouse M-205 (two cassette
+units on Lantai 1, nothing else on the sheet).
+
+Stages M-3 / M-4: the system sheets are drawn in the schematic style - level
+name and FFL on both sides of every floor line with a level datum (RS3), a
+take-off dot at a branch junction (none where a riser just passes a floor),
+and each riser run's id in a bubble at its top and bottom (RS4). The
+pre-check also caught a stage M-2 defect: the bilingual M-202 title printed
+at 6.12 pt in a full Daftar Gambar (now wrapped onto a second row height).
+Sheets looked at (rasterised): house M-201 / M-202, apartment M-205, office
+G-002, tower M-201 (first and last page).

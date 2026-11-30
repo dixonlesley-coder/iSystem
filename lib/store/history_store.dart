@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mechx_engine/electrical/model.dart' show ElectricalProject;
+import 'package:mechx_engine/geometry/structural_grid.dart' show GridLine;
 import 'package:mechx_engine/network/network.dart' show Network;
 import 'package:mechx_engine/sizing/fire_sprinkler.dart' show FireHazardClass;
 import 'package:mechx_engine/sizing/network_sizing.dart'
@@ -13,6 +14,8 @@ import 'annotation_store.dart';
 import 'app_state.dart';
 import 'electrical_store.dart';
 import 'fire_store.dart';
+import 'grid_store.dart';
+import 'models/sheet.dart' show Sheet;
 import 'network_store.dart';
 import 'project_store.dart';
 import 'reference_line_store.dart';
@@ -71,6 +74,10 @@ enum UndoDomain {
   annotation,
   structural,
   referenceLine,
+
+  /// Round K — the structural grid ([gridLinesProvider]); local stacks in
+  /// [GridLineController], the reference-line pattern.
+  gridLine,
   settings,
   riserLayout,
 }
@@ -176,6 +183,9 @@ class HistoryController extends Notifier<int> {
       case UndoDomain.referenceLine:
         final c = ref.read(referenceLinesProvider.notifier);
         return redo ? c.canRedo : c.canUndo;
+      case UndoDomain.gridLine:
+        final c = ref.read(gridLinesProvider.notifier);
+        return redo ? c.canRedo : c.canUndo;
       case UndoDomain.settings:
         final c = ref.read(settingsHistoryProvider.notifier);
         return redo ? c.canRedo : c.canUndo;
@@ -211,6 +221,9 @@ class HistoryController extends Notifier<int> {
         redo ? c.redo() : c.undo();
       case UndoDomain.referenceLine:
         final c = ref.read(referenceLinesProvider.notifier);
+        redo ? c.redo() : c.undo();
+      case UndoDomain.gridLine:
+        final c = ref.read(gridLinesProvider.notifier);
         redo ? c.redo() : c.undo();
       case UndoDomain.settings:
         final c = ref.read(settingsHistoryProvider.notifier);
@@ -267,6 +280,7 @@ class StructuralSnapshot {
   final List<TankArea> tanks;
   final List<RoomArea> rooms;
   final List<ReferenceLine> referenceLines;
+  final List<GridLine> gridLines;
   final ElectricalProject electrical;
   final List<SettingsUndoEntry> settings;
   const StructuralSnapshot({
@@ -277,9 +291,33 @@ class StructuralSnapshot {
     required this.tanks,
     required this.rooms,
     required this.referenceLines,
+    required this.gridLines,
     required this.electrical,
     this.settings = const [],
   });
+
+  /// Round K fix — this snapshot with [added] sheets joined to its sheet
+  /// list (ids it already holds are left alone); itself when it captured no
+  /// sheets state. See [StructuralHistoryController.noteSheetsAdded].
+  StructuralSnapshot withSheetsAdded(List<Sheet> added) {
+    final st = sheets;
+    if (st == null) return this;
+    final have = {for (final s in st.sheets) s.id};
+    final extra = [for (final s in added) if (!have.contains(s.id)) s];
+    if (extra.isEmpty) return this;
+    return StructuralSnapshot(
+      project: project,
+      sheets: st.copyWith(sheets: [...st.sheets, ...extra]),
+      network: network,
+      measurements: measurements,
+      tanks: tanks,
+      rooms: rooms,
+      referenceLines: referenceLines,
+      gridLines: gridLines,
+      electrical: electrical,
+      settings: settings,
+    );
+  }
 
   StructuralSnapshot withSettings(List<SettingsUndoEntry> next) =>
       StructuralSnapshot(
@@ -290,6 +328,7 @@ class StructuralSnapshot {
         tanks: tanks,
         rooms: rooms,
         referenceLines: referenceLines,
+        gridLines: gridLines,
         electrical: electrical,
         settings: next,
       );
@@ -328,6 +367,20 @@ class StructuralHistoryController extends Notifier<int> {
   bool get canUndo => _undo.isNotEmpty;
   bool get canRedo => _redo.isNotEmpty;
 
+  /// Round K fix — a plan IMPORT is not an undo step, so the sheets it adds
+  /// must survive every structural undo / redo: a structural snapshot holds
+  /// the whole sheet list, and restoring one taken before the import would
+  /// silently discard the imported sheet. The import tells the history, and
+  /// every stored snapshot that captured the sheet list gains the new sheets.
+  void noteSheetsAdded(List<Sheet> added) {
+    if (added.isEmpty) return;
+    for (final stack in [_undo, _redo]) {
+      for (var i = 0; i < stack.length; i++) {
+        stack[i] = stack[i].withSheetsAdded(added);
+      }
+    }
+  }
+
   StructuralSnapshot _capture({
     required bool project,
     required bool sheets,
@@ -341,6 +394,7 @@ class StructuralHistoryController extends Notifier<int> {
         tanks: ref.read(tankAreasProvider),
         rooms: ref.read(roomAreasProvider),
         referenceLines: ref.read(referenceLinesProvider),
+        gridLines: ref.read(gridLinesProvider),
         electrical: ref.read(electricalProjectProvider),
         settings: settings,
       );
@@ -371,6 +425,7 @@ class StructuralHistoryController extends Notifier<int> {
     ref.read(tankAreasProvider.notifier).set(s.tanks);
     ref.read(roomAreasProvider.notifier).set(s.rooms);
     ref.read(referenceLinesProvider.notifier).restoreState(s.referenceLines);
+    ref.read(gridLinesProvider.notifier).restoreState(s.gridLines);
     ref.read(electricalProjectProvider.notifier).restoreProject(s.electrical);
   }
 

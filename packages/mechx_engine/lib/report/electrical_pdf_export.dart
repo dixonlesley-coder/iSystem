@@ -30,10 +30,12 @@ import '../electrical/panel_results.dart';
 import '../network/network.dart' show ServiceType;
 import 'drawing_chrome.dart';
 import 'electrical_sld_drawing.dart';
-import 'line_weights.dart' show kLwAnnotationMm, pdfLineWidthOp;
+import 'line_weights.dart'
+    show DetailPen, kLwAnnotationMm, pdfLineWidthOp, sldDetailLayerPenMm;
 import 'plan_annotation_layout.dart' show planOverlapWarning;
 import 'riser_tags.dart' show riserServiceCode;
 import 'sld_plot_fit.dart';
+import 'symbol_library.dart' show kSymbolLibrary, symbolSldPrims;
 
 /// One WinAnsi text rule for every vector PDF (Round 13): see
 /// [pdfWinAnsiText] in `drawing_chrome.dart`.
@@ -142,8 +144,14 @@ double _sldTitleStripH(SldSheet sheet, double? titleBlockHeight) {
 /// page is unreadable as a single sheet.
 double sldSinglePageMinLabelPt(SldSheet sheet,
     {DrawingChrome? chrome,
-    String projectName = 'Untitled project',
-    String diagramTitle = 'ELECTRICAL SINGLE-LINE DIAGRAM'}) {
+    String? projectName,
+    String? diagramTitle}) {
+  // Consultant-draft round N-2 — the fallbacks print in the sheet's
+  // drawing language (the chrome's); a chrome-less (legacy, non-issued)
+  // export keeps its English placeholder.
+  final fallbackStrings = _fallbackStrings(chrome);
+  diagramTitle ??= fallbackStrings.header(DwgText.titleElectricalSingleLine);
+  projectName ??= fallbackStrings.note(DwgText.untitledProject);
   final hasChrome = chrome != null && !chrome.isEmpty;
   final tbH = hasChrome
       ? pdfTitleBlock(chrome,
@@ -157,8 +165,9 @@ double sldSinglePageMinLabelPt(SldSheet sheet,
           .height
       : null;
   const availW = _pageW - 2 * _margin - 2 * _drawInset;
-  final availH =
-      _pageH - 2 * _margin - _sldTitleStripH(sheet, tbH) - 2 * _drawInset;
+  final availH = sheet.fullFramePlot
+      ? kSldA3PlotFullFrameH
+      : _pageH - 2 * _margin - _sldTitleStripH(sheet, tbH) - 2 * _drawInset;
   final fit = fitSldSheetForPlot(sheet, availW: availW, availH: availH);
   var minPt = double.infinity;
   for (final p in fit.sheet.prims) {
@@ -179,7 +188,7 @@ Uint8List electricalSldDetailToPdf({
   required ElectricalProject project,
   required ElectricalSystemResult result,
   String title = 'iSystem electrical single-line',
-  String diagramTitle = 'ELECTRICAL SINGLE-LINE DIAGRAM',
+  String? diagramTitle,
   DrawingChrome? chrome,
   Map<String, double>? breakerIcuKaByPanelId,
   Map<String, double>? breakerKaByCircuitId,
@@ -187,18 +196,24 @@ Uint8List electricalSldDetailToPdf({
   Set<String>? adsFailedCircuitIds,
   String? projectName,
 }) {
+  // Consultant-draft round N-2 — the fallbacks print in the sheet's
+  // drawing language (the chrome's); a chrome-less (legacy, non-issued)
+  // export keeps its English placeholder.
+  final fallbackStrings = _fallbackStrings(chrome);
+  diagramTitle ??= fallbackStrings.header(DwgText.titleElectricalSingleLine);
   // Round 14 (drafting-visual-1) — [projectName] overrides the electrical
   // model's own name, so a submittal stamps ONE project name on every sheet.
   final pname = (projectName != null && projectName.isNotEmpty)
       ? projectName
-      : _projectName(project);
+      : _projectName(project, chrome);
   final whole = buildElectricalSld(
       project: project,
       result: result,
       breakerIcuKaByPanelId: breakerIcuKaByPanelId,
       breakerKaByCircuitId: breakerKaByCircuitId,
       containmentByCircuitId: containmentByCircuitId,
-      adsFailedCircuitIds: adsFailedCircuitIds);
+      adsFailedCircuitIds: adsFailedCircuitIds,
+      language: chrome?.language ?? kDefaultDrawingLanguage);
   final minPt = sldSinglePageMinLabelPt(whole,
       chrome: chrome, projectName: pname, diagramTitle: diagramTitle);
   // Round 34 — one page only when it really prints at the floor: a single
@@ -232,7 +247,7 @@ Uint8List electricalSldDetailToPdf({
 List<SldSheet> electricalSldDetailSheets({
   required ElectricalProject project,
   required ElectricalSystemResult result,
-  String diagramTitle = 'ELECTRICAL SINGLE-LINE DIAGRAM',
+  String? diagramTitle,
   DrawingChrome? chrome,
   Map<String, double>? breakerIcuKaByPanelId,
   Map<String, double>? breakerKaByCircuitId,
@@ -240,16 +255,22 @@ List<SldSheet> electricalSldDetailSheets({
   Set<String>? adsFailedCircuitIds,
   String? projectName,
 }) {
+  // Consultant-draft round N-2 — the fallbacks print in the sheet's
+  // drawing language (the chrome's); a chrome-less (legacy, non-issued)
+  // export keeps its English placeholder.
+  final fallbackStrings = _fallbackStrings(chrome);
+  diagramTitle ??= fallbackStrings.header(DwgText.titleElectricalSingleLine);
   final pname = (projectName != null && projectName.isNotEmpty)
       ? projectName
-      : _projectName(project);
+      : _projectName(project, chrome);
   final whole = buildElectricalSld(
       project: project,
       result: result,
       breakerIcuKaByPanelId: breakerIcuKaByPanelId,
       breakerKaByCircuitId: breakerKaByCircuitId,
       containmentByCircuitId: containmentByCircuitId,
-      adsFailedCircuitIds: adsFailedCircuitIds);
+      adsFailedCircuitIds: adsFailedCircuitIds,
+      language: chrome?.language ?? kDefaultDrawingLanguage);
   final minPt = sldSinglePageMinLabelPt(whole,
       chrome: chrome, projectName: pname, diagramTitle: diagramTitle);
   if (minPt >= kMinPlotLabelPt - 1e-9 || result.order.isEmpty) return [whole];
@@ -282,15 +303,21 @@ List<SldSheet> electricalBoardScheduleSheets({
   required ElectricalProject project,
   required ElectricalSystemResult result,
   required String panelId,
-  String diagramTitle = 'ELECTRICAL SINGLE-LINE DIAGRAM',
+  String? diagramTitle,
   DrawingChrome? chrome,
   Map<String, double>? breakerIcuKaByPanelId,
   Map<String, double>? breakerKaByCircuitId,
   Map<String, ConduitSpec>? containmentByCircuitId,
   Set<String>? adsFailedCircuitIds,
-  String projectName = 'Untitled project',
+  String? projectName,
   int? firstSheetNo,
 }) {
+  // Consultant-draft round N-2 — the fallbacks print in the sheet's
+  // drawing language (the chrome's); a chrome-less (legacy, non-issued)
+  // export keeps its English placeholder.
+  final fallbackStrings = _fallbackStrings(chrome);
+  diagramTitle ??= fallbackStrings.header(DwgText.titleElectricalSingleLine);
+  projectName ??= fallbackStrings.note(DwgText.untitledProject);
   SldSheet build(({int lo, int hi})? r, {({int first, int last})? sheets}) =>
       buildElectricalSld(
           project: project,
@@ -301,7 +328,8 @@ List<SldSheet> electricalBoardScheduleSheets({
           containmentByCircuitId: containmentByCircuitId,
           adsFailedCircuitIds: adsFailedCircuitIds,
           wayRange: r,
-          totalSheets: sheets);
+          totalSheets: sheets,
+          language: chrome?.language ?? kDefaultDrawingLanguage);
   bool legible(SldSheet s) =>
       sldSinglePageMinLabelPt(s,
           chrome: chrome,
@@ -371,15 +399,24 @@ String _sldPageContent({
   // label at or above the minimum plotted size (kMinPlotLabelPt) where there is
   // clear space, and its bounds cover each label's real text extent.
   const availW = _pageW - 2 * _margin - 2 * _drawInset;
-  final availH = _pageH - 2 * _margin - titleBlockH - 2 * _drawInset;
+  // Round P fix — a full-frame sheet fits the whole frame and sits at its
+  // top-left corner (it keeps off the title block itself).
+  final full = sheet.fullFramePlot;
+  final availH = full
+      ? kSldA3PlotFullFrameH
+      : _pageH - 2 * _margin - titleBlockH - 2 * _drawInset;
   final fit = fitSldSheetForPlot(sheet, availW: availW, availH: availH);
   final plot = fit.sheet;
   final scale = fit.scale;
   final drawnW = (plot.maxX - plot.minX) * scale;
   final drawnH = (plot.maxY - plot.minY) * scale;
-  final offX = _margin + _drawInset + (availW - drawnW) / 2;
+  final offX = full
+      ? _margin + _drawInset
+      : _margin + _drawInset + (availW - drawnW) / 2;
   // Top of the drawing area (PDF y-up): just under the top margin + inset.
-  final topY = _pageH - _margin - _drawInset - (availH - drawnH) / 2;
+  final topY = full
+      ? _pageH - _margin - _drawInset
+      : _pageH - _margin - _drawInset - (availH - drawnH) / 2;
   double tx(double x) => offX + (x - plot.minX) * scale;
   double ty(double y) => topY - (y - plot.minY) * scale; // flip y-down→y-up
 
@@ -396,11 +433,17 @@ String _sldPageContent({
       case SldLine():
         // Consultant-draft round F — a leader on the annotation pen (grey
         // when normal, as the plans draw theirs).
+        // Round P — a typical-detail line on a `-DETL-` layer strokes at
+        // that layer's pen (fixed, as a leader), its hatch in grey.
+        final detailPen = sldDetailLayerPenMm(p.layer);
         cs.writeln(p.annotation
             ? '${p.role == SldRole.normal ? '0.30 0.30 0.30' : _strokeRgForLine(p)} '
                 'RG ${pdfLineWidthOp(kLwAnnotationMm)}'
-            : '${_strokeRgForLine(p)} RG '
-                '${_n(_weightPt(p.weight) * scale + 0.3)} w');
+            : detailPen != null
+                ? '${p.layer!.endsWith(DetailPen.pattern.suffix) ? '0.45 0.45 0.45' : _strokeRgForLine(p)} '
+                    'RG ${pdfLineWidthOp(detailPen)}'
+                : '${_strokeRgForLine(p)} RG '
+                    '${_n(_weightPt(p.weight) * scale + 0.3)} w');
         // A dashed prim strokes inside a dash pattern, reset straight after so
         // the following prims stay solid. Default solid ⇒ byte-identical.
         if (p.dashDot) {
@@ -427,10 +470,13 @@ String _sldPageContent({
             '${_n(tx(p.x))} ${_n(ty(p.y))} Td (${_pdfText(p.text)}) Tj ET');
       case SldCircle():
         // A stroked circle approximated by 4 cubic beziers (kappa ~= 0.5523).
+        final circlePen = sldDetailLayerPenMm(p.layer);
         cs.writeln(p.annotation
             ? '${_strokeRgForRole(p.role)} RG ${pdfLineWidthOp(kLwAnnotationMm)}'
-            : '${_strokeRgForRole(p.role)} RG '
-                '${_n(_weightPt(p.weight) * scale + 0.3)} w');
+            : circlePen != null
+                ? '${_strokeRgForRole(p.role)} RG ${pdfLineWidthOp(circlePen)}'
+                : '${_strokeRgForRole(p.role)} RG '
+                    '${_n(_weightPt(p.weight) * scale + 0.3)} w');
         final cx = tx(p.cx), cy = ty(p.cy), r = p.r * scale;
         const k = 0.5523;
         cs.writeln('${_n(cx + r)} ${_n(cy)} m');
@@ -483,7 +529,10 @@ String _sldPageContent({
     if (sheetIndexOverride != null || sheetTotalOverride != null) {
       final i = sheetIndexOverride ?? 1;
       final t = sheetTotalOverride ?? i;
-      counter = 'Sheet $i of $t';
+      // Round N-4 — the table's counter (a chrome-less sheet: English).
+      final t0 = _fallbackStrings(chrome);
+      counter = t0.note(DwgText.sheetLine,
+          {'c': t0.note(DwgText.tbSheetOf, {'i': '$i', 'n': '$t'})});
     }
     if (counter != null) {
       cs.writeln('BT /F1 8 Tf 0.30 0.30 0.30 rg '
@@ -494,7 +543,8 @@ String _sldPageContent({
   // Round 29 (drawings-3-1) — a sheet whose builder could only place some
   // tags fused into others says so (top-left, inside the frame), like the
   // plan pipeline, instead of being issued as if clean.
-  final overlapNote = planOverlapWarning(sheet.overlapCount);
+  final overlapNote = planOverlapWarning(sheet.overlapCount,
+      language: chromeStampLanguage(chrome));
   if (overlapNote != null) {
     cs.writeln('BT /F1 8 Tf 0.75 0.10 0.10 rg '
         '${_n(_margin + 6)} ${_n(_pageH - _margin - 12)} Td '
@@ -502,7 +552,9 @@ String _sldPageContent({
   }
   // Round 43 — a page its pagination could not bring to the plotted floor.
   final legNote =
-      sldLegibilityWarning(sheet.belowMinLabelPt, minPt: kMinPlotLabelPt);
+      sldLegibilityWarning(sheet.belowMinLabelPt,
+          minPt: kMinPlotLabelPt,
+          language: chromeStampLanguage(chrome));
   if (legNote != null) {
     cs.writeln('BT /F1 8 Tf 0.75 0.10 0.10 rg '
         '${_n(_margin + 6)} ${_n(_pageH - _margin - (overlapNote != null ? 24 : 12))} Td '
@@ -533,6 +585,23 @@ String _sldPageContent({
         cs.writeln('BT /F1 7.5 Tf 0.12 0.12 0.12 rg '
             '${_n(x)} ${_n(ry)} Td '
             '(${_pdfText(w.lines[k])}) Tj ET');
+        // Consultant-draft round M — a symbol row draws its library swatch
+        // in the (blank) code's place, the same strokes the sheet draws.
+        final sym = k == 0 && e.symbolKey != null
+            ? kSymbolLibrary[e.symbolKey]
+            : null;
+        if (sym != null) {
+          const sz = 7.0;
+          final scx = x + sz / 2, scy = ry + 2.7;
+          cs.writeln('0.12 0.12 0.12 RG 0.5 w');
+          for (final q in symbolSldPrims(sym, cx: scx, cy: scy, size: sz)) {
+            // The library is y-down: mirror about the swatch centre.
+            if (q is SldLine) {
+              cs.writeln('${_n(q.x1)} ${_n(2 * scy - q.y1)} m '
+                  '${_n(q.x2)} ${_n(2 * scy - q.y2)} l S');
+            }
+          }
+        }
         row++;
       }
     }
@@ -591,8 +660,10 @@ Uint8List _assemblePdf(List<String> pageContents) {
   return out.toBytes();
 }
 
-String _projectName(ElectricalProject? project) =>
-    (project?.name.isNotEmpty ?? false) ? project!.name : 'Untitled project';
+String _projectName(ElectricalProject? project, DrawingChrome? chrome) =>
+    (project?.name.isNotEmpty ?? false)
+        ? project!.name
+        : _fallbackStrings(chrome).note(DwgText.untitledProject);
 
 /// Render the sized electrical single-line as a single-page PDF and return its
 /// bytes. [title] is stamped in the title block.
@@ -611,12 +682,17 @@ Uint8List electricalSldToPdf({
   ElectricalSystemResult? result,
   SldSheet? sheet,
   String title = 'iSystem electrical single-line',
-  String diagramTitle = 'ELECTRICAL SINGLE-LINE DIAGRAM',
+  String? diagramTitle,
   DrawingChrome? chrome,
   bool overview = false,
   bool sourceChain = false,
   String? projectName,
 }) {
+  // Consultant-draft round N-2 — the fallbacks print in the sheet's
+  // drawing language (the chrome's); a chrome-less (legacy, non-issued)
+  // export keeps its English placeholder.
+  final fallbackStrings = _fallbackStrings(chrome);
+  diagramTitle ??= fallbackStrings.header(DwgText.titleElectricalSingleLine);
   assert(sheet != null || (project != null && result != null),
       'electricalSldToPdf needs either a prebuilt sheet or project+result');
   // A prebuilt [sheet] wins; else `overview` = the ZOOMED-OUT building
@@ -629,13 +705,16 @@ Uint8List electricalSldToPdf({
               result: result!,
               sourceChain: sourceChain,
               language: chrome?.language ?? kDefaultDrawingLanguage)
-          : buildElectricalSld(project: project!, result: result!));
+          : buildElectricalSld(
+              project: project!,
+              result: result!,
+              language: chrome?.language ?? kDefaultDrawingLanguage));
   return _assemblePdf([
     _sldPageContent(
       sheet: sheetResolved,
       projectName: (projectName != null && projectName.isNotEmpty)
           ? projectName
-          : _projectName(project),
+          : _projectName(project, chrome),
       title: title,
       diagramTitle: diagramTitle,
       chrome: chrome,
@@ -653,7 +732,7 @@ Uint8List electricalSldToPdfPaginated({
   required ElectricalProject project,
   required ElectricalSystemResult result,
   String title = 'iSystem electrical single-line',
-  String diagramTitle = 'ELECTRICAL SINGLE-LINE DIAGRAM',
+  String? diagramTitle,
   DrawingChrome? chrome,
   Map<String, double>? breakerIcuKaByPanelId,
   Map<String, double>? breakerKaByCircuitId,
@@ -661,10 +740,15 @@ Uint8List electricalSldToPdfPaginated({
   Set<String>? adsFailedCircuitIds,
   String? projectName,
 }) {
+  // Consultant-draft round N-2 — the fallbacks print in the sheet's
+  // drawing language (the chrome's); a chrome-less (legacy, non-issued)
+  // export keeps its English placeholder.
+  final fallbackStrings = _fallbackStrings(chrome);
+  diagramTitle ??= fallbackStrings.header(DwgText.titleElectricalSingleLine);
   final ids = result.order;
   final pname = (projectName != null && projectName.isNotEmpty)
       ? projectName
-      : _projectName(project);
+      : _projectName(project, chrome);
   if (ids.isEmpty) {
     return _assemblePdf([
       _sldPageContent(
@@ -674,7 +758,8 @@ Uint8List electricalSldToPdfPaginated({
             breakerIcuKaByPanelId: breakerIcuKaByPanelId,
             breakerKaByCircuitId: breakerKaByCircuitId,
             containmentByCircuitId: containmentByCircuitId,
-            adsFailedCircuitIds: adsFailedCircuitIds),
+            adsFailedCircuitIds: adsFailedCircuitIds,
+            language: chrome?.language ?? kDefaultDrawingLanguage),
         projectName: pname,
         title: title,
         diagramTitle: diagramTitle,
@@ -725,12 +810,18 @@ Uint8List electricalSldToPdfPaginated({
 Uint8List electricalSldSheetsToPdf({
   required List<SldSheet> sheets,
   String title = 'iSystem single-line',
-  String diagramTitle = 'SINGLE-LINE DIAGRAM',
+  String? diagramTitle,
   List<String>? diagramTitles,
   DrawingChrome? chrome,
-  String projectName = 'Untitled project',
+  String? projectName,
   List<String>? drawingNumbers,
 }) {
+  // Consultant-draft round N-2 — the fallbacks print in the sheet's
+  // drawing language (the chrome's); a chrome-less (legacy, non-issued)
+  // export keeps its English placeholder.
+  final fallbackStrings = _fallbackStrings(chrome);
+  diagramTitle ??= fallbackStrings.header(DwgText.titleSingleLine);
+  projectName ??= fallbackStrings.note(DwgText.untitledProject);
   if (sheets.isEmpty) {
     const blank = SldSheet(
       prims: [],
@@ -774,3 +865,10 @@ Uint8List electricalSldSheetsToPdf({
   ];
   return _assemblePdf(pages);
 }
+
+
+/// Consultant-draft round N-2 — the strings a title / project-name FALLBACK
+/// prints in: the chrome's drawing language; no chrome (a legacy, non-issued
+/// export) ⇒ English, so those exports keep their placeholder.
+DrawingStrings _fallbackStrings(DrawingChrome? chrome) =>
+    chromeFrameStrings(chrome);

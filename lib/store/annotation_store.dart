@@ -499,8 +499,31 @@ class RoomArea {
   /// nested-room rule: a strictly smaller gross footprint. Two equal
   /// footprints are never nested in each other (a duplicated room keeps its
   /// own sizing — the same rule as the smallest-room ownership tie).
-  bool _isSmallerRoom(RoomArea other) =>
+  ///
+  /// Round K — public: the ONE predicate the net area ([netAreaM2]) and the
+  /// issued plan's room label (`planRoomTags`: where the label may not sit)
+  /// both read, so the two can never disagree.
+  bool isSmallerRoom(RoomArea other) =>
       other.widthPx * other.heightPx < widthPx * heightPx;
+
+  /// Round K — the smaller rooms of [rooms] on this room's sheet + floor
+  /// that overlap it (the rooms [netAreaM2] subtracts), in list order.
+  List<RoomArea> smallerRoomsInside(Iterable<RoomArea> rooms) {
+    final loX = math.min(ax, bx), hiX = math.max(ax, bx);
+    final loY = math.min(ay, by), hiY = math.max(ay, by);
+    return [
+      for (final r in rooms)
+        if (r.id != id &&
+            r.sheetId == sheetId &&
+            r.floorIndex == floorIndex &&
+            isSmallerRoom(r) &&
+            math.min(hiX, math.max(r.ax, r.bx)) >
+                math.max(loX, math.min(r.ax, r.bx)) &&
+            math.min(hiY, math.max(r.ay, r.by)) >
+                math.max(loY, math.min(r.ay, r.by)))
+          r,
+    ];
+  }
 
   /// Round 27 (hvac-4-2) — the NET floor area (m²): the footprint less the
   /// part covered by SMALLER rooms on the same sheet + floor (a meeting room
@@ -520,7 +543,7 @@ class RoomArea {
       if (r.id == id ||
           r.sheetId != sheetId ||
           r.floorIndex != floorIndex ||
-          !_isSmallerRoom(r)) {
+          !isSmallerRoom(r)) {
         continue;
       }
       final x0 = math.max(loX, math.min(r.ax, r.bx));

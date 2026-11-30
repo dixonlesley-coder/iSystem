@@ -291,7 +291,9 @@ final endpointStretchProvider =
         EndpointStretchController.new);
 
 /// B17 — the ortho two-click ROUTE shape currently previewed while drawing. Null
-/// = auto ([autoRouteKind] picks from the start→end geometry); Tab cycles
+/// = auto ([autoRouteKind] picks from the start→end geometry: a right-angle L
+/// for pressurised / air runs, the 45-degree chamfer for gravity runs when both
+/// offsets are large — Round L); Tab cycles
 /// auto → L(H,V) → L(V,H) → Z → auto. Reset to null when the pending run clears
 /// or a route commits, so a fresh run starts on Auto. Transient draw-UI state —
 /// never persisted, so an idle canvas is byte-identical.

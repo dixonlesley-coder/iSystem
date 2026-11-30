@@ -11,6 +11,7 @@ import 'package:mechx_engine/geometry/building.dart';
 import 'package:mechx_engine/network/network.dart';
 import 'package:mechx_engine/report/drawing_chrome.dart'
     show helveticaTextWidth;
+import 'package:mechx_engine/report/drawing_strings.dart';
 import 'package:mechx_engine/report/electrical_pdf_export.dart'
     show sldSinglePageMinLabelPt;
 import 'package:mechx_engine/report/mechanical_sld_drawing.dart';
@@ -215,6 +216,7 @@ void main() {
         _e('b', 'P', 'RT', k: EdgeKind.riser),
       ]);
       final s = buildMechanicalRiserSld(
+          language: DrawingLanguage.english,
           network: net,
           building: _building(2),
           downfeed: true,

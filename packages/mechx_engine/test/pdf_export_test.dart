@@ -106,11 +106,12 @@ void main() {
     // 1190.55 × 841.89 A3 page → 48 48 1094.55 745.89.
     expect(s, contains('48.00 48.00 1094.55 745.89 re S'));
     // Title-block rows (label + value cells) replace the loose corner text.
-    expect(s, contains('(PROJECT) Tj'));
+    // Round N-4b — a bilingual title block prints Indonesian labels.
+    expect(s, contains('(PROYEK) Tj'));
     expect(s, contains(r'(Ground Floor \(cold\)) Tj'));
     expect(s, contains('(M-101) Tj'));
     expect(s, contains('(Rev. A) Tj'));
-    expect(s, contains('(1 of 4) Tj')); // the SHEET row value
+    expect(s, contains('(1 dari 4) Tj')); // the SHEET row value (N-4)
     expect(s, contains('(LEGENDA / LEGEND) Tj'));
     expect(s, contains('(N) Tj'));
     // A3: uncalibrated ⇒ the SCALE row reads NTS and NO divided bar prints —

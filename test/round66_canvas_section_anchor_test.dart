@@ -18,6 +18,7 @@ import 'package:mechx_engine/electrical/advanced_study.dart';
 import 'package:mechx_engine/electrical/compute.dart';
 import 'package:mechx_engine/electrical/load_kind.dart';
 import 'package:mechx_engine/electrical/model.dart';
+import 'package:mechx_engine/report/drawing_strings.dart';
 import 'package:mechx_engine/report/electrical_sld_drawing.dart';
 import 'package:mechx_engine/standards/puil.dart';
 import 'package:mechx_engine/units.dart';
@@ -61,7 +62,7 @@ void main() {
     final anchor = serviceRootId(project, result);
     expect(sections[anchor], 0);
     final spine = buildElectricalSourceSpine(
-        project: project, result: result, horizontal: true);
+        project: project, result: result, horizontal: true, language: DrawingLanguage.english);
     final feeds = [
       for (final p in spine.prims)
         if (p is SldLabel && p.text.startsWith('feeds ')) p,

@@ -26,7 +26,8 @@ const double kRouteStraightEpsilonPx = 1e-6;
 
 /// The default per-axis offset (world px) above which BOTH offsets are
 /// considered "large" enough to prefer the [OrthoRouteKind.diagonalZ] chamfer
-/// over a hard right-angle L (see [autoRouteKind]).
+/// over a hard right-angle L (see [autoRouteKind]). The chamfer is the default
+/// only for gravity runs (Round L); pressurised and air runs default to the L.
 const double kRouteZThresholdPx = 40;
 
 /// The concrete leg POINTS of an orthogonal route from [start] to [end] in the
@@ -72,19 +73,28 @@ List<Offset> orthoRoute(
   }
 }
 
-/// Which [OrthoRouteKind] to default to for the [start]->[end] geometry: the
-/// diagonal Z when BOTH offsets exceed [threshold] (a long dog-leg reads better
-/// chamfered), else an L led by the caller's [legFirstHorizontal] preference.
-/// Tab still lets the user override; this is only the initial pick.
+/// Which [OrthoRouteKind] to default to for the [start]->[end] geometry: with
+/// [preferChamfer] the diagonal Z when BOTH offsets exceed [threshold] (a long
+/// dog-leg reads better chamfered), else an L led by the caller's
+/// [legFirstHorizontal] preference. Tab still lets the user override; this is
+/// only the initial pick.
+///
+/// Round L — [preferChamfer] false NEVER returns the diagonal Z: the drawing
+/// overlay passes it for pressurised and air runs, whose default route is a
+/// right-angle L (the consultant convention); a gravity run (drainage, vent,
+/// rainwater) keeps the 45-degree chamfer.
 OrthoRouteKind autoRouteKind(
   Offset start,
   Offset end, {
   double threshold = kRouteZThresholdPx,
   bool legFirstHorizontal = true,
+  bool preferChamfer = true,
 }) {
   final ax = (end.dx - start.dx).abs();
   final ay = (end.dy - start.dy).abs();
-  if (ax > threshold && ay > threshold) return OrthoRouteKind.diagonalZ;
+  if (preferChamfer && ax > threshold && ay > threshold) {
+    return OrthoRouteKind.diagonalZ;
+  }
   return legFirstHorizontal
       ? OrthoRouteKind.horizontalFirst
       : OrthoRouteKind.verticalFirst;

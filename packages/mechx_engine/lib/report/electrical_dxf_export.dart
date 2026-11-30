@@ -28,6 +28,8 @@ import '../network/network.dart' show ServiceType;
 import 'drawing_chrome.dart'
     show
         DrawingChrome,
+        chromeFrameStrings,
+        chromeStampLanguage,
         dxfFrameRevisionLines,
         dxfFrameTitleRows,
         kMinPlotLabelPt,
@@ -58,10 +60,12 @@ import 'line_weights.dart'
         kLwAnnotationMm,
         kLwBranchMm,
         kLwConnectionMm,
-        kLwMainMm;
+        kLwMainMm,
+        sldDetailLayerPenMm;
 import 'plan_annotation_layout.dart' show planOverlapWarning;
-import 'riser_tags.dart' show riserServiceCode;
+import 'riser_tags.dart' show RiserSystem, riserServiceCode;
 import 'sld_plot_fit.dart';
+import 'symbol_library.dart' show kSymbolLibrary, symbolSldPrims;
 
 /// Box footprint (DXF units) for an auto-laid panel / node.
 const double _boxW = 200;
@@ -224,6 +228,11 @@ class SldDxfLayers {
           ? fire
           : mechanical;
 
+  /// Consultant-draft round M — the layer set of a SYSTEM riser sheet: the
+  /// fire system on the fire layers, every other system on the mechanical.
+  static SldDxfLayers forRiserSystem(RiserSystem? s) =>
+      s == RiserSystem.fire ? fire : mechanical;
+
   /// The de-duplicated class-layer table rows `(name, aci)` in a stable order
   /// (bus, feeder, device, text, frame, essential) — the first ACI seen for a
   /// name wins, so the collapsed mechanical set lists `M-DETAIL` once. For the
@@ -358,13 +367,18 @@ String electricalSldToDxf({
   ElectricalProject? project,
   ElectricalSystemResult? result,
   SldSheet? sheet,
-  String diagramTitle = 'ELECTRICAL SINGLE-LINE DIAGRAM',
+  String? diagramTitle,
   bool overview = false,
   bool sourceChain = false,
   DrawingChrome? chrome,
   String? projectName,
   SldDxfLayers layers = SldDxfLayers.electrical,
 }) {
+  // Consultant-draft round N-2 — the fallbacks print in the sheet's
+  // drawing language (the chrome's); a chrome-less (legacy, non-issued)
+  // export keeps its English placeholder.
+  final fallbackStrings = _fallbackStrings(chrome);
+  diagramTitle ??= fallbackStrings.header(DwgText.titleElectricalSingleLine);
   assert(sheet != null || (project != null && result != null),
       'electricalSldToDxf needs either a prebuilt sheet or project+result');
   final d = _Dxf()..begin();
@@ -378,7 +392,10 @@ String electricalSldToDxf({
               result: result!,
               sourceChain: sourceChain,
               language: chrome?.language ?? kDefaultDrawingLanguage)
-          : buildElectricalSld(project: project!, result: result!));
+          : buildElectricalSld(
+              project: project!,
+              result: result!,
+              language: chrome?.language ?? kDefaultDrawingLanguage));
   // [projectName] overrides the derived name — a prebuilt sheet (mechanical
   // riser) carries no [project], so the app passes the live name to avoid the
   // `Untitled project` placeholder (N2). Null / empty ⇒ the derived name.
@@ -386,7 +403,7 @@ String electricalSldToDxf({
       ? projectName
       : (project?.name.isNotEmpty ?? false)
           ? project!.name
-          : 'Untitled project';
+          : _fallbackStrings(chrome).note(DwgText.untitledProject);
   final sheetResolved = _emitSldPage(d, built,
       diagramTitle: diagramTitle, chrome: chrome, pname: pname, layers: layers);
   d.end();
@@ -401,11 +418,16 @@ String electricalSldToDxf({
 /// single-sheet [electricalSldToDxf] output.
 String sldSheetsToDxfSet(
   List<SldSheet> sheets, {
-  String diagramTitle = 'SINGLE-LINE DIAGRAM',
+  String? diagramTitle,
   DrawingChrome? chrome,
   String? projectName,
   SldDxfLayers layers = SldDxfLayers.electrical,
 }) {
+  // Consultant-draft round N-2 — the fallbacks print in the sheet's
+  // drawing language (the chrome's); a chrome-less (legacy, non-issued)
+  // export keeps its English placeholder.
+  final fallbackStrings = _fallbackStrings(chrome);
+  diagramTitle ??= fallbackStrings.header(DwgText.titleSingleLine);
   if (sheets.length <= 1) {
     return electricalSldToDxf(
         sheet: sheets.isEmpty
@@ -426,7 +448,7 @@ String sldSheetsToDxfSet(
   final d = _Dxf()..begin();
   final pname = (projectName != null && projectName.isNotEmpty)
       ? projectName
-      : 'Untitled project';
+      : _fallbackStrings(chrome).note(DwgText.untitledProject);
   final resolved = <SldSheet>[];
   var x = 0.0;
   for (var i = 0; i < sheets.length; i++) {
@@ -447,6 +469,9 @@ String sldSheetsToDxfSet(
       projectAddress: base.projectAddress,
       issueStatus: base.issueStatus,
       revisions: base.revisions,
+      // Round N-4b fix — the page keeps the set's drawing language (its
+      // labels and counter were printed in the default language).
+      language: base.language,
     );
     d.dx = x - sheets[i].minX;
     final r = _emitSldPage(d, sheets[i],
@@ -477,8 +502,11 @@ SldSheet _emitSldPage(
   // drafting-6: the SAME plot fit the PDF applies — labels grown in place to
   // the minimum plotted size for an A3 fit-to-sheet plot, bounds covering each
   // label's text — so the DXF and the PDF print the same label sizes.
+  // Round P fix — a full-frame sheet fits the same whole-frame area the PDF
+  // gives it, so both draw it at one scale.
   final sheetResolved = fitSldSheetForPlot(built,
-          availW: kSldA3PlotAvailW, availH: kSldA3PlotAvailH)
+          availW: kSldA3PlotAvailW,
+          availH: built.fullFramePlot ? kSldA3PlotFullFrameH : kSldA3PlotAvailH)
       .sheet;
 
   // Essential prims are drawn ACI red (1); source MV-chain blue (5); normal
@@ -535,7 +563,10 @@ SldSheet _emitSldPage(
         d.text(layers.text, p.x, p.y, p.text,
             size: p.size * kHelveticaCapHeightEm, color: colorFor(p.role));
       case SldCircle():
-        d.circle(p.annotation ? layers.text : shapeLayer(p.role), p.cx, p.cy,
+        d.circle(
+            p.annotation ? layers.text : p.layer ?? shapeLayer(p.role),
+            p.cx,
+            p.cy,
             p.r,
             color: colorFor(p.role));
     }
@@ -543,7 +574,8 @@ SldSheet _emitSldPage(
 
   // Round 29 (drawings-3-1) — the overlap warning above the drawing when the
   // builder could only place some tags fused into others.
-  final overlapNote = planOverlapWarning(sheetResolved.overlapCount);
+  final overlapNote = planOverlapWarning(sheetResolved.overlapCount,
+      language: chromeStampLanguage(chrome));
   if (overlapNote != null) {
     d.text(
         layers.frame, sheetResolved.minX, sheetResolved.minY - 16, overlapNote,
@@ -551,7 +583,8 @@ SldSheet _emitSldPage(
   }
   // Round 43 — the page-legibility warning (see [SldSheet.belowMinLabelPt]).
   final legNote = sldLegibilityWarning(sheetResolved.belowMinLabelPt,
-      minPt: kMinPlotLabelPt);
+      minPt: kMinPlotLabelPt,
+      language: chromeStampLanguage(chrome));
   if (legNote != null) {
     d.text(layers.frame, sheetResolved.minX,
         sheetResolved.minY - (overlapNote != null ? 28 : 16), legNote,
@@ -577,8 +610,24 @@ SldSheet _emitSldPage(
       .lines;
   final noteLines = wrapped.isEmpty ? [sheetResolved.supplyNote] : wrapped;
   final noteExtra = (noteLines.length - 1) * noteLineH;
-  final tbH =
-      (rows.isEmpty ? 96.0 : 84.0 + rows.length * rowH + 6.0) + noteExtra;
+  // Round P fix (2026-11-28) — the drawing TITLE is word-wrapped to the box
+  // the same way (Helvetica metrics at the em whose cap height is the
+  // written size 12), each extra line growing the block by [titleLineH]; a
+  // title that fits on one line writes the bytes it always wrote. A long
+  // title (the typical-detail sheets, a long riser title) no longer runs
+  // out through the frame.
+  const titleSize = 12.0;
+  const titleLineH = 16.0;
+  const titleEm = titleSize / kHelveticaCapHeightEm;
+  final titleWrap = wrapTitleLines(diagramTitle, tbW - 16,
+          maxSize: titleEm, minSize: titleEm)
+      .lines;
+  final titleLines =
+      titleWrap.length > 1 ? titleWrap : <String>[diagramTitle];
+  final titleExtra = (titleLines.length - 1) * titleLineH;
+  final tbH = (rows.isEmpty ? 96.0 : 84.0 + rows.length * rowH + 6.0) +
+      noteExtra +
+      titleExtra;
   final frameTop = sheetResolved.maxY + 60;
   d.box(layers.frame, sheetResolved.minX, frameTop, tbW, tbH);
   // Drawing-review D6 — the PROJECT / TITLE cell labels the PDF title block
@@ -591,16 +640,24 @@ SldSheet _emitSldPage(
   d.text(layers.frame, sheetResolved.minX + 8, frameTop + 32,
       titleBlockLabelText('TITLE', lang),
       size: 5);
-  d.text(layers.frame, sheetResolved.minX + 8, frameTop + 44, diagramTitle,
-      size: 12);
+  for (var i = 0; i < titleLines.length; i++) {
+    d.text(layers.frame, sheetResolved.minX + 8,
+        frameTop + 44 + i * titleLineH, titleLines[i],
+        size: titleSize);
+  }
   for (var i = 0; i < noteLines.length; i++) {
-    d.text(layers.frame, sheetResolved.minX + 8, frameTop + 66 + i * noteLineH,
-        noteLines[i],
+    // Consultant-draft round M — a sheet with no supply note (every system
+    // riser but the clean-water one) writes no empty TEXT entity; the block
+    // keeps its height.
+    if (noteLines[i].isEmpty) continue;
+    d.text(layers.frame, sheetResolved.minX + 8,
+        frameTop + 66 + titleExtra + i * noteLineH, noteLines[i],
         size: noteSize);
   }
   if (rows.isNotEmpty) {
     final x0 = sheetResolved.minX;
-    final bandPad = 84.0 + noteExtra; // band top, below the supply note
+    // Band top, below the (wrapped) title and the supply note.
+    final bandPad = 84.0 + noteExtra + titleExtra;
     final bandTop = frameTop + bandPad;
     final bandBot = bandTop + rows.length * rowH;
     // Band top rule + full-height label|value divider (the box bottom closes
@@ -680,6 +737,23 @@ SldSheet _emitSldPage(
         d.text(layers.frame, lx + 8 + (k == 0 ? 0 : w.indentEm * em),
             frameTop + 32 + row * 14, w.lines[k],
             size: 9);
+        // Consultant-draft round M — a symbol row's swatch (the PDF's).
+        final sym = k == 0 && e.symbolKey != null
+            ? kSymbolLibrary[e.symbolKey]
+            : null;
+        if (sym != null) {
+          const sz = 10.0;
+          for (final q in symbolSldPrims(sym,
+              cx: lx + 8 + sz / 2,
+              cy: frameTop + 32 + row * 14 - 4.5,
+              size: sz)) {
+            if (q is SldLine) {
+              d.connector(layers.frame, q.x1, q.y1, q.x2, q.y2);
+            } else if (q is SldCircle) {
+              d.circle(layers.frame, q.cx, q.cy, q.r);
+            }
+          }
+        }
         row++;
       }
     }
@@ -707,6 +781,13 @@ String _sldDxfDocument(_Dxf d, List<SldSheet> pages, SldDxfLayers layers) {
           _serviceLayerFor(p.layer) == null &&
           !classNames.contains(p.layer))
         p.layer!,
+    // Round P — a typical-detail circle names its pen layer too.
+    for (final p in allPrims)
+      if (p is SldCircle &&
+          !p.annotation &&
+          p.layer != null &&
+          !classNames.contains(p.layer))
+        p.layer!,
   }.toList()
     ..sort();
   // drafting-5: a per-service pipe layer (a riser service code `CW`/`D`/…)
@@ -731,7 +812,7 @@ String _sldDxfDocument(_Dxf d, List<SldSheet> pages, SldDxfLayers layers) {
     for (final (name, _) in classLayers) (name, layers.penMm(name)),
     for (final (name, _, _) in serviceLayers)
       (name, dxfLayerLineweightMm(name)),
-    for (final name in explicit) (name, kLwBranchMm),
+    for (final name in explicit) (name, sldDetailLayerPenMm(name) ?? kLwBranchMm),
   ]);
   // drafting-5: a minimal HEADER declaring the R12 format.
   return '0\nSECTION\n2\nHEADER\n9\n\$ACADVER\n1\nAC1009\n0\nENDSEC\n' +
@@ -823,3 +904,10 @@ String powerOneLineToDxf(PowerOneLine oneLine) {
   d.end();
   return d.toString();
 }
+
+
+/// Consultant-draft round N-2 — the strings a title / project-name FALLBACK
+/// prints in: the chrome's drawing language; no chrome (a legacy, non-issued
+/// export) ⇒ English, so those exports keep their placeholder.
+DrawingStrings _fallbackStrings(DrawingChrome? chrome) =>
+    chromeFrameStrings(chrome);

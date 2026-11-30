@@ -200,11 +200,28 @@ void main() {
           // Residual (docs/REFERENCE-BUILDINGS.md backlog): the tower's
           // ground plant floor and its top (roof-plant) floors can still
           // force a key tag onto a crossing — stamped honestly.
-          final residual = name == 'tower' &&
-              (range == null || range.lo == 0 || range.lo >= 27);
-          if (!residual) {
-            expect(s.overlapCount, 0, reason: '$name $range');
-          }
+          // Round L-8 (2026-11-28) — the relay plant floor (index 14,
+          // the ground pump room repeated) joins them: on the square
+          // drawing the standby and jockey pumps sit 1.41 m (70.7 px)
+          // beside the duty line (the farthest a one-bend 3.0 m + 3.0 m
+          // pair reaches; 2.24 m on the diagonal drawing), and one 'Pump'
+          // key finds no clear slot on the lone-floor page. The ISSUED set
+          // gives that floor's plant its own row / page and is clear
+          // (pre-check 0 FAIL).
+          // Round L fix 2 — the residuals are PINNED exactly, so nothing
+          // can hide behind the exemption: the whole 30-storey tower on ONE
+          // page (never issued — the set paginates) leaves 75 tags without
+          // a clear slot, the lone relay-plant page (index 14) one; every
+          // other page, the ground plant floor and the roof-plant floors
+          // included, is clear.
+          final want = name != 'tower'
+              ? 0
+              : range == null
+                  ? 75
+                  : range.lo == 14
+                      ? 1
+                      : 0;
+          expect(s.overlapCount, want, reason: '$name $range');
           // A keyed sheet carries its key table; an unkeyed one none.
           final keyed = s.prims.whereType<SldCircle>().isNotEmpty;
           final table = s.prims

@@ -3,6 +3,7 @@ import 'package:mechx/store/electrical_store.dart';
 import 'package:mechx_engine/electrical/advanced_study.dart';
 import 'package:mechx_engine/electrical/compute.dart';
 import 'package:mechx_engine/electrical/panel_results.dart';
+import 'package:mechx_engine/report/drawing_strings.dart';
 import 'package:mechx_engine/report/electrical_sld_drawing.dart'
     show buildElectricalPanelDetail;
 import 'package:mechx_engine/report/sld_sheet.dart' show SldLabel;
@@ -107,7 +108,7 @@ void main() {
             '(fire duty runs to destruction - NFPA 20 practice)'));
 
     final sheet = buildElectricalPanelDetail(
-        project: project, result: result, panelId: 'mdp');
+        project: project, result: result, panelId: 'mdp', language: DrawingLanguage.english);
     expect(sheet.prims.whereType<SldLabel>().map((l) => l.text),
         contains('Fire pump · no-OL trip (fire)'));
   });

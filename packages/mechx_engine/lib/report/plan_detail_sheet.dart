@@ -24,10 +24,20 @@ import '../sizing/network_sizing.dart';
 import '../units.dart';
 import 'drawing_chrome.dart';
 import 'dxf_export.dart';
-import 'plan_annotation_layout.dart' show kPlanLabelTextMm, kPlanPaperMmPerPt;
+import 'plan_annotation_layout.dart'
+    show
+        kPlanGlyphClearMm,
+        kPlanLabelTextMm,
+        kPlanPaperMmPerPt,
+        PlanGridWindow,
+        planGridBubbleRadiusMm,
+        planGridWindowAxes,
+        planSettingOutNote;
 import 'plan_detail.dart';
 import 'plan_pdf_export.dart';
-import 'plan_symbols.dart' show fixturePlanCode, kFixturePlanCodeNames;
+import 'plan_symbols.dart'
+    show ReferenceGrid, fixturePlanCode, kFixturePlanCodeNames;
+import 'symbol_library.dart' show fixtureSymbolOf;
 
 /// One detail as plotted on its sheet.
 class PlanDetailPlot {
@@ -81,6 +91,12 @@ class PlanDetailSheetPlot {
   /// underlay whose sheet pixel is one paper mm), printed beneath the
   /// details in BOTH the PDF and the DXF; null without a vector background.
   final VectorPlanUnderlay? background;
+
+  /// Round K-5 — one window per detail (in [details] order): the plan grid's
+  /// axes that cross it, in the sheet's paper millimetres and in the source
+  /// sheet's pixels, with the source position of every node it draws. Empty
+  /// when the plan has no grid.
+  final List<PlanGridWindow> gridWindows;
   const PlanDetailSheetPlot({
     required this.details,
     required this.net,
@@ -95,6 +111,7 @@ class PlanDetailSheetPlot {
     required this.marks,
     required this.occupiedMm,
     this.background,
+    this.gridWindows = const [],
   });
 }
 
@@ -234,9 +251,15 @@ PlanDetailSheetPlot planDetailSheetPlot({
   Map<String, String>? edgeElevationLabels,
   DrawingLanguage language = kDefaultDrawingLanguage,
   PlanUnderlay? underlay,
+  // Round K-5 — the plan's setting-out grid (source sheet px): each window
+  // shows the axes that cross it ([PlanDetailSheetPlot.gridWindows]).
+  ReferenceGrid? grid,
 }) {
   bool onFloor(NetNode n) => n.sheetId == sheetId && n.floorIndex == floorIndex;
   const ts = kPlanLabelTextMm;
+  final hasGrid = grid != null && !grid.isEmpty;
+  final bubbleMm = planGridBubbleRadiusMm(grid);
+  final windows = <PlanGridWindow>[];
   // Round H — the background chords, once (clipped per window below).
   final bgSegs =
       underlay is VectorPlanUnderlay ? planUnderlaySegmentsPx(underlay) : null;
@@ -286,6 +309,33 @@ PlanDetailSheetPlot planDetailSheetPlot({
   final lines = <PlanMarkLine>[];
   final texts = <PlanMarkText>[];
 
+  // Round L fix 2 (2026-11-28) — the drawn symbols and axis-parallel runs of
+  // the floor: no detail WINDOW (the callout box plus its label pad) cuts a
+  // symbol or carries a run along its frame ([planDetailWindowClear]).
+  final riserEndIds = <String>{
+    for (final e in net.edges)
+      if (e.kind != EdgeKind.run) ...[e.fromId, e.toId],
+  };
+  final symbolsPx = <({double x, double y})>[
+    for (final nd in net.nodes)
+      if (onFloor(nd) &&
+          (nd.component != null ||
+              nd.fixture != null ||
+              nd.customFixtureId != null ||
+              riserEndIds.contains(nd.id)))
+        (x: nd.x, y: nd.y),
+  ];
+  final floorRunsPx = <({double x1, double y1, double x2, double y2})>[
+    for (final e in net.edges)
+      if (e.kind == EdgeKind.run)
+        if ((net.nodeById(e.fromId), net.nodeById(e.toId))
+            case (final NetNode a, final NetNode c)
+            when onFloor(a) && onFloor(c))
+          (x1: a.x, y1: a.y, x2: c.x, y2: c.y),
+  ];
+  // The frames as issued so far: packed, then adjusted detail by detail.
+  final issuedFrames = [...pack.frames];
+
   for (var i = 0; i < details.length; i++) {
     final d = details[i];
     final r = d.rectPx;
@@ -293,20 +343,129 @@ PlanDetailSheetPlot planDetailSheetPlot({
     // Fix round 6 part 2 (T7) — a 1:10 window labels its whole view.
     final labelMargin = n <= kPlanDetailLabelAllScale;
     final k = metersPerPixel * 1000 / n; // paper mm per sheet px
-    final frame = pack.frames[i];
-    final fw = frame.maxX - frame.minX, fh = frame.maxY - frame.minY;
-    final vcx = (frame.minX + frame.maxX) / 2;
-    final vcy = (frame.minY + frame.maxY) / 2;
+    final packed = pack.frames[i];
+    final fw = packed.maxX - packed.minX, fh = packed.maxY - packed.minY;
+    final vcx = (packed.minX + packed.maxX) / 2;
+    final vcy = (packed.minY + packed.maxY) / 2;
     final rcx = (r.minX + r.maxX) / 2, rcy = (r.minY + r.maxY) / 2;
-    final clip = (
+    final clip0 = (
       minX: rcx - fw / 2 / k,
       minY: rcy - fh / 2 / k,
       maxX: rcx + fw / 2 / k,
       maxY: rcy + fh / 2 / k,
     );
-    plots.add(PlanDetailPlot(d, n, frame, clip));
     double mx(double x) => vcx + (x - rcx) * k;
     double my(double y) => vcy + (y - rcy) * k;
+    // Round L fix 2 — the window is made clean. Each edge first tries to
+    // move OUT (the cut symbol is taken in whole, a riding run comes
+    // [kPlanDetailRunClearMm] inside); an edge whose frame would then leave
+    // the drawing area or crowd another detail moves IN instead (the symbol
+    // / run leaves the window), never into the callout's own box.
+    // A symbol keeps [kPlanDetailSymbolClearMm] from the frame where the
+    // sheet has the room (a run cut beside it then ends in a break mark
+    // clear of the symbol), else at least the run clear distance.
+    const tightMm = kPlanGlyphClearMm + kPlanDetailRunClearMm;
+    // What ANOTHER detail's box holds is drawn there: this window never
+    // grows to take it in (its edge steps back instead).
+    bool elsewhere(double x, double y) =>
+        details.any((o) => !identical(o, d) && o.containsPx(x, y));
+    LabelBox clear(LabelBox b,
+            {required bool outward, double symbolMm = tightMm}) =>
+        planDetailWindowClear(b,
+            nodesPx: outward
+                ? [
+                    for (final p in symbolsPx)
+                      if (!elsewhere(p.x, p.y)) p
+                  ]
+                : symbolsPx,
+            nodeRadiusPx: symbolMm / k,
+            runsPx: outward
+                ? [
+                    for (final s in floorRunsPx)
+                      if (!elsewhere(s.x1, s.y1) && !elsewhere(s.x2, s.y2)) s
+                  ]
+                : floorRunsPx,
+            runClearPx: kPlanDetailRunClearMm / k,
+            outward: outward,
+            keep: r);
+    LabelBox frameOf(LabelBox c) => (
+          minX: mx(c.minX),
+          minY: my(c.minY),
+          maxX: mx(c.maxX),
+          maxY: my(c.maxY)
+        );
+    bool fits(LabelBox f) {
+      if (f.minX < areaMm.minX - 1e-6 ||
+          f.maxX > areaMm.maxX + 1e-6 ||
+          f.minY < areaMm.minY - 1e-6 ||
+          f.maxY + capMm > areaMm.maxY + 1e-6) {
+        return false;
+      }
+      const gap = 2.0; // paper mm kept between two details
+      for (var j = 0; j < issuedFrames.length; j++) {
+        if (j == i) continue;
+        final o = issuedFrames[j];
+        if (f.minX < o.maxX + gap &&
+            o.minX < f.maxX + gap &&
+            f.minY < o.maxY + capMm + gap &&
+            o.minY < f.maxY + capMm + gap) {
+          return false;
+        }
+      }
+      return true;
+    }
+
+    // A window steps back off ANOTHER detail's box lying wholly to one side
+    // of its own box (what that box holds is drawn there; shown here it is
+    // a tangle of cut stubs in the margin).
+    var base = clip0;
+    for (final o in details) {
+      if (identical(o, d)) continue;
+      final q = o.rectPx;
+      final overY = q.minY < base.maxY && base.minY < q.maxY;
+      final overX = q.minX < base.maxX && base.minX < q.maxX;
+      if (overY && q.minX >= r.maxX && q.minX < base.maxX) {
+        base = (minX: base.minX, minY: base.minY, maxX: q.minX, maxY: base.maxY);
+      } else if (overY && q.maxX <= r.minX && q.maxX > base.minX) {
+        base = (minX: q.maxX, minY: base.minY, maxX: base.maxX, maxY: base.maxY);
+      } else if (overX && q.minY >= r.maxY && q.minY < base.maxY) {
+        base = (minX: base.minX, minY: base.minY, maxX: base.maxX, maxY: q.minY);
+      } else if (overX && q.maxY <= r.minY && q.maxY > base.minY) {
+        base = (minX: base.minX, minY: q.maxY, maxX: base.maxX, maxY: base.maxY);
+      }
+    }
+    final clip0b = base;
+    final roomy = clear(clip0b,
+        outward: true,
+        symbolMm: kPlanGlyphClearMm + kPlanDetailSymbolClearMm);
+    final grown = clear(clip0b, outward: true);
+    var clip = clip0b;
+    if (fits(frameOf(roomy))) {
+      clip = roomy;
+    } else if (fits(frameOf(grown))) {
+      clip = grown;
+    } else {
+      // Edge by edge: keep each outward move that fits on its own.
+      for (final c in [
+        (minX: grown.minX, minY: clip.minY, maxX: clip.maxX, maxY: clip.maxY),
+        (minX: clip.minX, minY: grown.minY, maxX: clip.maxX, maxY: clip.maxY),
+        (minX: clip.minX, minY: clip.minY, maxX: grown.maxX, maxY: clip.maxY),
+        (minX: clip.minX, minY: clip.minY, maxX: clip.maxX, maxY: grown.maxY),
+      ]) {
+        final t = (
+          minX: math.min(clip.minX, c.minX),
+          minY: math.min(clip.minY, c.minY),
+          maxX: math.max(clip.maxX, c.maxX),
+          maxY: math.max(clip.maxY, c.maxY)
+        );
+        if (fits(frameOf(t))) clip = t;
+      }
+    }
+    // Whatever is still cut (an edge that could not move out) moves in.
+    clip = clear(clip, outward: false);
+    final frame = frameOf(clip);
+    issuedFrames[i] = frame;
+    plots.add(PlanDetailPlot(d, n, frame, clip));
     // Round H — the background inside this window (clipped to the window's
     // view, mapped to paper mm, written y-up about the page height).
     if (bgSegs != null) {
@@ -332,6 +491,8 @@ PlanDetailSheetPlot planDetailSheetPlot({
       return id;
     }
 
+    // Round K-5 — the source-sheet position of every node this window draws.
+    final srcPx = <String, ({double x, double y})>{};
     // The real nodes inside the clip, at their own ids where free. Fix round
     // 3 — a node inside ANOTHER detail's boundary belongs to that detail (it
     // is labelled there): drawn here under its own id first, it was left
@@ -355,14 +516,18 @@ PlanDetailSheetPlot planDetailSheetPlot({
       // one that does not stays context (required labelling there crowded
       // the tower's details into 13-14 more sheets).
       if (!d.containsPx(nd.x, nd.y) && !labelMargin) optional.add(nd.id);
+      srcPx[nd.id] = (x: nd.x, y: nd.y);
       nodes.add(nd.copyWith(x: mx(nd.x), y: my(nd.y)));
     }
+    // [x], [y] are SOURCE sheet px (the cut point / the riser's own node).
     String bare(String baseId, double x, double y, int fl) {
       // Fix round 3 — a cut stub never takes a REAL node's id: a stub
       // 'Da11' in detail A used to claim the drain-stack node detail B owns,
       // so B dropped the stack and its D-R tag printed nowhere.
       final id = fresh('$baseId~${d.letter}');
-      nodes.add(NetNode(id: id, sheetId: sheetId, x: x, y: y, floorIndex: fl));
+      srcPx[id] = (x: x, y: y);
+      nodes.add(NetNode(
+          id: id, sheetId: sheetId, x: mx(x), y: my(y), floorIndex: fl));
       hidden.add(id);
       return id;
     }
@@ -407,15 +572,18 @@ PlanDetailSheetPlot planDetailSheetPlot({
                 kPlanDetailGrazeMm) {
           continue;
         }
-        final fromId = idOf[a.id] ?? bare(a.id, mx(x1), my(y1), floorIndex);
-        final toId = idOf[c.id] ?? bare(c.id, mx(x2), my(y2), floorIndex);
+        final fromId = idOf[a.id] ?? bare(a.id, x1, y1, floorIndex);
+        final toId = idOf[c.id] ?? bare(c.id, x2, y2, floorIndex);
         // Fix round 6 part 3 (T4) — a run the window cuts ends in a break
         // mark at the window edge (it continues beyond the detail).
-        if (idOf[a.id] == null) {
+        // Round L fix 2 — only where the window really CUTS the run: an end
+        // node inside the window that another detail owns (it is drawn
+        // there) is no cut, so no break mark is stacked inside the frame.
+        if (idOf[a.id] == null && !_inside(a.x, a.y, clip)) {
           lines.addAll(planBreakMarkLines(mx(x1), my(y1), mx(x2), my(y2)));
           breaks++;
         }
-        if (idOf[c.id] == null) {
+        if (idOf[c.id] == null && !_inside(c.x, c.y, clip)) {
           lines.addAll(planBreakMarkLines(mx(x2), my(y2), mx(x1), my(y1)));
           breaks++;
         }
@@ -424,7 +592,20 @@ PlanDetailSheetPlot planDetailSheetPlot({
         // piece's neighbour); every other run the window shows is labelled
         // here (T7).
         final mx2 = (a.x + c.x) / 2, my2 = (a.y + c.y) / 2;
-        if (!d.containsPx(mx2, my2)) {
+        // Round L fix 2 — a STUB (a run the window cuts, of which less than
+        // [kPlanDetailStubMm] shows, lying outside the callout box) is
+        // context only: too short to carry its tag, which used to escape
+        // into the neighbouring detail's frame. (A 1 : 10 window keeps
+        // labelling everything it shows — T7.)
+        final cutHere = !_inside(a.x, a.y, clip) || !_inside(c.x, c.y, clip);
+        final shownMm = math.sqrt(math.pow(mx(x2) - mx(x1), 2) +
+            math.pow(my(y2) - my(y1), 2));
+        if (!labelMargin &&
+            cutHere &&
+            shownMm < kPlanDetailStubMm &&
+            !d.containsPx((x1 + x2) / 2, (y1 + y2) / 2)) {
+          unlabelled.add(id);
+        } else if (!d.containsPx(mx2, my2)) {
           if (details.any((o) => !identical(o, d) && o.containsPx(mx2, my2))) {
             unlabelled.add(id);
           } else if (!labelMargin) {
@@ -446,7 +627,7 @@ PlanDetailSheetPlot planDetailSheetPlot({
         if (here == null || idOf[here.id] == null) continue;
         final other = here.id == a.id ? c : a;
         final otherId =
-            bare(other.id, mx(here.x), my(here.y), other.floorIndex);
+            bare(other.id, here.x, here.y, other.floorIndex);
         final id = fresh('${e.id}#${d.letter}');
         edges.add(NetEdge(
             id: id,
@@ -459,6 +640,23 @@ PlanDetailSheetPlot planDetailSheetPlot({
             sizeOverride: e.sizeOverride));
         carry(e, id);
       }
+    }
+
+    // Round K-5 — the grid axes this window shows.
+    if (hasGrid) {
+      final axes = planGridWindowAxes(
+          grid: grid,
+          frame: frame,
+          toLayoutX: mx,
+          toLayoutY: my,
+          bubbleRadiusMm: bubbleMm);
+      windows.add(PlanGridWindow(
+          clip: frame,
+          grid: axes.grid,
+          sourceGrid: axes.sourceGrid,
+          sourcePx: srcPx,
+          sourceMetersPerPixel: metersPerPixel,
+          bubbleRadiusMm: bubbleMm));
     }
 
     // Frame, caption, scale bar.
@@ -537,6 +735,7 @@ PlanDetailSheetPlot planDetailSheetPlot({
     marks: PlanMarks(lines: lines, texts: texts),
     occupiedMm:
         planDetailOutsideFrames([for (final p in plots) p.frameMm], areaMm),
+    gridWindows: windows,
     background: bgMm.isEmpty
         ? null
         : VectorPlanUnderlay(
@@ -552,6 +751,17 @@ PlanDetailSheetPlot planDetailSheetPlot({
                 0, 0, 1190.55 * kPlanPaperMmPerPt, pageHmm)),
   );
 }
+
+/// Round L fix 2 (2026-11-28) — the shown paper length (mm) under which a
+/// run cut by a detail window, outside the callout box, is a STUB: drawn as
+/// context with its break mark, never tagged in this window.
+const double kPlanDetailStubMm = 3 * kPlanDetailGrazeMm;
+
+/// Round L fix 2 (2026-11-28) — the clear distance (paper mm) a detail
+/// window keeps between its frame and a drawn symbol where the sheet has
+/// room: the reach of a break mark ([kPlanDetailGrazeMm]), so a run cut at
+/// the frame beside the symbol never ends its break mark on the symbol.
+const double kPlanDetailSymbolClearMm = kPlanDetailGrazeMm;
 
 /// Consultant-draft round H — the paper length (mm) under which a run cut
 /// at BOTH ends by a detail window is a graze, not drawn: the reach of a
@@ -571,7 +781,8 @@ const double _kMmPerPx = 0.001;
 /// legend lists the whole floor; a detail never keys a service or symbol it
 /// does not show. Null / empty chrome passes through. Pure.
 DrawingChrome? planDetailLegendChrome(
-    DrawingChrome? chrome, PlanDetailSheetPlot plot) {
+    DrawingChrome? chrome, PlanDetailSheetPlot plot,
+    {bool settingOut = false}) {
   if (chrome == null || chrome.isEmpty) return chrome;
   final services = {for (final e in plot.net.edges) e.service};
   final symbols = {
@@ -585,14 +796,33 @@ DrawingChrome? planDetailLegendChrome(
     for (final n in plot.net.nodes)
       if (!plot.hiddenNodeIds.contains(n.id)) fixturePlanCode(n),
   }..remove(null);
+  // Consultant-draft round I — and the fixture symbols drawn there.
+  final fixtures = {
+    for (final n in plot.net.nodes)
+      if (n.component == null &&
+          n.role == NodeRole.fixture &&
+          !plot.hiddenNodeIds.contains(n.id))
+        fixtureSymbolOf(n.fixture),
+  };
   final narrowed = chrome.withLegendNarrowedTo(
       keepService: services.contains,
       keepSymbol: symbols.contains,
+      keepFixture: fixtures.contains,
       narrowNotes: (notes) => planDetailNarrowCodeNotes(notes, codes));
   // Fix round 6 part 3 (T4) — the break mark is keyed only where drawn.
-  return plot.breakMarks > 0
-      ? narrowed.withLegendNotes([planBreakMarkNote(chrome.language)])
-      : narrowed;
+  // Round K-5 — the setting-out note, when a window shows a grid axis and
+  // the sheet is issued with setting-out dimensions (the plan's own rule).
+  final settingOutNote = settingOut && plot.gridWindows.any((w) => w.hasAxes)
+      ? planSettingOutNote(
+          grid: plot.gridWindows.firstWhere((w) => w.hasAxes).grid,
+          metersPerPixel: _kMmPerPx,
+          language: chrome.language)
+      : null;
+  final notes = [
+    if (plot.breakMarks > 0) planBreakMarkNote(chrome.language),
+    if (settingOutNote != null) settingOutNote,
+  ];
+  return notes.isEmpty ? narrowed : narrowed.withLegendNotes(notes);
 }
 
 /// Drawing backlog C-5 (iv) — [notes] with the fixture-code note
@@ -644,8 +874,11 @@ List<String> planDetailNarrowCodeNotes(List<String> notes, Set<String?> codes) {
   Map<String, String>? edgeTags,
   Map<String, String>? edgeElevationLabels,
   PlanUnderlay? underlay,
+  ReferenceGrid? grid,
+  bool settingOut = false,
 }) {
   PlanDetailSheetPlot plot(DrawingChrome? c) => _plotOnce(
+      grid: grid,
       underlay: underlay,
       net: net,
       sizing: sizing,
@@ -660,7 +893,8 @@ List<String> planDetailNarrowCodeNotes(List<String> notes, Set<String?> codes) {
       chrome: c,
       edgeTags: edgeTags,
       edgeElevationLabels: edgeElevationLabels);
-  final narrowed = planDetailLegendChrome(chrome, plot(chrome));
+  final narrowed =
+      planDetailLegendChrome(chrome, plot(chrome), settingOut: settingOut);
   return (plot(narrowed), narrowed);
 }
 
@@ -679,8 +913,10 @@ PlanDetailSheetPlot _plotOnce({
   Map<String, String>? edgeTags,
   Map<String, String>? edgeElevationLabels,
   PlanUnderlay? underlay,
+  ReferenceGrid? grid,
 }) =>
     planDetailSheetPlot(
+      grid: grid,
       underlay: underlay,
       net: net,
       sizing: sizing,
@@ -720,8 +956,15 @@ Uint8List planDetailSheetToPdf({
   double? gravitySlope,
   bool inlineServiceCodes = false,
   PlanUnderlay? underlay,
+  // Round K-5 — the plan's grid (source sheet px) and its setting-out flag:
+  // each window shows the axes crossing it, and with [settingOut] its
+  // labelled risers / plant / main runs are dimensioned to them.
+  ReferenceGrid? grid,
+  bool settingOut = false,
 }) {
   final (p, detailChrome) = _plotFor(
+      grid: grid,
+      settingOut: settingOut,
       underlay: underlay,
       net: net,
       sizing: sizing,
@@ -762,6 +1005,8 @@ Uint8List planDetailSheetToPdf({
     keyTableAvoidPx: p.keyTableAvoidPx,
     inlineServiceCodes: inlineServiceCodes,
     inlineCodesOnePerChain: true,
+    settingOut: settingOut,
+    gridWindows: p.gridWindows,
   );
 }
 
@@ -786,8 +1031,15 @@ String planDetailSheetToDxf({
   double? gravitySlope,
   bool inlineServiceCodes = false,
   PlanUnderlay? underlay,
+  // Round K-5 — the plan's grid (source sheet px) and its setting-out flag:
+  // each window shows the axes crossing it, and with [settingOut] its
+  // labelled risers / plant / main runs are dimensioned to them.
+  ReferenceGrid? grid,
+  bool settingOut = false,
 }) {
   final (p, detailChrome) = _plotFor(
+      grid: grid,
+      settingOut: settingOut,
       underlay: underlay,
       net: net,
       sizing: sizing,
@@ -825,6 +1077,8 @@ String planDetailSheetToDxf({
     keyTableAvoidPx: p.keyTableAvoidPx,
     inlineServiceCodes: inlineServiceCodes,
     inlineCodesOnePerChain: true,
+    settingOut: settingOut,
+    gridWindows: p.gridWindows,
     sheetPlot: planSheetPlot(
       inlineServiceCodes: inlineServiceCodes,
       net: p.net,
@@ -892,7 +1146,31 @@ String planDetailContentSignature(PlanDetailSheetPlot plot,
           '${r(d.frameMm.maxX)},${r(d.frameMm.maxY)}|'
           '${[for (final m in d.callout.matches) m.letter].join(',')}',
   ];
-  return [...frames, '#N', ...nodes, '#E', ...edges].join('\n');
+  // Round K-5 — the grid each window shows: family, label and the axis's
+  // SOURCE position relative to the window's own origin (the first drawn
+  // callout corner), so typical floors merge only when their grids match.
+  // Absent for a grid-free plot (the signature is then unchanged).
+  final gridRows = <String>[];
+  for (var i = 0; i < plot.gridWindows.length && i < plot.details.length; i++) {
+    final w = plot.gridWindows[i];
+    final d = plot.details[i];
+    for (final a in w.sourceGrid.columns) {
+      gridRows.add('${d.callout.letter}|C|${a.label}|'
+          '${r(a.position - d.clipPx.minX)}');
+    }
+    for (final a in w.sourceGrid.rows) {
+      gridRows.add('${d.callout.letter}|R|${a.label}|'
+          '${r(a.position - d.clipPx.minY)}');
+    }
+  }
+  return [
+    ...frames,
+    '#N',
+    ...nodes,
+    '#E',
+    ...edges,
+    if (gridRows.isNotEmpty) ...['#G', ...gridRows],
+  ].join('\n');
 }
 
 /// Fix round 3 (O1, 2026-11-13) — a TYPICAL detail sheet (issued once for
@@ -926,17 +1204,22 @@ List<String> planTypicalDetailNotes(List<String> notes,
 
 /// Drawing backlog I-3 (c) — the sheet name of a TYPICAL detail issued once
 /// for the floors [floorNames]: `TIPIKAL - Lantai 2..29` for a consecutive
-/// run of `Lantai N`, else the runs comma-joined (`TIPIKAL - Lantai 2..5,
-/// 7..9`), or the names themselves. Pure.
-String planDetailTypicalName(List<String> floorNames) {
-  final re = RegExp(r'^Lantai (\d+)$');
-  final nums = [
-    for (final f in floorNames) int.tryParse(re.firstMatch(f)?.group(1) ?? '')
-  ];
-  if (nums.isEmpty || nums.any((n) => n == null)) {
-    return 'TIPIKAL - ${floorNames.join(', ')}';
+/// run of `<word> N` floor names sharing one word, else the runs
+/// comma-joined (`TIPIKAL - Lantai 2..5, 7..9`), or the names themselves.
+/// Round N-4 — the TIPIKAL word in [language]; the floor word is the floor
+/// names' own (project data). Pure.
+String planDetailTypicalName(List<String> floorNames,
+    {DrawingLanguage language = kDefaultDrawingLanguage}) {
+  final t = DrawingStrings(language);
+  String named(String floors) =>
+      t.note(DwgText.detailTypicalName, {'floors': floors});
+  final re = RegExp(r'^(\S+) (\d+)$');
+  final ms = [for (final f in floorNames) re.firstMatch(f)];
+  final word = ms.isEmpty || ms.first == null ? null : ms.first!.group(1);
+  if (word == null || ms.any((m) => m == null || m.group(1) != word)) {
+    return named(floorNames.join(', '));
   }
-  final ns = [for (final n in nums) n!]..sort();
+  final ns = [for (final m in ms) int.parse(m!.group(2)!)]..sort();
   final runs = <String>[];
   var a = ns.first, b = ns.first;
   for (final n in ns.skip(1)) {
@@ -948,5 +1231,5 @@ String planDetailTypicalName(List<String> floorNames) {
     a = b = n;
   }
   runs.add(a == b ? '$a' : '$a..$b');
-  return 'TIPIKAL - Lantai ${runs.join(', ')}';
+  return named('$word ${runs.join(', ')}');
 }

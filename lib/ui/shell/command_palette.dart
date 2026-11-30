@@ -28,7 +28,8 @@ import '../../store/inspector_store.dart';
 import '../../store/layer_store.dart';
 import '../../store/network_store.dart';
 import '../../store/sheets_store.dart';
-import '../../store/snap_settings_store.dart' show refLineModeProvider;
+import '../../store/canvas_modes.dart';
+import '../../store/grid_tool_store.dart';
 import '../inspector/project_panel.dart'
     show
         exportAnnotatedPlanPdf,
@@ -45,6 +46,7 @@ import '../shell/duplicate_floor_dialog.dart';
 import '../shell/nav_rail.dart';
 import '../shell/project_io.dart';
 import '../shell/templates_dialog.dart';
+import '../../store/straighten_store.dart';
 import '../strings/app_strings.dart';
 import '../theme/design_tokens.dart';
 import '../widgets/glass_surface.dart';
@@ -95,11 +97,12 @@ List<_Command> _buildCommands(WidgetRef ref, BuildContext context) {
   // and turning one on collapses the draw tool to Select.
   void enableMode({bool measure = false, bool tank = false, bool room = false}) {
     openDesign(WorkspaceView.plan);
-    ref.read(measureModeProvider.notifier).set(measure);
-    ref.read(tankModeProvider.notifier).set(tank);
-    ref.read(roomModeProvider.notifier).set(room);
-    // Round 12 — the B12 ref-line trace is one of the exclusive modes too.
-    ref.read(refLineModeProvider.notifier).set(false);
+    // Round 12 — every other exclusive mode (the B12 ref-line trace too) is
+    // cleared; then the chosen one is set.
+    clearCanvasModes(ref.read);
+    if (measure) ref.read(measureModeProvider.notifier).set(true);
+    if (tank) ref.read(tankModeProvider.notifier).set(true);
+    if (room) ref.read(roomModeProvider.notifier).set(true);
     net.setTool(DrawTool.select);
   }
 
@@ -109,10 +112,7 @@ List<_Command> _buildCommands(WidgetRef ref, BuildContext context) {
   // cleared before the tool is set, so 'Tool: Select' after M no longer leaves
   // Measure armed (canvas taps were still adding dimensions).
   void armTool(DrawTool tool) {
-    ref.read(measureModeProvider.notifier).set(false);
-    ref.read(tankModeProvider.notifier).set(false);
-    ref.read(roomModeProvider.notifier).set(false);
-    ref.read(refLineModeProvider.notifier).set(false);
+    clearCanvasModes(ref.read);
     net.setTool(tool);
   }
 
@@ -201,6 +201,19 @@ List<_Command> _buildCommands(WidgetRef ref, BuildContext context) {
       id: 'project.docControl',
       title: context.strings(StringKey.paletteEditDocControl),
       subtitle: context.strings(StringKey.paletteEditDocControlSub),
+      run: () {
+        ref
+            .read(sectionVisibilityProvider.notifier)
+            .set(kSignOffSectionKey, true);
+        shell.set(ShellSection.projects);
+      },
+    ),
+    // Round P — the typical-detail switches and values live in Document
+    // control on the Projects page.
+    _Command(
+      id: 'project.typicalDetails',
+      title: context.strings(StringKey.paletteEditTypicalDetails),
+      subtitle: context.strings(StringKey.paletteEditTypicalDetailsSub),
       run: () {
         ref
             .read(sectionVisibilityProvider.notifier)
@@ -305,6 +318,23 @@ List<_Command> _buildCommands(WidgetRef ref, BuildContext context) {
       shortcut: 'B',
       run: () => enableMode(room: true),
     ),
+    // Round K — the structural grid tool. Mechanical layers only: on the
+    // Electrical layer the command says where the grid is edited instead.
+    _Command(
+      id: 'tool.grid',
+      title: 'Place gridlines',
+      subtitle: 'Column / row grid lines for setting out',
+      shortcut: 'A',
+      aliases: const ['Tool: Grid', 'Structural grid', 'Axes'],
+      run: () {
+        openDesign(WorkspaceView.plan);
+        if (!armGridTool(ref.read)) {
+          ref
+              .read(statusMessageProvider.notifier)
+              .showStatus(kGridToolLayerHint);
+        }
+      },
+    ),
     // — Edit —
     _Command(
       id: 'edit.undo',
@@ -326,6 +356,31 @@ List<_Command> _buildCommands(WidgetRef ref, BuildContext context) {
       title: 'Ask Claude',
       subtitle: 'Design or change the selection with AI',
       run: () => ref.read(copilotOpenProvider.notifier).open(),
+    ),
+    // Round L — Straighten: open the preview (dashed proposed bends + the
+    // confirm bar) for the selection / current sheet, or the whole project.
+    _Command(
+      id: 'net.straighten',
+      title: context.strings(StringKey.straightenAction),
+      subtitle: context.strings(StringKey.straightenSubtitle),
+      aliases: const ['Square runs', 'Orthogonal'],
+      run: () {
+        openDesign(WorkspaceView.plan);
+        ref
+            .read(straightenPreviewProvider.notifier)
+            .start(StraightenScope.selectionOrSheet);
+      },
+    ),
+    _Command(
+      id: 'net.straightenAll',
+      title: context.strings(StringKey.straightenAllAction),
+      subtitle: context.strings(StringKey.straightenAllSubtitle),
+      run: () {
+        openDesign(WorkspaceView.plan);
+        ref
+            .read(straightenPreviewProvider.notifier)
+            .start(StraightenScope.all);
+      },
     ),
     _Command(
       id: 'net.clear',

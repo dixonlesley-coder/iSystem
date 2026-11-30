@@ -22,9 +22,9 @@ import '../network/network.dart';
 import 'drawing_strings.dart';
 import 'lettering.dart';
 import 'line_weights.dart';
-import 'plan_symbols.dart' show planComponentPrims;
-import 'riser_tags.dart' show riserServiceCode;
+import 'riser_tags.dart' show RiserSystem, riserServiceCode;
 import 'sld_sheet.dart';
+import 'symbol_library.dart';
 
 export 'drawing_strings.dart';
 export 'lettering.dart';
@@ -40,6 +40,20 @@ class ChromeRevision {
   const ChromeRevision(
       {this.rev = '', required this.date, required this.description});
 }
+
+/// Round N fix (2026-11-28) — the ONE fallback rule for an export with no
+/// [DrawingChrome] (a legacy, non-issued export). Its FRAME text — the
+/// title / project placeholders and the loose `Sheet n of m` line — prints
+/// in English, the bytes those exports always printed; its drawing STAMPS
+/// (overlap / legibility) print in [kDefaultDrawingLanguage], the stamp
+/// text they always printed. With a chrome both follow its language.
+DrawingStrings chromeFrameStrings(DrawingChrome? chrome) =>
+    DrawingStrings(chrome?.language ?? DrawingLanguage.english);
+
+/// See [chromeFrameStrings]: the language a sheet's overlap / legibility
+/// stamp prints in.
+DrawingLanguage chromeStampLanguage(DrawingChrome? chrome) =>
+    chrome?.language ?? kDefaultDrawingLanguage;
 
 /// The issuable-document parameters a caller stamps onto an exported drawing.
 /// All fields are optional; the renderers draw only the parts that are present,
@@ -92,6 +106,28 @@ class DrawingChrome {
   /// in this chrome's [language] ([DrawingStrings.componentName]).
   String legendSymbolText(int i) =>
       strings.componentName(legendSymbols[i], en: legendSymbolName(i));
+
+  /// Consultant-draft round I — the FIXTURE symbols drawn on the sheet
+  /// (WC, LAV, ... from the ONE symbol table), keyed after [legendSymbols].
+  /// Empty ⇒ byte-identical.
+  final List<FixtureSymbol> legendFixtureSymbols;
+
+  /// Consultant-draft round I — the number of symbol rows the legend prints
+  /// ([legendSymbols] then [legendFixtureSymbols]).
+  int get legendSymbolRowCount =>
+      legendSymbols.length + legendFixtureSymbols.length;
+
+  /// Consultant-draft round I — the table symbol legend row [i] draws: the
+  /// SAME [DrawingSymbol] the sheet body draws for that kind.
+  DrawingSymbol legendSymbolGlyph(int i) => i < legendSymbols.length
+      ? componentSymbol(legendSymbols[i])
+      : fixtureSymbol(legendFixtureSymbols[i - legendSymbols.length]);
+
+  /// Consultant-draft round I — the printed text of legend symbol row [i].
+  String legendSymbolRowText(int i) => i < legendSymbols.length
+      ? legendSymbolText(i)
+      : strings
+          .fixtureSymbolName(legendFixtureSymbols[i - legendSymbols.length].code);
 
   /// The printed legend name of service [s] ([DrawingStrings.serviceName]).
   String legendServiceText(ServiceType s) => strings.serviceName(s);
@@ -193,6 +229,7 @@ class DrawingChrome {
     this.legendNotes = const [],
     this.legendSymbols = const [],
     this.legendSymbolNames,
+    this.legendFixtureSymbols = const [],
     this.scaleBarLabel,
     this.clientName,
     this.drawingTitle,
@@ -220,6 +257,7 @@ class DrawingChrome {
       legendServices.isEmpty &&
       legendNotes.isEmpty &&
       legendSymbols.isEmpty &&
+      legendFixtureSymbols.isEmpty &&
       clientName == null &&
       drawingTitle == null &&
       drawnBy == null &&
@@ -234,11 +272,15 @@ class DrawingChrome {
       revisions.isEmpty;
 
   /// The "X of Y" sheet counter text, or null when neither part is set.
+  /// Round N-4 — in this chrome's [language] (`3 dari 12`; a bilingual
+  /// block prints the Indonesian, like every other row value): the ONE
+  /// spelling the PDF and the three DXF title blocks print.
   String? get sheetCounter {
     if (sheetIndex == null && sheetTotal == null) return null;
     final i = sheetIndex ?? 1;
     final t = sheetTotal ?? i;
-    return '$i of $t';
+    return DrawingStrings(language)
+        .note(DwgText.tbSheetOf, {'i': '$i', 'n': '$t'});
   }
 
   static const Object _keep = Object();
@@ -254,6 +296,7 @@ class DrawingChrome {
     List<String>? legendNotes,
     List<NodeComponent>? legendSymbols,
     Object? legendSymbolNames = _keep,
+    List<FixtureSymbol>? legendFixtureSymbols,
     Object? drawingTitle = _keep,
     Object? ownerName = _keep,
     Object? consultantName = _keep,
@@ -279,6 +322,7 @@ class DrawingChrome {
         legendSymbolNames: identical(legendSymbolNames, _keep)
             ? this.legendSymbolNames
             : legendSymbolNames as List<String>?,
+        legendFixtureSymbols: legendFixtureSymbols ?? this.legendFixtureSymbols,
         scaleBarLabel: scaleBarLabel,
         clientName: clientName,
         drawingTitle: identical(drawingTitle, _keep)
@@ -348,6 +392,7 @@ class DrawingChrome {
     required bool Function(ServiceType) keepService,
     required bool Function(NodeComponent) keepSymbol,
     List<String> Function(List<String> notes)? narrowNotes,
+    bool Function(FixtureSymbol)? keepFixture,
   }) =>
       _copy(
         legendServices: [
@@ -364,6 +409,12 @@ class DrawingChrome {
             : [
                 for (var i = 0; i < legendSymbols.length; i++)
                   if (keepSymbol(legendSymbols[i])) legendSymbolName(i),
+              ],
+        legendFixtureSymbols: keepFixture == null
+            ? legendFixtureSymbols
+            : [
+                for (final f in legendFixtureSymbols)
+                  if (keepFixture(f)) f,
               ],
       );
 
@@ -382,6 +433,11 @@ class DrawingChrome {
   /// unchanged.
   DrawingChrome withSheet(int? index, int? total) =>
       _copy(sheetIndex: index ?? sheetIndex, sheetTotal: total ?? sheetTotal);
+
+  /// Consultant-draft round M — a copy whose STATUS row reads [status]
+  /// (the riser overview is stamped not-issued whatever the project's issue
+  /// status); every other field kept.
+  DrawingChrome withIssueStatus(String status) => _copy(issueStatus: status);
 
   /// Consultant-draft round A — a copy stamping the project identity rows
   /// (OWNER / CONSULTANT / ADDRESS / STATUS) and the revision table (every
@@ -435,7 +491,12 @@ enum DrawingSeries {
 
   /// Drawing-review D3 — the per-board panel-schedule set (`E-601`), its own
   /// drawing, never the electrical SLD's `E-201`.
-  panelSchedule('E', 6);
+  panelSchedule('E', 6),
+
+  /// Round P (2026-11-28) — the typical installation details: mechanical
+  /// and fire `M-701` (one multi-page drawing) and electrical `E-701`.
+  mechanicalTypicalDetail('M', 7),
+  electricalTypicalDetail('E', 7);
 
   const DrawingSeries(this.disciplinePrefix, this.hundreds);
 
@@ -445,6 +506,30 @@ enum DrawingSeries {
   /// The hundreds band for this drawing TYPE (1 plans, 2 riser/detail, …).
   final int hundreds;
 }
+
+/// Round L fix 2 (2026-11-28) — the sheet name a plan's [index]-th (0-based)
+/// DETAIL sheet of [count] is titled with: [name] itself for a lone sheet,
+/// `name (i/n)` when the plan needs several, so two sheets of one floor never
+/// share a title (register and title block read this one function).
+String detailSheetTitleName(String name, int index, int count) =>
+    count < 2 ? name : '$name (${index + 1}/$count)';
+
+/// Consultant-draft round M — the ONE title of a SYSTEM riser schematic
+/// (M-201 .. M-205): the Daftar Gambar row, the sheet's title block and the
+/// pagination measure read it. The clean-water sheet names hot water only
+/// when the system draws it ([hasHotWater]).
+String riserSystemTitle(RiserSystem s,
+        {required bool hasHotWater,
+        DrawingLanguage language = kDefaultDrawingLanguage}) =>
+    DrawingStrings(language).header(switch (s) {
+      RiserSystem.cleanWater => hasHotWater
+          ? DwgText.titleRiserCleanHotWater
+          : DwgText.titleRiserCleanWater,
+      RiserSystem.wasteVent => DwgText.titleRiserWasteVent,
+      RiserSystem.rainwater => DwgText.titleRiserRainwater,
+      RiserSystem.fire => DwgText.titleRiserFire,
+      RiserSystem.hvac => DwgText.titleRiserHvac,
+    });
 
 /// Round 14 (drafting-visual-1 / -6) — the ONE title of each drawing in an
 /// issued set, used by BOTH the Daftar Gambar register row and that sheet's
@@ -482,6 +567,10 @@ String drawingSeriesTitle(DrawingSeries series,
     DrawingSeries.equipmentSchedule =>
       t.header(DwgText.titleEquipmentSchedule),
     DrawingSeries.panelSchedule => t.header(DwgText.titlePanelSchedules),
+    DrawingSeries.mechanicalTypicalDetail =>
+      t.header(DwgText.titleTypicalDetailsMech),
+    DrawingSeries.electricalTypicalDetail =>
+      t.header(DwgText.titleTypicalDetailsElec),
   };
 }
 
@@ -538,21 +627,6 @@ enum PaperSize {
   /// Short sheet label the snapped-scale text names (`A3` / `A2` / `A1`).
   final String label;
 }
-
-/// Engine-side service display name (mirrors `calc_report` `_service`; the UI's
-/// `serviceLabel` lives in the Flutter layer and can't be imported here).
-String serviceChromeLabel(ServiceType s) => switch (s) {
-      ServiceType.coldWater => 'Cold water',
-      ServiceType.hotWater => 'Hot water',
-      ServiceType.drainage => 'Drainage',
-      ServiceType.vent => 'Vent',
-      ServiceType.rainwater => 'Rainwater',
-      ServiceType.duct => 'Supply air',
-      ServiceType.returnAir => 'Return air',
-      ServiceType.exhaust => 'Exhaust',
-      ServiceType.fireSprinkler => 'Sprinkler',
-      ServiceType.fireHydrant => 'Hydrant',
-    };
 
 /// Per-service stroke colour as RGB in 0..1 — the single source shared by the
 /// PDF exporters (via `_serviceColor` in `pdf_export` / `plan_pdf_export`) so a
@@ -704,6 +778,66 @@ double legendRowPt(DrawingChrome chrome, String text, double swatchW) {
   return math.max(kLetterMinPrintedPt, kLetterLegendRowPt * room / w8);
 }
 
+/// Consultant-draft round N-7 — the extra height (points) of each line a
+/// legend row wraps onto ([legendRowLines]).
+const double kLegendWrapLinePt = 8.0;
+
+/// Consultant-draft round N-7 (2026-11-28) — the LINES a legend row name
+/// prints on and their one size. A row that fits the right-hand strip at
+/// [legendRowPt] (never below the 7 pt printed minimum) is one line, exactly
+/// as before; a row that still overruns at 7 pt breaks after its ` / `
+/// (`Indonesian /` then `English`, the slash kept so the pair still reads
+/// as one name), and a line that still overruns breaks at spaces (measured
+/// Helvetica, at the 8 pt row size). The size is the largest that fits every line, never below
+/// 7 pt. Each extra line adds [kLegendWrapLinePt] to the row. [pdfLegend]
+/// and [pdfLegendBox] both read it, so the reserve is what is drawn. Off an
+/// [DrawingChrome.issuedLayout] sheet: one line at 8 pt. Pure.
+({List<String> lines, double pt}) legendRowLines(
+    DrawingChrome chrome, String text, double swatchW) {
+  final pt = legendRowPt(chrome, text, swatchW);
+  if (!chrome.issuedLayout) return (lines: [text], pt: pt);
+  const avail = kSheetStripW - 2 * kLegendFrameInset;
+  final room = avail - swatchW - 6;
+  bool fits(String t, double size) =>
+      helveticaTextWidth(t, size) <= room + 1e-6;
+  if (fits(text, pt)) return (lines: [text], pt: pt);
+  final parts = text.split(' / ');
+  final halves = [
+    for (var i = 0; i < parts.length; i++)
+      i < parts.length - 1 ? '${parts[i]} /' : parts[i],
+  ];
+  final lines = <String>[];
+  for (final h in halves) {
+    if (fits(h, kLetterMinPrintedPt)) {
+      lines.add(h);
+      continue;
+    }
+    var cur = '';
+    for (final w in h.split(' ')) {
+      final next = cur.isEmpty ? w : '$cur $w';
+      // Broken at the full 8 pt row size, so a wrapped name prints as
+      // large as an unwrapped one.
+      if (cur.isNotEmpty && !fits(next, kLetterLegendRowPt)) {
+        lines.add(cur);
+        cur = w;
+      } else {
+        cur = next;
+      }
+    }
+    if (cur.isNotEmpty) lines.add(cur);
+  }
+  var size = kLetterLegendRowPt;
+  for (final l in lines) {
+    size = math.min(size, legendRowPt(chrome, l, swatchW));
+  }
+  return (lines: lines, pt: size);
+}
+
+/// The height (points) a legend row of [rowH] takes once wrapped onto
+/// [lineCount] lines ([legendRowLines]).
+double _legendRowHeight(double rowH, int lineCount) =>
+    rowH + (lineCount - 1) * kLegendWrapLinePt;
+
 /// A font size: whole numbers bare (`8`), else two decimals.
 String _fsz(double v) =>
     (v - v.roundToDouble()).abs() < 1e-6 ? '${v.round()}' : _n(v);
@@ -716,7 +850,7 @@ String pdfLegend(
 }) {
   if (chrome.legendServices.isEmpty &&
       chrome.legendNotes.isEmpty &&
-      chrome.legendSymbols.isEmpty) {
+      chrome.legendSymbolRowCount == 0) {
     return '';
   }
   final cs = StringBuffer();
@@ -734,14 +868,29 @@ String pdfLegend(
   originY = baseY;
   // Round 34 — the symbol key rows (glyph + label) between the notes and
   // the service swatches.
-  final symbols = chrome.legendSymbols;
-  if (symbols.isNotEmpty) {
+  final symbolRows = chrome.legendSymbolRowCount;
+  if (symbolRows > 0) {
     // Round B — a legend glyph is a node glyph: the branch pen.
     cs.writeln('0 0 0 RG ${pdfLineWidthOp(kLwBranchMm)}');
-    for (var i = 0; i < symbols.length; i++) {
-      final y = originY + (symbols.length - 1 - i) * _kLegendSymbolRowH;
+    // Round N-7 — a row may wrap ([legendRowLines]); rows stack bottom up.
+    final symLines = [
+      for (var i = 0; i < symbolRows; i++)
+        legendRowLines(chrome, chrome.legendSymbolRowText(i), swatchW),
+    ];
+    var symTop = originY;
+    for (final l in symLines) {
+      symTop += _legendRowHeight(_kLegendSymbolRowH, l.lines.length);
+    }
+    var rowTop = symTop;
+    for (var i = 0; i < symbolRows; i++) {
+      final wrap = symLines[i];
+      rowTop -= _legendRowHeight(_kLegendSymbolRowH, wrap.lines.length);
+      // The first line's baseline: the row's bottom plus its extra lines.
+      final y = rowTop + (wrap.lines.length - 1) * kLegendWrapLinePt;
       final cy = y + 3;
-      for (final pr in planComponentPrims(symbols[i],
+      // Consultant-draft round I — the ONE symbol table's entry, the same
+      // primitives the sheet body draws.
+      for (final pr in symbolSldPrims(chrome.legendSymbolGlyph(i),
           cx: originX + _kLegendSymbolGlyph / 2,
           cy: cy,
           size: _kLegendSymbolGlyph)) {
@@ -756,22 +905,36 @@ String pdfLegend(
             break; // never produced by the plan-symbol library
         }
       }
-      final sym = chrome.legendSymbolText(i);
-      cs.writeln('BT /F1 ${_fsz(legendRowPt(chrome, sym, swatchW))} Tf 0 0 0 rg '
-          '${_n(originX + swatchW + 6)} ${_n(y)} Td '
-          '(${_pdfText(sym)}) Tj ET');
+      for (var k = 0; k < wrap.lines.length; k++) {
+        cs.writeln('BT /F1 ${_fsz(wrap.pt)} Tf 0 0 0 rg '
+            '${_n(originX + swatchW + 6)} '
+            '${_n(y - k * kLegendWrapLinePt)} Td '
+            '(${_pdfText(wrap.lines[k])}) Tj ET');
+      }
     }
-    originY += symbols.length * _kLegendSymbolRowH;
+    originY = symTop;
+  }
+  final svcLines = [
+    for (final s in chrome.legendServices)
+      legendRowLines(chrome, chrome.legendServiceText(s), swatchW),
+  ];
+  var svcTop = originY;
+  for (final l in svcLines) {
+    svcTop += _legendRowHeight(rowH, l.lines.length);
   }
   // Title above the rows.
-  final titleY = originY + chrome.legendServices.length * rowH + 4;
+  final titleY = svcTop + 4;
   // Consultant-draft round G — the legend heading on the lettering ladder's
   // sub-title rung (3.5 mm; was 9 pt).
   cs.writeln('BT /F1 ${_n(kLetterSubtitlePt)} Tf 0 0 0 rg '
       '${_n(originX)} ${_n(titleY)} Td (${_pdfText(chrome.legendHeading)}) Tj ET');
   cs.writeln(pdfLineWidthOp(kLwBranchMm)); // round B: legend swatches
-  var y = originY + (chrome.legendServices.length - 1) * rowH;
-  for (final s in chrome.legendServices) {
+  var svcRowTop = svcTop;
+  for (var si = 0; si < chrome.legendServices.length; si++) {
+    final s = chrome.legendServices[si];
+    final wrap = svcLines[si];
+    svcRowTop -= _legendRowHeight(rowH, wrap.lines.length);
+    final y = svcRowTop + (wrap.lines.length - 1) * kLegendWrapLinePt;
     final (r, g, b) = serviceChromeColor(s);
     cs.writeln('${_n(r)} ${_n(g)} ${_n(b)} RG');
     // Round 17 (drafting-visual-3-5) — the swatch carries the service's OWN
@@ -801,11 +964,12 @@ String pdfLegend(
           '${_n(y + 3 - 0.36 * kLegendInlineCodePt)} Td '
           '(${_pdfText(code)}) Tj ET');
     }
-    final svc = chrome.legendServiceText(s);
-    cs.writeln('BT /F1 ${_fsz(legendRowPt(chrome, svc, swatchW))} Tf 0 0 0 rg '
-        '${_n(originX + swatchW + 6)} ${_n(y)} Td '
-        '(${_pdfText(svc)}) Tj ET');
-    y -= rowH;
+    for (var k = 0; k < wrap.lines.length; k++) {
+      cs.writeln('BT /F1 ${_fsz(wrap.pt)} Tf 0 0 0 rg '
+          '${_n(originX + swatchW + 6)} '
+          '${_n(y - k * kLegendWrapLinePt)} Td '
+          '(${_pdfText(wrap.lines[k])}) Tj ET');
+    }
   }
   return cs.toString();
 }
@@ -1368,11 +1532,129 @@ const double kSheetStripW = kPdfTitleBlockWidth;
 /// right-hand strip.
 const double kSheetStripGap = 8.0;
 
+/// Consultant-draft round N-7 — the radius (points) of an issued sheet's
+/// north arrow.
+const double kIssuedNorthArrowR = 16.0;
+
+/// Round N-7 — the clear inset (points) between the north arrow's
+/// any-bearing box ([pdfNorthArrowBox]) and the strip's left edge / the
+/// frame's top line.
+const double kIssuedNorthArrowInset = 2.0;
+
+/// Consultant-draft round N-7 (2026-11-28) — the anchors of an issued
+/// sheet's right-hand strip (PDF only; the plan and electrical-layout DXFs
+/// keep their chrome round the drawing extent). The ONE layout both
+/// `_planSheetFit` (plan_pdf_export.dart) and the electrical layout PDF read,
+/// so a plan and an electrical layout of the same page put the north arrow,
+/// the scale bar and the legend at the same points.
+///
+/// - [strip]: the strip, the frame's right-hand [kSheetStripW] points, full
+///   frame height.
+/// - [viewport]: the frame left of the strip and its [kSheetStripGap].
+/// - [northAt] / [northR] / [northBox]: the north arrow at the strip's TOP
+///   LEFT, its any-bearing box ([pdfNorthArrowBox]) inside the strip and the
+///   frame by [kIssuedNorthArrowInset] (before round N-7 it stood 18 pt off
+///   the frame's right line, its box 14 pt past the frame).
+/// - [scaleBarAt]: the scale bar's centre / base, above the title block.
+/// - [legendOrigin]: the legend's bottom-left (rows grow upwards).
+///
+/// Pure.
+({
+  LabelBox strip,
+  LabelBox viewport,
+  ({double x, double y}) northAt,
+  double northR,
+  LabelBox northBox,
+  ({double x, double y}) scaleBarAt,
+  ({double x, double y}) legendOrigin,
+}) issuedStripLayout({
+  required double pageW,
+  required double pageH,
+  required double margin,
+  required double blockH,
+}) {
+  final stripX0 = pageW - margin - kSheetStripW;
+  const r = kIssuedNorthArrowR;
+  // The box reaches r + 16 from the centre at any bearing.
+  const reach = r + 7 + 9;
+  final northAt = (
+    x: stripX0 + reach + kIssuedNorthArrowInset,
+    y: pageH - margin - reach - kIssuedNorthArrowInset,
+  );
+  return (
+    strip: (
+      minX: stripX0,
+      minY: margin,
+      maxX: pageW - margin,
+      maxY: pageH - margin,
+    ),
+    viewport: (
+      minX: margin,
+      minY: margin,
+      maxX: stripX0 - kSheetStripGap,
+      maxY: pageH - margin,
+    ),
+    northAt: northAt,
+    northR: r,
+    northBox: pdfNorthArrowBox(cx: northAt.x, cy: northAt.y, r: r),
+    scaleBarAt: (x: stripX0 + kSheetStripW / 2 - 10, y: margin + blockH + 18),
+    legendOrigin: (
+      x: stripX0 + kLegendFrameInset,
+      y: margin + blockH + 30 + 10,
+    ),
+  );
+}
+
+/// Round N-7 — the strip room (points) a pipe-key table may take on an
+/// issued sheet laid out by [layout]: between [legendTop] (the legend box's
+/// top; the title block's top, [margin] + [blockH], with no legend) + 8 and
+/// the north arrow's box − 6, the strip's left edge to 2 pt inside the
+/// frame. Null when that is 40 pt or less. Pure.
+LabelBox? issuedStripKeyRoom(
+  ({
+    LabelBox strip,
+    LabelBox viewport,
+    ({double x, double y}) northAt,
+    double northR,
+    LabelBox northBox,
+    ({double x, double y}) scaleBarAt,
+    ({double x, double y}) legendOrigin,
+  }) layout, {
+  required double margin,
+  required double blockH,
+  double? legendTop,
+}) {
+  final top = layout.northBox.minY - 6;
+  final bottom = (legendTop ?? margin + blockH) + 8;
+  if (top - bottom <= 40) return null;
+  return (
+    minX: layout.strip.minX,
+    minY: bottom,
+    maxX: layout.strip.maxX - 2,
+    maxY: top,
+  );
+}
+
+/// Round L fix 2 (2026-11-28) — the clear margin (points; 7.5 paper mm,
+/// three annotation text heights) an issued plan / electrical layout keeps
+/// between its fitted extent (node positions, background) and the viewport
+/// edge when the plotted scale is CHOSEN: an extent that would fit the
+/// viewport only hard against the frame drops to the next coarser standard
+/// scale, so no run or symbol (half-size 2.5 mm) prints on the sheet border.
+const double kIssuedPlanFitMarginPt = 7.5 * 72 / 25.4;
+
 /// Round H — the plotted scales an issued plan / electrical layout may print
-/// at: the LARGEST of 1 : 50 / 1 : 100 / 1 : 200 that fits the viewport, then
-/// the coarser rungs of [kPlanScaleLadder] (never 1 : 20 — a detail sheet
-/// owns the enlargements).
-const kIssuedPlanScaleLadder = <int>[50, 100, 200, 250, 500, 1000];
+/// at: the LARGEST of 1 : 50 / 1 : 100 / 1 : 150 / 1 : 200 that fits the
+/// viewport, then the coarser rungs of [kPlanScaleLadder] (never 1 : 20 — a
+/// detail sheet owns the enlargements).
+///
+/// Consultant-draft round N-6 — 1 : 150 is a LOCAL-PRACTICE rung (common on
+/// Indonesian MEP sets), not an ISO 5455 preferred scale: it keeps a plan a
+/// little too large for 1 : 100 off 1 : 200 (an A3 strip viewport of
+/// 316.3 x 263.1 mm holds 47.4 x 39.5 m at 1 : 150). 1 : 75 and 1 : 125 are
+/// not used. The legacy [kPlanScaleLadder] (non-issued output, detail
+/// windows) is unchanged.
+const kIssuedPlanScaleLadder = <int>[50, 100, 150, 200, 250, 500, 1000];
 
 /// The ladder of "nice" real scale-bar lengths, in metres, for
 /// [pdfScaleBarReal] — a drafting-office convention (not an SNI clause).
@@ -1438,23 +1720,29 @@ LabelBox? pdfLegendBox(
 }) {
   final n = chrome.legendServices.length;
   final notes = chrome.printedLegendNotes;
-  final symbols = chrome.legendSymbols;
-  if (n == 0 && notes.isEmpty && symbols.isEmpty) return null;
+  final symbolRows = chrome.legendSymbolRowCount;
+  if (n == 0 && notes.isEmpty && symbolRows == 0) return null;
   // Round C — the wider swatch column with inline codes ([pdfLegend]).
   final sw = inlineCodes ? kLegendSwatchInlinePt : _kLegendSwatchPt;
   var w = helveticaTextWidth(chrome.legendHeading, kLetterSubtitlePt);
+  // Round N-7 — the rows as [pdfLegend] draws them ([legendRowLines]).
+  var rowsH = 0.0;
   for (final s in chrome.legendServices) {
-    final t = chrome.legendServiceText(s);
-    w = math.max(
-        w, sw + 6 + helveticaTextWidth(t, legendRowPt(chrome, t, sw)));
+    final wrap = legendRowLines(chrome, chrome.legendServiceText(s), sw);
+    for (final l in wrap.lines) {
+      w = math.max(w, sw + 6 + helveticaTextWidth(l, wrap.pt));
+    }
+    rowsH += _legendRowHeight(12.0, wrap.lines.length);
   }
   for (final t in notes) {
     w = math.max(w, helveticaTextWidth(t, 7));
   }
-  for (var i = 0; i < symbols.length; i++) {
-    final t = chrome.legendSymbolText(i);
-    w = math.max(
-        w, sw + 6 + helveticaTextWidth(t, legendRowPt(chrome, t, sw)));
+  for (var i = 0; i < symbolRows; i++) {
+    final wrap = legendRowLines(chrome, chrome.legendSymbolRowText(i), sw);
+    for (final l in wrap.lines) {
+      w = math.max(w, sw + 6 + helveticaTextWidth(l, wrap.pt));
+    }
+    rowsH += _legendRowHeight(_kLegendSymbolRowH, wrap.lines.length);
   }
   return (
     minX: originX - 2,
@@ -1462,12 +1750,7 @@ LabelBox? pdfLegendBox(
     maxX: originX + w + 2,
     // the 9 pt title's cap + clearance, plus the note rows (Round 33) and
     // the symbol rows (Round 34)
-    maxY: originY +
-        notes.length * _kLegendNoteRowH +
-        symbols.length * _kLegendSymbolRowH +
-        n * 12.0 +
-        4 +
-        11,
+    maxY: originY + notes.length * _kLegendNoteRowH + rowsH + 4 + 11,
   );
 }
 
@@ -1637,7 +1920,9 @@ String dxfChrome(
   final titleLines = <String>[
     if (chrome.drawingNumber != null) chrome.drawingNumber!,
     if (chrome.revisionNumber != null) chrome.revisionNumber!,
-    if (chrome.sheetCounter != null) 'Sheet ${chrome.sheetCounter}',
+    if (chrome.sheetCounter != null)
+      DrawingStrings(chrome.language)
+          .note(DwgText.sheetLine, {'c': chrome.sheetCounter!}),
   ];
   var ty = maxY + u * 3;
   for (final line in titleLines) {
@@ -1707,7 +1992,8 @@ String dxfChrome(
       b,
       1,
       _dxfText(
-          'SCALE${chrome.scaleBarLabel != null ? '  ${chrome.scaleBarLabel}' : ''}'));
+          '${DrawingStrings(chrome.language).titleBlockLabel(DwgText.tbScale)}'
+          '${chrome.scaleBarLabel != null ? '  ${chrome.scaleBarLabel}' : ''}'));
 
   // North arrow — a LINE shaft + an 'N' on layer 'north', at the drawing's
   // bottom-RIGHT, rotated by the bearing. World Y is y-up here.
@@ -1801,7 +2087,7 @@ String dxfPlanChrome(
   var ly = minY - 12 * u;
   if (chrome.legendServices.isNotEmpty ||
       chrome.legendNotes.isNotEmpty ||
-      chrome.legendSymbols.isNotEmpty) {
+      chrome.legendSymbolRowCount > 0) {
     text(kDxfLayerLegend, minX, ly, txt, chrome.legendHeading);
     ly -= 7 * u;
     for (final svc in chrome.legendServices) {
@@ -1833,12 +2119,15 @@ String dxfPlanChrome(
     }
     // Round 34 — the symbol key: each glyph (the plan-symbol library, one
     // geometry with the body) beside its label.
-    for (var si = 0; si < chrome.legendSymbols.length; si++) {
-      final c = chrome.legendSymbols[si];
+    for (var si = 0; si < chrome.legendSymbolRowCount; si++) {
+      final sym = chrome.legendSymbolGlyph(si);
       final cy = ly + txt / 2;
       final g = 5 * u;
+      // Consultant-draft round I — the row names its table symbol
+      // (`999 LEGEND <key>`, pre-check SY1) and draws its primitives.
+      _g(b, 999, dxfLegendComment(sym));
       for (final pr
-          in planComponentPrims(c, cx: minX + 6 * u, cy: cy, size: g)) {
+          in symbolSldPrims(sym, cx: minX + 6 * u, cy: cy, size: g)) {
         switch (pr) {
           case final SldLine l:
             line(kDxfLayerLegend, l.x1, 2 * cy - l.y1, l.x2, 2 * cy - l.y2);
@@ -1854,7 +2143,7 @@ String dxfPlanChrome(
         }
       }
       text(kDxfLayerLegend, minX + 15 * u, ly, txt,
-          chrome.legendSymbolText(si));
+          chrome.legendSymbolRowText(si));
       ly -= 6 * u;
     }
     // Round 33 — the sheet notes under the swatch rows (PDF == DXF text).
@@ -2375,6 +2664,9 @@ class PlottedScale {
 /// (`1 : N @ A2`). [minDenominator] (Round 14) floors the snapped `1 : N` for a
 /// set plotted at one shared scale; null ⇒ byte-identical. Pure — shared
 /// verbatim by `networkToPdf` / `planToPdf`.
+/// Round N-6 — the issued [ladder] ([kIssuedPlanScaleLadder]) carries the
+/// local-practice 1 : 150 rung (not ISO 5455); the default legacy ladder
+/// does not.
 PlottedScale snapPlottedScale({
   required double rawScale,
   required double? metersPerPixel,
@@ -2469,6 +2761,11 @@ class EdgeLabelPlacement {
 bool _boxesOverlap(LabelBox a, LabelBox b) =>
     a.minX < b.maxX && b.minX < a.maxX && a.minY < b.maxY && b.minY < a.maxY;
 
+/// Round L fix 2 (2026-11-28) — the angular tolerance (radians) of the
+/// upright-text rule: a bearing within this of +-90 deg is VERTICAL and reads
+/// bottom-to-top, whichever side of vertical its rounding noise falls on.
+const double kUprightAngleTolRad = 1e-6;
+
 /// A7 label discipline: place [text] along the edge (ax,ay)→(bx,by) in the
 /// y-up output space, rotated to the edge bearing (flipped 180 deg past +-90
 /// so it never reads upside-down; an exactly-vertical run reads bottom-to-top,
@@ -2491,7 +2788,11 @@ EdgeLabelPlacement? placeEdgeLabel({
   final dx = bx - ax, dy = by - ay;
   var angle = (dx == 0 && dy == 0) ? 0.0 : math.atan2(dy, dx);
   // Flip past +-90 deg so the text reads upright (exactly -90 flips to +90).
-  if (angle > math.pi / 2 || angle <= -math.pi / 2) {
+  // Round L fix 2 — within [kUprightAngleTolRad] of vertical counts as
+  // vertical (reads bottom-to-top): a leg whose ends differ by rounding
+  // noise in x must not flip to read downward.
+  if (angle > math.pi / 2 + kUprightAngleTolRad ||
+      angle <= -math.pi / 2 + kUprightAngleTolRad) {
     angle += angle > 0 ? -math.pi : math.pi;
   }
   final ca = math.cos(angle), sa = math.sin(angle);

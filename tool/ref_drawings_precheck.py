@@ -23,7 +23,14 @@ notes clear of linework, 21 panel-schedule totals add up to the DAYA rows
 PDF vs DXF text; fix round 4: 6 key / detail-bubble leaders clear of every
 text, riser key circles clear of every symbol, no stroke through a printed
 glyph on a plan / detail sheet; fix round 5: 8 key / bubble leaders within
-their cap, uncrossed and clear of other key circles. Report only:
+their cap, uncrossed and clear of other key circles; round O: BG2 the
+generated architectural background against `BACKGROUND.json` (presence in
+both formats, weight, containment in the viewport, coverage, room-name
+height MEASURED on the issued strokes, every name whole or absent,
+no background stroke through an electrical-layout word); round K: GR1 the
+structural grid (bubbles, labels and axes PDF = DXF, labels = `GRID.json`),
+RM1 the room labels, DM1 the setting-out figures; round K fix: ES1 no
+two electrical device symbols over each other. Report only:
 it never edits a drawing.
 
 Needs: pdftoppm + pdftotext (poppler), ImageMagick `montage`, python3 with
@@ -31,6 +38,8 @@ pdfplumber.  Usage:  python3 tool/ref_drawings_precheck.py [ROOT]
 """
 import glob
 import hashlib
+import json
+import math
 import os
 import re
 import subprocess
@@ -64,10 +73,62 @@ SERVICE_NAMES = {
 TX1_HEADERS = [
     ('LEGENDA', 'LEGEND'), ('KETERANGAN PIPA', 'PIPE KEY'),
     ('SKALA', 'SCALE'), ('DAFTAR GAMBAR', 'DRAWING LIST'),
-    ('DIAGRAM RISER MEKANIKAL', 'MECHANICAL RISER SLD'),
+    # Consultant-draft round M — the per-system riser schematics (the
+    # combined riser is no longer issued; its overview title is kept for an
+    # overview exported on demand).
+    ('DIAGRAM SISTEM AIR BERSIH & AIR PANAS', 'CLEAN & HOT WATER SCHEMATIC'),
+    ('DIAGRAM SISTEM AIR BERSIH', 'CLEAN WATER SCHEMATIC'),
+    ('DIAGRAM SISTEM AIR KOTOR, AIR BEKAS & VEN',
+     'SOIL, WASTE & VENT SCHEMATIC'),
+    ('DIAGRAM SISTEM AIR HUJAN', 'RAINWATER SCHEMATIC'),
+    ('DIAGRAM SISTEM PEMADAM KEBAKARAN', 'FIRE FIGHTING SCHEMATIC'),
+    ('DIAGRAM SISTEM TATA UDARA', 'HVAC AIR SCHEMATIC'),
+    ('DIAGRAM RISER MEKANIKAL - IKHTISAR', 'MECHANICAL RISER - OVERVIEW'),
     ('DENAH INSTALASI LISTRIK', 'ELECTRICAL LAYOUT'),
     ('JADWAL PERALATAN', 'EQUIPMENT SCHEDULE'),
 ]
+# Consultant-draft round N-2 — TX2: words the electrical single-line
+# family printed in English before round N-2 (must not print on a bilingual
+# / Indonesian set) and the Indonesian words of the N-2 table (must not print
+# on an English set). Grown by each language stage.
+TX2_ENGLISH = [
+    'Incomer', 'Cu bus', 'demand', 'imbalance', 'clipped', 'leads',
+    'no-OL', 'backs', 'autonomy', 'CADANGAN (spare)', 'Utility supply',
+    'earthing point', 'Normal supply', 'emergency supply', 'Finished floor',
+    'circuit breaker', 'Breaking capacity', 'Voltage drop',
+    'Residual current', 'outer diameter', 'cable tray', 'Panel metering',
+    'Tier', 'more', 'TYPICAL', 'MV STATION', 'GENSET SUPPLY', 'SOLAR PV',
+    'BATTERY', 'TRANSFORMER', 'LV main', 'MV main', 'LV SECTION', 'feeds',
+    'Power one-line', 'Standby', 'NO BOARDS', 'Main LV bus',
+    'Essential bus', 'genset basis', 'start dip', 'transfer switch',
+    'manual changeover',
+]
+TX2_INDONESIAN = [
+    'Incoming', 'Busbar Cu', 'kebutuhan', 'selisih fasa', 'klem',
+    'kabel motor', 'mem-backup', 'otonomi', 'CADANGAN', 'Esensial',
+    'Sumber', 'Pembumian', 'Kurva', 'Tingkat', 'lagi', 'TIPIKAL', 'GARDU',
+    'SUPLAI', 'PLTS', 'BATERAI', 'panel utama', 'SEKSI', 'memasok',
+    'Diagram daya', 'Siaga', 'TANPA PANEL', 'GRUP', 'PENGHANTAR', 'LANJUT',
+]
+
+# Consultant-draft round M — the riser SYSTEMS: slot -> (file code, the
+# service codes the system's schematic may print, its title pairs).
+RISER_SYSTEMS = {
+    1: ('CW', {'CW', 'HW'},
+        [('DIAGRAM SISTEM AIR BERSIH', 'CLEAN WATER SCHEMATIC'),
+         ('DIAGRAM SISTEM AIR BERSIH & AIR PANAS',
+          'CLEAN & HOT WATER SCHEMATIC')]),
+    2: ('DWV', {'D', 'V'},
+        [('DIAGRAM SISTEM AIR KOTOR, AIR BEKAS & VEN',
+          'SOIL, WASTE & VENT SCHEMATIC')]),
+    3: ('RW', {'RW'}, [('DIAGRAM SISTEM AIR HUJAN', 'RAINWATER SCHEMATIC')]),
+    4: ('FP', {'SP', 'FH'},
+        [('DIAGRAM SISTEM PEMADAM KEBAKARAN', 'FIRE FIGHTING SCHEMATIC')]),
+    5: ('HVAC', {'SA', 'RA', 'EA'},
+        [('DIAGRAM SISTEM TATA UDARA', 'HVAC AIR SCHEMATIC')]),
+}
+RISER_FILE_RE = re.compile(r'-m20([1-5])-([A-Z]+)-riser-sld$')
+
 # Round G — callout / note phrases (Indonesian, English): a bilingual set
 # prints the Indonesian side only.
 TX1_CALLOUTS = [
@@ -80,6 +141,116 @@ TX1_CALLOUTS = [
 SF1_STRIP_W = 190.0
 SF1_STRIP_GAP = 8.0
 SF1_MIN_FILL = 0.45
+# Consultant-draft round N-7 — NA1: the issued north arrow's radius and the
+# reach of its any-bearing box (`kIssuedNorthArrowR`, `pdfNorthArrowBox`:
+# the tip, the 'N' offset and its glyph), points.
+NA1_R = 16.0
+NA1_REACH = NA1_R + 7 + 9
+# Round O — the least printed height of a generated room name (BG2-e): the
+# 2.5 mm annotation height of `report/lettering.dart`, MEASURED on the issued
+# strokes (a hair of tolerance for the 2-decimal coordinates), and the least
+# share of a name's stroke length that must print (BG2-g: whole, never cut).
+BG2_MIN_NAME_MM = 2.5
+BG2_NAME_TOL_MM = 0.06
+BG2_NAME_WHOLE = 0.97
+
+# Round L fix 2 — FM1: the clear distance (paper mm) every run / symbol
+# stroke of an issued plan keeps from the sheet frame and the strip.
+FM1_MIN_MM = 4.0
+
+# Consultant-draft round N-0 — the composed strings the scripted checks
+# match, per set. `test/reference_drawing_set_export_test.dart` writes them
+# from the engine's drawing string table (`drawing_tokens.json`, for the
+# set's language) so a check never matches a hard-coded literal the sheets
+# no longer print; without the file the defaults below (today's literals of
+# a bilingual set) apply. `features` states what the building HAS, so a
+# check that finds no candidate where the feature exists FAILS instead of
+# passing vacuously (the zero-candidate rule).
+TOK_DEFAULTS = {
+    'language': 'bilingual',
+    'titleBlock': {k: k for k in TB_LABELS + TB_OPTIONAL},
+    'titleBlockOther': {},
+    'revTable': ['REV', 'DATE', 'DESCRIPTION'],
+    'sheetCounter': '{i} dari {n}',
+    'typical': 'TIPIKAL',
+    'typicalNote': 'TIPIKAL: n = ',
+    # Round N-2 - the electrical single-line family prints in the set's
+    # language (bilingual: Indonesian body text, ID / EN headers).
+    'incomer': 'Incoming',
+    'backs': 'mem-backup {a} dari {b} kW ({p}%)',
+    'legendEssential': 'Esensial',
+    'totalWord': 'TOTAL',
+    'connected': 'TERPASANG / CONNECTED',
+    'sheets': 'LEMBAR / SHEETS',
+    'essentialBus': 'Busbar esensial',
+    'demandWord': 'kebutuhan',
+    'gensetBasis': 'basis genset',
+    'branches': 'CABANG',
+    'roof': 'ATAP',
+    # Round N-3 - the mechanical riser's words (bilingual: Indonesian).
+    'plantSuffix': ' - RUANG MESIN',
+    'transferPump': 'POMPA TRANSFER',
+    'boosterPump': 'POMPA BOOSTER',
+    'pumpWord': 'Pompa',
+    'tankNames': ['Tangki atap', 'Tangki bawah', 'Tangki ekspansi',
+                  'Tangki antara'],
+    'breakTankRiser': 'Tangki antara',
+    'breakTankLegend': 'Tangki antara / Fire break tank',
+    'autoMarkMeaning': 'Dihitung aplikasi dari kebutuhan harian; tidak diisi',
+    'pipeKeyTitle': 'KETERANGAN PIPA / PIPE KEY',
+    'pipeKeyRule': 'tag sama = kunci sama',
+    'pipeKeyColKey': 'NO / KEY',
+    'pipeKeyColTag': 'TAG',
+    'pipeKeyColLength': 'PANJANG / LENGTH',
+    'pipeKeyColLevel': 'ELEVASI / LEVEL',
+    'continuedTo': 'LANJUT KE',
+    'continuedFrom': 'LANJUTAN DARI',
+    'stampOverlap': 'PERHATIAN: {n} label bertumpuk',
+    'stampBelowMin': 'PERHATIAN: label tercetak {pt} pt',
+    'features': {},
+}
+TOK = dict(TOK_DEFAULTS)
+
+
+def load_tokens(bdir):
+    """Round N-0 - the set's `drawing_tokens.json` over the defaults."""
+    global TOK
+    TOK = dict(TOK_DEFAULTS)
+    f = os.path.join(bdir, 'drawing_tokens.json')
+    if os.path.exists(f):
+        with open(f, encoding='utf-8') as fh:
+            TOK.update(json.load(fh))
+    return TOK
+
+
+def tok_regex(template, groups):
+    """A token template ('PERHATIAN: {n} label ...') as a regex: literal
+    text escaped (any run of spaces matches any whitespace), each
+    `{name}` replaced by `groups[name]` (a capturing pattern)."""
+    out, pos = [], 0
+    for m in re.finditer(r'\{(\w+)\}', template):
+        out.append(r'\s+'.join(re.escape(w) for w in
+                                re.split(r'\s+', template[pos:m.start()])))
+        out.append(groups.get(m.group(1), r'(\S+)'))
+        pos = m.end()
+    out.append(r'\s+'.join(re.escape(w) for w in
+                            re.split(r'\s+', template[pos:])))
+    return ''.join(out)
+
+
+def tb_label(key):
+    """The printed title-block label of canonical row [key]."""
+    return TOK['titleBlock'].get(key, key)
+
+
+def tb_labels():
+    """Every printed title-block label (canonical order)."""
+    return [tb_label(k) for k in TB_LABELS + TB_OPTIONAL]
+
+
+def feature(name):
+    return bool(TOK.get('features', {}).get(name))
+
 
 # Units / tags that stay as written in an upper-case title.
 TX1_UNIT_TOKENS = {'mm', 'm', 'cm', 'L', 'l', 'L/s', 'kPa', 'Pa', 'kW', 'W',
@@ -110,34 +281,47 @@ def norm_title(s):
 
 
 # ── title block ──────────────────────────────────────────────────────────────
+def sheet_counter_re(anchored=False):
+    """Round N-0 - the SHEET row's value ('1 of 12') as a regex with the
+    two numbers captured, from the set's token."""
+    r = tok_regex(TOK['sheetCounter'], {'i': r'(\d+)', 'n': r'(\d+)'})
+    return f'^{r}$' if anchored else r
+
+
 def title_block(text):
     lines = [l.strip() for l in text.splitlines()]
+    proj = re.escape(tb_label('PROJECT'))
     # A drawing label on the PROJECT row's baseline ('4.0 m PROJECT ...')
     # is merged into that line by `pdftotext -raw`: start the row at PROJECT.
-    lines = [re.sub(r'^.*?\s(?=PROJECT(\s|$))', '', l)
-             if re.search(r'\sPROJECT(\s|$)', l) and not l.startswith('PROJECT')
+    lines = [re.sub(rf'^.*?\s(?={proj}(\s|$))', '', l)
+             if re.search(rf'\s{proj}(\s|$)', l) and
+             not l.startswith(tb_label('PROJECT'))
              else l for l in lines]
-    starts = [i for i, l in enumerate(lines) if re.match(r'^PROJECT(\s|$)', l)]
+    starts = [i for i, l in enumerate(lines) if re.match(rf'^{proj}(\s|$)', l)]
     if not starts:
         return None
     i0 = starts[-1]
-    tb = OrderedDict((k, None) for k in TB_LABELS + TB_OPTIONAL)
+    keys = TB_LABELS + TB_OPTIONAL
+    tb = OrderedDict((k, None) for k in keys)
+    # Longest printed label first ('NO. GAMBAR' before a shorter prefix).
+    by_label = sorted(((tb_label(k), k) for k in keys),
+                      key=lambda e: -len(e[0]))
+    counter = sheet_counter_re()
     cur = None
     for l in lines[i0:i0 + 48]:
-        hit = None
-        for k in TB_LABELS + TB_OPTIONAL:
-            if l == k or l.startswith(k + ' '):
-                hit = k
+        hit, lab = None, None
+        for lb, k in by_label:
+            if l == lb or l.startswith(lb + ' '):
+                hit, lab = k, lb
                 break
         # Round G — a wrapped TITLE value's second line may itself read
         # 'SHEET' ('SAMPUL / COVER' + 'SHEET'): the SHEET row always
         # carries 'i of n'.
-        if hit == 'SHEET' and cur == 'TITLE' and \
-                not re.search(r'\d+\s+of\s+\d+', l):
+        if hit == 'SHEET' and cur == 'TITLE' and not re.search(counter, l):
             hit = None
         if hit:
             cur = hit
-            v = l[len(hit):].strip()
+            v = l[len(lab):].strip()
             tb[hit] = v if v else (tb[hit] or '')
             if hit == 'SHEET':
                 break
@@ -146,8 +330,9 @@ def title_block(text):
     # The revision table (round A) prints directly BEFORE the PROJECT row:
     # its header 'REV DATE DESCRIPTION' then one line per printed row.
     rev = None
+    head = r'\s+'.join(re.escape(w) for w in TOK['revTable'])
     for j in range(i0 - 1, max(-1, i0 - 20), -1):
-        if re.match(r'^REV\s+DATE\s+DESCRIPTION$', lines[j]):
+        if re.match(rf'^{head}$', lines[j]):
             rev = [l for l in lines[j + 1:i0] if l]
             break
     tb['_REVTABLE'] = rev
@@ -155,6 +340,28 @@ def title_block(text):
 
 
 # ── DXF text ────────────────────────────────────────────────────────────────
+def dxf_strings_off_layers(path, suffixes):
+    """The TEXT strings of [path] whose layer ends with none of
+    [suffixes] (round P fix: the drawing area of an SLD-family DXF, its
+    `*-FRAME` title block left out)."""
+    with open(path, encoding='utf-8', errors='replace') as f:
+        raw = f.read().splitlines()
+    out, ent = [], None
+    for i in range(0, len(raw) - 1, 2):
+        code, val = raw[i].strip(), raw[i + 1]
+        if code == '0':
+            if ent and ent.get('type') == 'TEXT' and 'text' in ent and \
+                    not any(ent.get('layer', '').endswith(x) for x in suffixes):
+                out.append(ent['text'])
+            ent = {'type': val.strip()}
+        elif ent is not None and code == '8':
+            ent['layer'] = val.strip()
+        elif ent is not None and code == '1':
+            ent['text'] = re.sub(r'%%(\d{3})',
+                                 lambda m: chr(int(m.group(1))), val)
+    return out
+
+
 def dxf_strings(path):
     with open(path, encoding='utf-8', errors='replace') as f:
         raw = f.read().splitlines()
@@ -231,12 +438,22 @@ def contact_sheets(bdir, ordered_pages, pngs, project):
 
 def parse_drawing_list(cover_pdf):
     rows = []
+    prev_row = False
     for l in pdftext(cover_pdf, mode='-layout').splitlines():
         m = re.match(r'^\s*(\d+)\s+([A-Z]{1,2}-\d{3})\s+(.+?)\s{2,}(\S+)\s+'
                      r'(\d{4}-\d{2}-\d{2})\s*$', l)
         if m:
             rows.append(dict(no=int(m.group(1)), number=m.group(2),
                              title=m.group(3).strip(), rev=m.group(4)))
+            prev_row = True
+        elif (prev_row and re.match(r'^\s{12,}\S', l) and
+              not re.search(r'\d{4}-\d{2}-\d{2}', l) and
+              len(l.split()) and '  ' not in l.strip()):
+            # Consultant-draft round M — a title wrapped onto the row's
+            # second line (a long bilingual riser title).
+            rows[-1]['title'] += ' ' + l.strip()
+        else:
+            prev_row = False
     return rows
 
 
@@ -364,7 +581,7 @@ def plan_signature(text, floor_name):
     floor name, per-floor tags `-L5`, levels `+21.00`, numbers, counters), so
     typical floors that differ only in their floor collapse to one type."""
     t = text
-    i = t.rfind('PROJECT')
+    i = t.rfind(tb_label('PROJECT'))
     if i > 0:
         t = t[:i]
     if floor_name:
@@ -389,12 +606,19 @@ def figures(bdir, project, drawing_pdfs):
     p = lambda s: os.path.join(bdir, f'{project}-{s}')
     bom = open(p('bom.csv'), encoding='utf-8-sig').read() \
         if os.path.exists(p('bom.csv')) else ''
-    riser = pdftext(p('riser-sld.pdf')) if os.path.exists(p('riser-sld.pdf')) \
-        else ''
+    # Consultant-draft round M — each service's sizes are read from ITS
+    # system's schematic only (CW on M-201, D on M-202): a fire or HVAC
+    # size can never satisfy a cold-water check.
+    def riser_of(slot):
+        code = RISER_SYSTEMS[slot][0]
+        f = p(f'm20{slot}-{code}-riser-sld.pdf')
+        return pdftext(f) if os.path.exists(f) else ''
     plans = ''.join(pdftext(f) for f in drawing_pdfs
                     if re.search(r'-plan-\d+-', f))
-    for svc, bomname, code in [('cold-water riser', 'Cold water', 'CW'),
-                               ('drainage stack', 'Drainage', 'D')]:
+    for svc, bomname, code, slot in [
+            ('cold-water riser', 'Cold water', 'CW', 1),
+            ('drainage stack', 'Drainage', 'D', 2)]:
+        riser = riser_of(slot)
         b = sizes(rf'{bomname} pipe riser DN(\d+)', bom)
         pl = sizes(rf'(?<![A-Z]){code}-R\d+\s*·\s*DN(\d+)', plans)
         r = sizes(rf'(?<![A-Z0-9])(\d+)-{code}-', riser)
@@ -410,7 +634,8 @@ def figures(bdir, project, drawing_pdfs):
             f'"<DN>-{code}-" labels {r}'
             + (f'; BOM vs plan differ on {diff_bp}' if diff_bp else '')
             + (f'; not on riser SLD: {missing_r}' if missing_r else ''))
-    rx = r'Incomer (MCCB|MCB|ACB) [A-D]?(\d+)A/(\d)P (\S+?)kA'
+    rx = re.escape(TOK['incomer']) + \
+        r' (MCCB|MCB|ACB) [A-D]?(\d+)A/(\d)P (\S+?)kA'
     sched = pdftext(p('panel-schedules.pdf'), 1) \
         if os.path.exists(p('panel-schedules.pdf')) else ''
     sld = pdftext(p('electrical-sld.pdf'), 1) \
@@ -427,8 +652,18 @@ def figures(bdir, project, drawing_pdfs):
     if m:
         vals['electrical report'] = f'{m.group(1)} A {m.group(2)} ' \
                                     f'{m.group(3)}P {m.group(4)} kA'
-    if not vals:
+    if not vals and not feature('boards'):
         out.append('- 24 main incomer: N-A (no electrical panels)')
+    elif feature('boards') and ('electrical SLD' not in vals or
+                                'panel schedule' not in vals and sched):
+        # Round N-0 - the zero-candidate rule: a project with boards prints
+        # its incomer on E-201 (and the panel schedule when issued); a
+        # pattern that finds none is a parser gone blind, not a pass.
+        out.append('- 24 main incomer (first board): FAIL - the project has '
+                   f'boards but no "{TOK["incomer"]} <device>" line was '
+                   'found on ' + ', '.join(
+                       n for n in ('electrical SLD', 'panel schedule')
+                       if n not in vals and (n != 'panel schedule' or sched)))
     else:
         ok = len(set(vals.values())) == 1 and len(vals) >= 2
         miss = [n for n in ('panel schedule', 'electrical SLD',
@@ -493,12 +728,24 @@ def circle_quad_gap(cx, cy, r, quad):
     return best - r
 
 
-def page_circles(pgp):
-    """Distinct circles on a page (a closed curve with a square bbox)."""
+def _bubble_grey(col):
+    """The grid bubble's stroke grey (0.25, consultant-draft round K)."""
+    return (isinstance(col, (list, tuple)) and len(col) == 3 and
+            all(abs(c - 0.25) < 0.02 for c in col))
+
+
+def page_circles(pgp, grid=False, maxd=40):
+    """Distinct circles on a page (a closed curve with a square bbox).
+    Round K - a structural-grid BUBBLE (stroked in the 0.25 grey; its radius
+    grows with its label, so the colour is the discriminator) is not a key
+    circle or a detail bubble: [grid] False (the default) leaves the grid
+    bubbles out, True returns ONLY them."""
     out, seen = [], set()
     for c in pgp.curves:
         w, h = c['x1'] - c['x0'], c['bottom'] - c['top']
-        if not (2.5 < w < 30 and abs(w - h) < 0.8):
+        if not (2.5 < w < maxd and abs(w - h) < 0.8):
+            continue
+        if _bubble_grey(c.get('stroking_color')) != grid:
             continue
         cx, cy = (c['x0'] + c['x1']) / 2, (c['top'] + c['bottom']) / 2
         k = (round(cx, 1), round(cy, 1))
@@ -654,6 +901,110 @@ def _bg_grey(col):
             all(abs(c - 0.75) < 0.02 for c in col))
 
 
+def _plan_viewport(pg):
+    """The frame and viewport of an issued plan / electrical layout page:
+    (fx0, fy0, fx1, fy1, vx1) in page points (top-down y) - the sheet frame
+    from its heavy strokes and the viewport's right edge left of the
+    right-hand strip - or None when the page has no sheet frame."""
+    W, H = float(pg.width), float(pg.height)
+    heavy = [sg for sg in _page_lines(pg) if sg[4] >= 1.3 and
+             max(abs(sg[2] - sg[0]), abs(sg[3] - sg[1])) >
+             0.5 * min(W, H)]
+    if not heavy:
+        return None
+    fx0 = min(min(sg[0], sg[2]) for sg in heavy)
+    fx1 = max(max(sg[0], sg[2]) for sg in heavy)
+    fy0 = min(min(sg[1], sg[3]) for sg in heavy)
+    fy1 = max(max(sg[1], sg[3]) for sg in heavy)
+    return fx0, fy0, fx1, fy1, fx1 - SF1_STRIP_W - SF1_STRIP_GAP
+
+
+def _bg_strokes(pg):
+    """The background strokes of a page: (x1, y1, x2, y2) of every stroke
+    in the screened architectural grey (exactly 0.75), lines and curves."""
+    out = [(x1, y1, x2, y2) for (x1, y1, x2, y2, _, col)
+           in _page_lines(pg) if _bg_grey(col)]
+    out += [(c['x0'], c['top'], c['x1'], c['bottom']) for c in pg.curves
+            if c.get('stroke', True) and _bg_grey(c.get('stroking_color'))]
+    return out
+
+
+def dxf_layer_lines(path, layer):
+    """The LINE entities of [path] on [layer]: (x1, y1, x2, y2) in the
+    file's own units."""
+    with open(path, encoding='utf-8', errors='replace') as f:
+        raw = f.read().splitlines()
+    out, cur, in_ent, sect = [], None, False, None
+
+    def flush():
+        if (cur and cur.get('0') == 'LINE' and cur.get('8') == layer and
+                all(k in cur for k in ('10', '20', '11', '21'))):
+            out.append(tuple(float(cur[k]) for k in ('10', '20', '11', '21')))
+
+    for i in range(0, len(raw) - 1, 2):
+        code, val = raw[i].strip(), raw[i + 1].strip()
+        if code == '0':
+            flush()
+            cur = {'0': val} if in_ent else None
+            if val == 'ENDSEC':
+                in_ent = False
+            sect = val
+        elif code == '2' and sect == 'SECTION':
+            in_ent = val == 'ENTITIES'
+        elif cur is not None:
+            cur.setdefault(code, val)
+    flush()
+    return out
+
+
+def _name_strokes(segs, box):
+    """(total length, height) of the strokes of [segs] lying inside [box]
+    (x0, y0, x1, y1) - the printed strokes of one room name."""
+    x0, y0, x1, y1 = box
+    total, lo, hi = 0.0, None, None
+    for (ax, ay, bx, by) in segs:
+        if (min(ax, bx) < x0 or max(ax, bx) > x1 or
+                min(ay, by) < y0 or max(ay, by) > y1):
+            continue
+        total += math.hypot(bx - ax, by - ay)
+        lo = min(ay, by) if lo is None else min(lo, ay, by)
+        hi = max(ay, by) if hi is None else max(hi, ay, by)
+    return total, (hi - lo) if lo is not None else 0.0
+
+
+def _pdf_offset(dxf_px, pdf_segs, k):
+    """The translation (ox, oy) taking a sheet-pixel point to the page
+    (x = ox + k px, y = oy + k py, top-down), found by matching the DXF
+    twin's background strokes ([dxf_px], sheet px) to the PDF's ([pdf_segs],
+    points): the offset most stroke ends agree on. None with no match."""
+    ends = set()
+    for (ax, ay, bx, by) in pdf_segs:
+        ends.add((round(ax * 2), round(ay * 2)))
+        ends.add((round(bx * 2), round(by * 2)))
+    if not ends or not dxf_px:
+        return None
+    probe = dxf_px[:: max(1, len(dxf_px) // 80)]
+    best, best_n = None, 0
+    seen = set()
+    for (ax, ay, _, _) in dxf_px[:6]:
+        for (qx, qy, rx, ry) in pdf_segs:
+            for (ex, ey) in ((qx, qy), (rx, ry)):
+                ox, oy = ex - k * ax, ey - k * ay
+                key = (round(ox * 2), round(oy * 2))
+                if key in seen:
+                    continue
+                seen.add(key)
+                n = 0
+                for (px, py, _, _) in probe:
+                    hx, hy = round((ox + k * px) * 2), round((oy + k * py) * 2)
+                    if any((hx + dx, hy + dy) in ends
+                           for dx in (-1, 0, 1) for dy in (-1, 0, 1)):
+                        n += 1
+                if n > best_n:
+                    best, best_n = (ox, oy), n
+    return best if best_n >= max(3, len(probe) // 3) else None
+
+
 def dxf_layer_entity_count(path, layer):
     """How many ENTITIES-section entities of [path] sit on [layer]."""
     with open(path, encoding='utf-8', errors='replace') as f:
@@ -670,6 +1021,358 @@ def dxf_layer_entity_count(path, layer):
         elif code == '8' and in_ent and val == layer:
             n += 1
     return n
+
+
+def dxf_layer_entities(path, layer, kind):
+    """The ENTITIES-section entities of type [kind] (LINE, CIRCLE, TEXT ...)
+    of [path] on [layer], each as a {group code: first value} dict."""
+    with open(path, encoding='utf-8', errors='replace') as f:
+        raw = f.read().splitlines()
+    out, cur, in_ent, sect = [], None, False, None
+
+    def flush():
+        if cur and cur.get('0') == kind and cur.get('8') == layer:
+            out.append(cur)
+
+    for i in range(0, len(raw) - 1, 2):
+        code, val = raw[i].strip(), raw[i + 1].strip()
+        if code == '0':
+            flush()
+            cur = {'0': val} if in_ent else None
+            if val == 'ENDSEC':
+                in_ent = False
+            sect = val
+        elif code == '2' and sect == 'SECTION':
+            in_ent = val == 'ENTITIES'
+        elif cur is not None:
+            cur.setdefault(code, val)
+    flush()
+    return out
+
+
+# ── Consultant-draft round K (2026-11-28) helpers: GR1 / RM1 / DM1 ─────────
+def _grid_grey(col):
+    """The structural grid line's chain grey (0.55)."""
+    return (isinstance(col, (list, tuple)) and len(col) == 3 and
+            all(abs(c - 0.55) < 0.02 for c in col))
+
+
+def _dim_grey(col):
+    """The setting-out dimension line's grey (0.45)."""
+    return (isinstance(col, (list, tuple)) and len(col) == 3 and
+            all(abs(c - 0.45) < 0.02 for c in col))
+
+
+def _chromatic(col):
+    """A coloured (service) stroke: not a grey."""
+    return (isinstance(col, (list, tuple)) and len(col) == 3 and
+            max(col) - min(col) > 0.05)
+
+
+def _char_angle(ch):
+    """The rotation of a pdfplumber char in whole degrees (0 or 90 ...)."""
+    a, b = ch['matrix'][0], ch['matrix'][1]
+    return int(round(math.degrees(math.atan2(b, a)))) % 360
+
+
+def _page_tokens(pg):
+    """The printed tokens of a page: runs of non-blank chars in content
+    order that share one rotation, one size and one baseline and follow one
+    another along it (gap < 0.6 em) - [(text, angle, [char])]. A rotated
+    figure ('2500' at 90 degrees) is one token."""
+    out, cur = [], []
+
+    def flush():
+        if cur:
+            out.append((''.join(c['text'] for c in cur),
+                        _char_angle(cur[0]), list(cur)))
+        cur.clear()
+
+    for ch in pg.chars:
+        if not ch['text'].strip():
+            flush()
+            continue
+        if cur:
+            p = cur[-1]
+            a, b = p['matrix'][0], p['matrix'][1]
+            u = (a * a + b * b) ** 0.5 or 1.0
+            ux, uy = a / u, b / u
+            fs = true_size(p)
+            ex = p['matrix'][4] + ux * (p.get('adv') or 0.0) * u
+            ey = p['matrix'][5] + uy * (p.get('adv') or 0.0) * u
+            dx, dy = ch['matrix'][4] - ex, ch['matrix'][5] - ey
+            along, across = dx * ux + dy * uy, -dx * uy + dy * ux
+            if (_char_angle(ch) != _char_angle(p) or
+                    abs(true_size(ch) - fs) > 0.05 or
+                    abs(across) > 0.1 * fs or not -0.1 * fs < along < 0.6 * fs):
+                flush()
+        cur.append(ch)
+    flush()
+    return out
+
+
+def _quads_overlap(a, b):
+    """Do two convex quads share interior (an edge of one enters the other,
+    or one lies inside the other)?"""
+    for q, r in ((a, b), (b, a)):
+        for i in range(4):
+            x1, y1 = q[i]
+            x2, y2 = q[(i + 1) % 4]
+            if _seg_hits_quad(x1, y1, x2, y2, r):
+                return True
+    return False
+
+
+def grid_facts(pdf):
+    """Round K (GR1) - what the PDF prints of the structural grid, summed
+    over its pages: (labels, axes, defects). [labels] the bubble labels (a
+    list: a detail sheet repeats a label per window), [axes] the distinct
+    chain-dashed 0.55-grey lines as ('x' | 'y', position), [defects] text:
+    a bubble with no grid line through its centre, a bubble touched by a
+    glyph that is not its own label (a label wider than its circle shows
+    here too), a bubble whose label is empty."""
+    labels, axes, defects = [], set(), []
+    with pdfplumber.open(pdf) as doc:
+        for n, pg in enumerate(doc.pages, 1):
+            H = float(pg.height)
+            chars = [ch for ch in pg.chars if ch['text'].strip()]
+            quads = [glyph_quad(ch, H) for ch in chars]
+            glines = [sg for sg in _page_lines(pg) if _grid_grey(sg[5])]
+            for x1, y1, x2, y2, *_ in glines:
+                if abs(x1 - x2) < 0.05:
+                    axes.add((n, 'x', round(x1, 1)))
+                elif abs(y1 - y2) < 0.05:
+                    axes.add((n, 'y', round(y1, 1)))
+                else:
+                    defects.append(f'p{n} a grid line that is not '
+                                   'axis-aligned')
+            for cx, cy, r in page_circles(pg, grid=True):
+                own = [k for k in range(len(chars))
+                       if all((x - cx) ** 2 + (y - cy) ** 2 < r * r
+                              for x, y in quads[k])]
+                lab = ''.join(chars[k]['text'] for k in
+                              sorted(own, key=lambda k: chars[k]['x0']))
+                labels.append(lab)
+                if not lab:
+                    defects.append(f'p{n} bubble at ({cx:.0f}, {cy:.0f}) '
+                                   'holds no label')
+                if not any((abs(x1 - x2) < 0.05 and abs(x1 - cx) < 0.6) or
+                           (abs(y1 - y2) < 0.05 and abs(y1 - cy) < 0.6)
+                           for x1, y1, x2, y2, *_ in glines):
+                    defects.append(f'p{n} bubble {lab} has no grid line '
+                                   'through its centre')
+                bad = [chars[k]['text'] for k in range(len(chars))
+                       if k not in own and
+                       circle_quad_gap(cx, cy, r, quads[k]) < 0.3]
+                if bad:
+                    defects.append(f'p{n} bubble {lab} touched by '
+                                   f'"{"".join(bad)[:12]}"')
+    return labels, axes, defects
+
+
+def grid_bubbles_outside_drawing(pdf):
+    """Round K (GR1) - on a PLAN, the bubbles standing inside the box of the
+    coloured (service) linework drawn left of the right-hand strip: a plan's
+    bubbles stand in the strip outside the drawing. [label]."""
+    out = []
+    with pdfplumber.open(pdf) as doc:
+        for pg in doc.pages:
+            vp = _plan_viewport(pg)
+            if vp is None:
+                continue
+            H = float(pg.height)
+            col = [sg for sg in _page_lines(pg) if _chromatic(sg[5]) and
+                   max(sg[0], sg[2]) < vp[4]]
+            if not col:
+                continue
+            x0 = min(min(sg[0], sg[2]) for sg in col)
+            x1 = max(max(sg[0], sg[2]) for sg in col)
+            y0 = min(min(sg[1], sg[3]) for sg in col)
+            y1 = max(max(sg[1], sg[3]) for sg in col)
+            chars = [ch for ch in pg.chars if ch['text'].strip()]
+            quads = [glyph_quad(ch, H) for ch in chars]
+            for cx, cy, r in page_circles(pg, grid=True):
+                if x0 < cx < x1 and y0 < cy < y1:
+                    out.append(''.join(
+                        chars[k]['text'] for k in range(len(chars))
+                        if all((x - cx) ** 2 + (y - cy) ** 2 < r * r
+                               for x, y in quads[k])))
+    return out
+
+
+def _token_defects(pg, tok, strokes):
+    """What prints over the token [tok] = (text, angle, chars) of page [pg]:
+    another glyph whose box overlaps one of its glyph boxes, or one of
+    [strokes] through a glyph box (boxes shrunk 10 %: a tangent touch is
+    forgiven). [text]."""
+    H = float(pg.height)
+    own = {id(c) for c in tok[2]}
+    quads = [_shrunk(glyph_quad(c, H)) for c in tok[2]]
+    xs = [p[0] for q in quads for p in q]
+    ys = [p[1] for q in quads for p in q]
+    bx0, bx1, by0, by1 = min(xs), max(xs), min(ys), max(ys)
+    bad = []
+    for ch in pg.chars:
+        if id(ch) in own or not ch['text'].strip():
+            continue
+        if (ch['x1'] < bx0 - 20 or ch['x0'] > bx1 + 20 or
+                ch['bottom'] < by0 - 20 or ch['top'] > by1 + 20):
+            continue
+        oq = _shrunk(glyph_quad(ch, H))
+        if any(_quads_overlap(q, oq) for q in quads):
+            bad.append(f'glyph "{ch["text"]}"')
+    for x1, y1, x2, y2, *_ in strokes:
+        if (max(x1, x2) < bx0 or min(x1, x2) > bx1 or
+                max(y1, y2) < by0 or min(y1, y2) > by1):
+            continue
+        if any(_seg_hits_quad(x1, y1, x2, y2, q) for q in quads):
+            bad.append('a stroke')
+            break
+    return bad
+
+
+def room_label_defects(pdf, texts):
+    """Round K (RM1) - (missing, defects) for the room-label [texts] (the
+    DXF twin's A-AREA-IDEN strings) in [pdf]: a string printed nowhere, and
+    for each printed one (a token, or the tokens of a several-word name)
+    whatever prints over it - another glyph, or a stroke that is not the
+    screened background."""
+    missing, defects = [], []
+    with pdfplumber.open(pdf) as doc:
+        found = set()
+        for n, pg in enumerate(doc.pages, 1):
+            toks = _page_tokens(pg)
+            strokes = [sg for sg in _page_lines(pg) if not _bg_grey(sg[5])
+                       and not _grid_grey(sg[5])]
+            gridl = [sg for sg in _page_lines(pg) if _grid_grey(sg[5])]
+            for want in set(texts):
+                words = want.split()
+                for i in range(len(toks) - len(words) + 1):
+                    if [t[0] for t in toks[i:i + len(words)]] != words:
+                        continue
+                    found.add(want)
+                    for tok in toks[i:i + len(words)]:
+                        bad = _token_defects(pg, tok, strokes + gridl)
+                        if bad:
+                            defects.append(f'p{n} "{want}": ' +
+                                           ', '.join(sorted(set(bad))))
+        missing = sorted(set(texts) - found)
+    return missing, defects
+
+
+def dxf_symbol_boxes(path, prefix):
+    """Round K fix (ES1) - (key, x0, y0, x1, y1) of every symbol of [path]
+    whose `999 SYMBOL <key> <code>` key starts with [prefix]: the box of the
+    LINE / CIRCLE / ARC entities that follow the comment, up to the next
+    comment or any other entity."""
+    with open(path, encoding='utf-8', errors='replace') as f:
+        raw = [l.strip() for l in f.read().splitlines()]
+    out, cur, ent = [], None, None
+
+    def close_ent():
+        if cur is None or ent is None:
+            return
+        kind, g = ent
+        if kind == 'LINE' and all(k in g for k in ('10', '20', '11', '21')):
+            cur[1] += [(g['10'], g['20']), (g['11'], g['21'])]
+        elif kind in ('CIRCLE', 'ARC') and all(k in g for k in
+                                                ('10', '20', '40')):
+            r = g['40']
+            cur[1] += [(g['10'] - r, g['20'] - r), (g['10'] + r, g['20'] + r)]
+
+    def close_sym():
+        if cur is not None and cur[1]:
+            xs = [p[0] for p in cur[1]]
+            ys = [p[1] for p in cur[1]]
+            out.append((cur[0], min(xs), min(ys), max(xs), max(ys)))
+
+    for i in range(0, len(raw) - 1, 2):
+        code, val = raw[i], raw[i + 1]
+        if code == '999':
+            close_ent()
+            close_sym()
+            cur, ent = None, None
+            v = val.split()
+            if len(v) >= 2 and v[0] == 'SYMBOL' and v[1].startswith(prefix):
+                cur = [v[1], []]
+        elif code == '0':
+            close_ent()
+            ent = None
+            if cur is not None:
+                if val in ('LINE', 'CIRCLE', 'ARC'):
+                    ent = (val, {})
+                else:
+                    close_sym()
+                    cur = None
+        elif ent is not None and code in ('10', '20', '11', '21', '40'):
+            try:
+                ent[1].setdefault(code, float(val))
+            except ValueError:
+                pass
+    close_ent()
+    close_sym()
+    return out
+
+
+def dxf_setting_out_skipped(path):
+    """Round K fix - the `skipped` count of the plan DXF's
+    `999 SETTING-OUT placed=N skipped=M` comment (0 when absent)."""
+    with open(path, encoding='utf-8', errors='replace') as f:
+        m = re.search(r'SETTING-OUT placed=(\d+) skipped=(\d+)', f.read())
+    return int(m.group(2)) if m else 0
+
+
+def dim_facts(pdf):
+    """Round K (DM1) - the setting-out figures the PDF prints, summed over
+    its pages: ([(text, angle)], defects). A figure is an all-digit token
+    at 0 or 90 degrees standing on a 0.45-grey dimension line (its centre
+    within 1.6 text heights of the line, and between the line's ends);
+    [defects] names every figure another glyph, a coloured stroke or a
+    grid line prints over."""
+    figs, defects = [], []
+    with pdfplumber.open(pdf) as doc:
+        for n, pg in enumerate(doc.pages, 1):
+            H = float(pg.height)
+            lines = _page_lines(pg)
+            dims = [sg for sg in lines if _dim_grey(sg[5])]
+            if not dims:
+                continue
+            over = [sg for sg in lines
+                    if _chromatic(sg[5]) or _grid_grey(sg[5])]
+            circles = page_circles(pg) + page_circles(pg, grid=True)
+            for tok in _page_tokens(pg):
+                text, ang, chars = tok
+                if not re.fullmatch(r'\d+', text) or ang not in (0, 90):
+                    continue
+                quads = [glyph_quad(c, H) for c in chars]
+                cx = sum(p[0] for q in quads for p in q) / (4 * len(quads))
+                cy = sum(p[1] for q in quads for p in q) / (4 * len(quads))
+                if any((cx - ox) ** 2 + (cy - oy) ** 2 < r * r
+                       for ox, oy, r in circles):
+                    continue
+                fs = true_size(chars[0])
+                on = False
+                for x1, y1, x2, y2, *_ in dims:
+                    horiz = abs(y1 - y2) < 0.05
+                    vert = abs(x1 - x2) < 0.05
+                    if ang == 0 and horiz and \
+                            min(x1, x2) - 0.5 < cx < max(x1, x2) + 0.5 and \
+                            abs(cy - y1) < 1.6 * fs:
+                        on = True
+                    if ang == 90 and vert and \
+                            min(y1, y2) - 0.5 < cy < max(y1, y2) + 0.5 and \
+                            abs(cx - x1) < 1.6 * fs:
+                        on = True
+                    if on:
+                        break
+                if not on:
+                    continue
+                figs.append((text, ang))
+                bad = _token_defects(pg, tok, over)
+                if bad:
+                    defects.append(f'p{n} figure {text}: ' +
+                                   ', '.join(sorted(set(bad))))
+    return figs, defects
 
 
 # Standard Adobe base-14 Helvetica widths (1/1000 em), 0x20..0x7E — the
@@ -1023,7 +1726,20 @@ def key_leader_hits(pdf, cap):
                 size[(round(cx, 1), round(cy, 1))] = max(
                     [true_size(chars[k]) for k in own] or [0.0])
             leads = []
-            for (seg, mark, own) in _leaders(_page_lines(pg), marks):
+            # A leader is a SOLID stroke: a dashed one is a detail boundary
+            # (round O fix: a key circle on a window's corner made the
+            # window's dashed edge read as that key's leader).
+            dashed = set()
+            for l in pg.lines:
+                d = l.get('dash')
+                if d and d[0]:
+                    dashed.add((round(l['x0'], 1), round(l['top'], 1),
+                                round(l['x1'], 1), round(l['bottom'], 1)))
+            solid = [sg for sg in _page_lines(pg)
+                     if (round(min(sg[0], sg[2]), 1), round(min(sg[1], sg[3]), 1),
+                         round(max(sg[0], sg[2]), 1), round(max(sg[1], sg[3]), 1))
+                     not in dashed]
+            for (seg, mark, own) in _leaders(solid, marks):
                 # The mark this leader ends on.
                 m = min(marks, key=lambda c: min(
                     abs(((seg[0] - c[0]) ** 2 + (seg[1] - c[1]) ** 2) ** 0.5
@@ -1083,16 +1799,21 @@ def key_table_rows(pdf):
     with pdfplumber.open(pdf) as doc:
         for i, pg in enumerate(doc.pages, 1):
             ws = pg.extract_words(keep_blank_chars=True, x_tolerance=1.5)
-            heads = [w for w in ws if w['text'].strip() == 'KEY']
+            # Round N-0 - the column heads as the set prints them (the
+            # token table; the pre-round-G 'KEY' / 'SIZE-SERVICE' heads
+            # still read).
+            kh = {TOK['pipeKeyColKey'], 'KEY'}
+            th = (TOK['pipeKeyColTag'], 'SIZE-SERVICE')
+            lh = {TOK['pipeKeyColLength'], 'LENGTH'}
+            vh = {TOK['pipeKeyColLevel'], 'LEVEL'}
+            heads = [w for w in ws if w['text'].strip() in kh]
             for h in heads:
                 row = [w for w in ws if abs(w['top'] - h['top']) < 0.5
                        and w['x0'] > h['x0']]
-                tag = next((w for w in row if w['text'].startswith(
-                    'SIZE-SERVICE')), None)
-                ln = next((w for w in row if w['text'].strip() == 'LENGTH'),
-                          None)
-                lv = next((w for w in row if w['text'].strip() == 'LEVEL'),
-                          None)
+                tag = next((w for w in row if w['text'].strip() == th[0] or
+                            w['text'].startswith(th[1])), None)
+                ln = next((w for w in row if w['text'].strip() in lh), None)
+                lv = next((w for w in row if w['text'].strip() in vh), None)
                 if not (tag and ln and lv):
                     continue
                 nxt = [w['x0'] for w in heads if abs(w['top'] - h['top'])
@@ -1142,20 +1863,39 @@ def round6_checks(bdir, project, pages, emit, lines):
     floors = plan_tag_floors(bdir, project)
     for f in risers:
         bad, n = [], 0
-        for (pgno, key, tag, _, level) in key_table_rows(f):
+        rows = key_table_rows(f)
+        # Round N-0 - the zero-candidate rule: a riser printing a pipe-key
+        # table whose rows the parser cannot read is a blind check.
+        if not rows and nows(TOK['pipeKeyTitle']) in nows(pdftext(f)):
+            emit('T1', 'FAIL', short(stem_of(f), project),
+                 f'the sheet prints "{TOK["pipeKeyTitle"]}" but no key row '
+                 'was read (column heads not found)')
+            continue
+        for (pgno, key, tag, _, level) in rows:
             m = EQUIP_TAG.match(tag)
             if not m or m.group(1) not in floors or ',' in level:
                 continue
             n += 1
             # A roof tank parks on the roof band (ATAP) of the top floor.
-            if level == 'ATAP' and m.group(1).startswith('TK-'):
+            if level == TOK['roof'] and m.group(1).startswith('TK-'):
                 continue
             if level and level not in floors[m.group(1)]:
                 bad.append(f'p{pgno} key {key} {m.group(1)} LEVEL {level}, '
                            f'plan {"/".join(sorted(floors[m.group(1)]))}')
         emit('T1', 'FAIL' if bad else 'PASS', short(stem_of(f), project),
              '; '.join(bad[:6]) if bad else f'{n} keyed equipment rows on '
-             'their plan floor')
+             f'their plan floor ({len(rows)} key rows read)')
+
+    # Round N-0 - the roof band the T1 exception reads: a building with a
+    # roof tank prints the roof level word on its water riser.
+    if feature('roofTank'):
+        roofed = [f for f in risers if re.search(
+            r'(^|\n)' + re.escape(TOK['roof']) + r'(\s|$)', pdftext(f))]
+        emit('T1', 'PASS' if roofed else 'FAIL', 'roof band',
+             f'"{TOK["roof"]}" printed on '
+             + ', '.join(short(stem_of(f), project) for f in roofed)
+             if roofed else f'the building has a roof tank but no riser '
+             f'prints the roof level "{TOK["roof"]}"')
 
     # T2 - the pump-set detail names each mover as the schedule does: per
     # duty (Q, H) the TRANSFER captions equal the schedule's transfer rows.
@@ -1163,17 +1903,21 @@ def round6_checks(bdir, project, pages, emit, lines):
     sched = glob.glob(os.path.join(bdir, '*-equipment-schedule.pdf'))
     stext = pdftext(sched[0]) if sched else ''
     for f in risers:
-        caps = re.findall(r'(TRANSFER|BOOSTER) PUMP Q (\S+) L/s · H (\S+) m',
-                          pdftext(f))
+        caps = re.findall('(' + re.escape(TOK['transferPump']) + '|'
+                          + re.escape(TOK['boosterPump'])
+                          + r') Q (\S+) L/s · H (\S+) m', pdftext(f))
         bad = []
         for (q, h) in sorted({(q, h) for _, q, h in caps}):
             rows = [l for l in stext.splitlines()
                     if f'{q} L/s @ {h} m' in l]
             if not rows:
                 continue
-            want = sum(1 for l in rows if 'Transfer pump' in l)
+            # M-601 names the mover in its own language (Transfer pump /
+            # Pompa transfer).
+            want = sum(1 for l in rows
+                       if re.search(r'(?i)transfer pump|pompa transfer', l))
             got = sum(1 for n, qq, hh in caps
-                      if (qq, hh) == (q, h) and n == 'TRANSFER')
+                      if (qq, hh) == (q, h) and n == TOK['transferPump'])
             if want != got:
                 bad.append(f'{q} L/s @ {h} m: {got} TRANSFER caption(s), '
                            f'{want} transfer row(s) on M-601')
@@ -1188,13 +1932,19 @@ def round6_checks(bdir, project, pages, emit, lines):
               'continuation marks']
     for f in risers:
         miss, stack = [], []
+        ncount = [0]
         keyrows = defaultdict(list)
         for (pgno, _, tag, _, _) in key_table_rows(f):
             keyrows[pgno].append(tag)
         with pdfplumber.open(f) as doc:
             for i, pg in enumerate(doc.pages, 1):
-                ws = pg.extract_words(keep_blank_chars=True, x_tolerance=1.5)
-                hd = [w for w in ws if w['text'].strip() == 'BRANCHES']
+                # y_tolerance 1.5: rows of the BRANCHES column are ~11.6 pt
+                # apart, but with the default 3 pt a band tag at a baseline
+                # between two rows chains them into ONE text line, and the
+                # column's words come out interleaved ('U', 'ri', 'ory x2').
+                ws = pg.extract_words(keep_blank_chars=True, x_tolerance=1.5,
+                                      y_tolerance=1.5)
+                hd = [w for w in ws if w['text'].strip() == TOK['branches']]
                 kinds = []
                 for h in hd:
                     lh = h['bottom'] - h['top']
@@ -1209,6 +1959,15 @@ def round6_checks(bdir, project, pages, emit, lines):
                         kinds.append((w, re.sub(r' x\d+$', '',
                                                 w['text'].strip())))
                 inlist = {id(w) for w, _ in kinds}
+                # Round N-0 - the zero-candidate rule: a collapsed terminal
+                # count ('WC x2') prints under a BRANCHES header; a page that
+                # prints counts but no header the parser can see is a blind
+                # check, not a pass.
+                if not hd and any(re.search(r'\S x\d+$', w['text'].strip())
+                                  for w in ws):
+                    miss.append(f'p{i} no "{TOK["branches"]}" header found '
+                                'beside the collapsed counts')
+                ncount[0] += len(kinds)
                 labels = [w['text'].strip() for w in ws if id(w) not in inlist]
                 labels += keyrows.get(i, [])
                 for _, k in kinds:
@@ -1223,10 +1982,10 @@ def round6_checks(bdir, project, pages, emit, lines):
                 # (Round G: the TAG column header reads 'TAG'.)
                 tagx = [w['x0'] for w in ws
                         if w['text'].startswith('SIZE-SERVICE') or
-                        w['text'].strip() == 'TAG']
+                        w['text'].strip() == TOK['pipeKeyColTag']]
                 marks = [w for w in ws
-                         if w['text'].strip().startswith(('LANJUT KE',
-                                                          'LANJUTAN DARI'))
+                         if w['text'].strip().startswith(
+                             (TOK['continuedTo'], TOK['continuedFrom']))
                          and not any(abs(w['x0'] - x) < 2 for x in tagx)]
                 for a in range(len(marks)):
                     for b in range(a + 1, len(marks)):
@@ -1238,7 +1997,8 @@ def round6_checks(bdir, project, pages, emit, lines):
                             stack.append(f'p{i} "{m1["text"].strip()}"')
         emit('T3', 'FAIL' if miss else 'PASS', short(stem_of(f), project),
              'listed, not drawn: ' + ', '.join(sorted(set(miss))[:8])
-             if miss else 'every BRANCHES kind is drawn')
+             if miss else f'every {TOK["branches"]} kind is drawn '
+             f'({ncount[0]} listed)')
         emit('T8', 'FAIL' if stack else 'PASS', short(stem_of(f), project),
              'stacked marks: ' + ', '.join(sorted(set(stack))[:8])
              if stack else 'no stacked continuation marks')
@@ -1272,13 +2032,15 @@ def round6_checks(bdir, project, pages, emit, lines):
         with pdfplumber.open(f) as doc:
             for i, pg in enumerate(doc.pages, 1):
                 t = pg.extract_text() or ''
-                if '(auto)' in t and 'Sized by the app from daily demand' \
-                        not in t and '(auto) = sized' not in t:
+                # Round N-3 - the riser defines the mark in its language.
+                if '(auto)' in t and nows(TOK['autoMarkMeaning']) \
+                        not in nows(t) and '(auto) = sized' not in t:
                     autos.append(f'p{i}')
     any_auto = any('(auto)' in pdftext(f) for f in risers)
     cov = one('*-00-cover-sheets.pdf')
     if any_auto and cov and 'Sized by the app from daily demand' not in \
-            pdftext(cov):
+            pdftext(cov) and nows(TOK['autoMarkMeaning']) not in \
+            nows(pdftext(cov)):
         defined = False
     bad5 = ([f'riser {",".join(autos)} prints (auto) undefined'] if autos
             else []) + ([] if defined else ['G-003 does not define (auto)'])
@@ -1289,24 +2051,43 @@ def round6_checks(bdir, project, pages, emit, lines):
         with pdfplumber.open(sched[0]) as doc:
             for i, pg in enumerate(doc.pages, 1):
                 t = pg.extract_text() or ''
-                if re.search(r'Page \d+ of \d+', t) and 'SHEET' in t:
+                # Round N-4 - the report footer in either locale; the
+                # title block's SHEET label in the set's language.
+                if re.search(r'(?:Page|Halaman) \d+ (?:of|dari) \d+', t) \
+                        and tb_label('SHEET') in t:
                     bad6.append(f'p{i} two page counters')
         svc = Counter()
         for l in stext.splitlines():
-            m = re.match(r'^(P-\d+) (Fire .*?) \d+(?:\.\d+)? L/s', l)
-            if m:
+            # Round N-5 - the issued M-601 names its rows in the set's
+            # language (Fire ... pump / Pompa ... kebakaran).
+            m = re.match(r'^(P-\d+) ((?:Fire |Pompa )\D*?) '
+                         r'\d+(?:\.\d+)? L/s', l)
+            if m and re.search(r'(?i)fire|kebakaran', m.group(2)):
                 svc[m.group(2).strip()] += 1
         bad6 += [f'{k} x{n}' for k, n in svc.items() if n > 1]
     emit('C6', 'FAIL' if bad6 else 'PASS', 'M-601',
          '; '.join(bad6) if bad6 else 'one numbering; fire rows distinct')
-    bad8 = []
+    bad8, shares = [], 0
+    share_re = tok_regex(TOK['backs'], {'a': r'[\d.]+', 'b': r'[\d.]+',
+                                        'p': r'\d+'})
+    word = TOK['backs'].split('{')[0].strip()
     for pat in ('*-electrical-overview-sld.pdf', '*-electrical-riser.pdf'):
         f = one(pat)
-        if f and re.search(r'backs \d+% of load', pdftext(f)):
+        if not f:
+            continue
+        t = pdftext(f).replace('\n', ' ')
+        if re.search(re.escape(word) + r' \d+% of load', t):
             bad8.append(f'{short(stem_of(f), project)}: rating printed as '
                         'the backed share')
+        shares += len(re.findall(share_re, t))
+    # Round N-0 - the zero-candidate rule: a project with a genset prints
+    # its backed share; finding none means the pattern went blind.
+    if feature('genset') and shares == 0:
+        bad8.append(f'the project has a genset but no "{TOK["backs"]}" '
+                    'share was found on the overview / riser')
     emit('C8', 'FAIL' if bad8 else 'PASS', 'genset backed share',
-         '; '.join(bad8) if bad8 else 'no rating-as-share label')
+         '; '.join(bad8) if bad8 else
+         f'no rating-as-share label ({shares} backed-share labels)')
     fams = r'\b(NYY|NYM|FRC|NYYHY|NYA|N2XSY|NA2XY|N2XY|NYFGbY)\b'
     sld = one('*-electrical-sld.pdf')
     if sld and cov:
@@ -1323,7 +2104,11 @@ def round6_checks(bdir, project, pages, emit, lines):
     for f in glob.glob(os.path.join(bdir, '*-detail*.pdf')):
         with pdfplumber.open(f) as doc:
             for i, pg in enumerate(doc.pages, 1):
-                ws = pg.extract_words(x_tolerance=1.5)
+                # Round K fix - a scale bar reads left to right: a rotated
+                # setting-out figure ('1000' at 90 degrees, extracted as
+                # '0001') is no scale-bar label.
+                ws = [w for w in pg.extract_words(x_tolerance=1.5)
+                      if w.get('upright', True)]
                 zeros = [w for w in ws if w['text'] == '0']
                 for z in zeros:
                     for w in ws:
@@ -1412,15 +2197,21 @@ def round6_checks(bdir, project, pages, emit, lines):
     bad4 = []
     bt = set()
     for f in risers:
-        bt |= set(re.findall(r'\b(TK-\d+) Fire break tank', pdftext(f)))
+        bt |= set(re.findall(r'\b(TK-\d+) ' + re.escape(TOK['breakTankRiser']),
+                             pdftext(f)))
     for f in glob.glob(os.path.join(bdir, '*-plan-*.pdf')):
         if '-elec-plan-' in f:
             continue
         t = pdftext(f)
         for tag in bt:
             if re.search(r'\b' + re.escape(tag) + r'\b', t) and \
-                    'Fire break tank' not in t:
+                    nows(TOK['breakTankLegend']) not in nows(t):
                 bad4.append(f'{short(stem_of(f), project)} ({tag})')
+    # Round N-3 - zero-candidate rule: a building with a fire zone break
+    # tank must name it on a riser.
+    if feature('breakTank') and not bt:
+        bad4.append(f'the building has a fire break tank but no riser '
+                    f'names one "{TOK["breakTankRiser"]}"')
     emit('T4', 'FAIL' if bad4 else 'PASS', 'plan legend break tank',
          '; '.join(sorted(bad4)[:6]) if bad4 else
          f'{len(bt)} break tank(s) keyed by name')
@@ -1476,6 +2267,7 @@ def run_building(root, b):
     dl = parse_drawing_list(cover[0])
 
     # Per-page facts.
+    load_tokens(bdir)
     pages = []  # dict per page
     for pdf in pdfs:
         st = stem_of(pdf)
@@ -1607,7 +2399,7 @@ def run_building(root, b):
             continue
         need = list(TB_LABELS)
         empty = [k for k in need if not (tb.get(k) or '').strip()]
-        sm = re.match(r'^(\d+) of (\d+)$', tb.get('SHEET') or '')
+        sm = re.match(sheet_counter_re(anchored=True), tb.get('SHEET') or '')
         if sm and not (1 <= int(sm.group(1)) <= int(sm.group(2))):
             empty.append('SHEET(i>n)')
         if sm is None and 'SHEET' not in empty:
@@ -1631,11 +2423,12 @@ def run_building(root, b):
         mn = min(s for _, s in pg['words'])
         # Fix round F3 - a sheet stamping the legibility warning is a
         # mark-up on an issued sheet: FAIL it whatever the measured size.
-        st = re.search(r'PERHATIAN:\s*label tercetak\s*([\d.]+)\s*pt',
+        st = re.search(tok_regex(TOK['stampBelowMin'],
+                                 {'pt': r'([\d.]+)', 'min': r'[\d.]+'}),
                        pg['text'].replace('\n', ' '))
         if st:
             emit(5, 'FAIL', lab, f'sheet stamps the legibility warning '
-                 f'"label tercetak {st.group(1)} pt" (min {mn:.2f} pt)')
+                 f'"{st.group(0)}" (min {mn:.2f} pt)')
             continue
         small = sorted({(round(s, 2), -len(t), t) for t, s in pg['words']
                         if s < MIN_PT - 1e-6})
@@ -1655,7 +2448,7 @@ def run_building(root, b):
                 kt_hits[(stem_of(pdf), n)] = h
     for pg in pages:
         lab = f'{short(pg["stem"], project)} p{pg["page"]}'
-        m = re.search(r'PERHATIAN:\s*(\d+)\s*label bertumpuk',
+        m = re.search(tok_regex(TOK['stampOverlap'], {'n': r'(\d+)'}),
                       pg['text'].replace('\n', ' '))
         kh = kt_hits.get((pg['stem'], pg['page']))
         if kh:
@@ -1763,7 +2556,10 @@ def run_building(root, b):
     # colour and gated in the engine; multi-word codes are skipped.
     lines += ['', '## Item 9 - every legend code is printed on its sheet '
               '(scripted part)']
-    style = {'Normal', 'Essential', 'Source', 'Earth', 'Board'}
+    # Round N-2 - the codes print in the set's language (Indonesian on a
+    # bilingual set).
+    style = {'Normal', 'Essential', 'Source', 'Earth', 'Board',
+             'Esensial', 'Sumber', 'Pembumian', 'Panel'}
     for pg in pages:
         tl = pg['text'].splitlines()
         idx, on = [], False
@@ -1773,8 +2569,7 @@ def run_building(root, b):
                 on = True
                 continue
             if on:
-                if not st or st.startswith(tuple(TB_LABELS)) or \
-                        st.startswith('CLIENT'):
+                if not st or st.startswith(tuple(tb_labels())):
                     on = False
                     continue
                 idx.append(i)
@@ -1881,8 +2676,9 @@ def run_building(root, b):
             continue
         last = sp[-1]
         body = [l.strip() for l in last['text'].splitlines()
-                if l.strip() and not l.strip().startswith(tuple(TB_LABELS))
-                and not re.search(r'Page \d+ of \d+$', l.strip())
+                if l.strip() and not l.strip().startswith(tuple(tb_labels()))
+                and not re.search(r'(?:Page|Halaman) \d+ (?:of|dari) \d+$',
+                                  l.strip())
                 and not l.strip().startswith(('Tag ', 'CLIENT'))]
         lab = f'{short(st, project)} p{last["page"]}'
         if len(body) < 3:
@@ -2051,7 +2847,8 @@ def run_building(root, b):
             for n, pgp in enumerate(doc.pages, 1):
                 lab = f'{short(st, project)} p{n}'
                 txt = pdftext(pdf, n)
-                keyed = re.search(r'^\s*Essential - ', txt, re.M) is not None
+                keyed = re.search(r'^\s*' + re.escape(TOK['legendEssential'])
+                                  + ' - ', txt, re.M) is not None
                 drawn = bool(red_strokes(pgp))
                 if keyed and not drawn:
                     emit(9, 'FAIL', lab, 'legend keys "Essential" but no '
@@ -2068,7 +2865,8 @@ def run_building(root, b):
     ov = [f for f in pdfs if stem_of(f).endswith('-electrical-overview-sld')]
     if pol and ov:
         t5 = pdftext(pol[0]).replace('\n', ' ')
-        m = re.search(r'Essential bus\s+(?:demand\s+)?([\d.]+) kVA', t5)
+        m = re.search(re.escape(TOK['essentialBus']) + r'\s+(?:'
+                      + re.escape(TOK['demandWord']) + r'\s+)?([\d.]+) kVA', t5)
         if not m:
             emit(24, 'N-A', 'E-501', 'no essential bus on the power one-line')
         else:
@@ -2079,7 +2877,8 @@ def run_building(root, b):
             want = float(m.group(1))
             ok = any(abs(k - want) < 1e-6 for k in kvas) or \
                 (kvas and abs(sum(kvas) - want) < 0.051)
-            basis = re.search(r'genset basis ([\d.]+) kVA', t5)
+            basis = re.search(re.escape(TOK['gensetBasis'])
+                              + r' ([\d.]+) kVA', t5)
             emit(24, 'PASS' if ok else 'FAIL', 'E-501 vs E-301',
                  f'E-501 essential bus demand {want:g} kVA; E-301 essential '
                  f'board(s) {kvas}'
@@ -2149,7 +2948,7 @@ def run_building(root, b):
         if not re.search(r'-plan-\d+-.+-detail(-\d+)?$', pg['stem']):
             continue
         flat = pg['text'].replace('\n', ' ')
-        if 'TIPIKAL' not in flat:
+        if TOK['typical'] not in flat:
             continue
         lab = f'{short(pg["stem"], project)} p{pg["page"]}'
         lv = sorted(set(re.findall(
@@ -2160,7 +2959,7 @@ def run_building(root, b):
             bad.append('floor-specific tags ' + ', '.join(lv[:5]))
         if re.search(r'FFL [+-]\d', flat):
             bad.append('prints a single floor FFL')
-        if 'TIPIKAL: n = ' not in flat:
+        if TOK['typicalNote'] not in flat:
             bad.append('no TIPIKAL n note')
         emit(14, 'FAIL' if bad else 'PASS', lab,
              '; '.join(bad) if bad else 'tags -Ln + TIPIKAL note, no FFL')
@@ -2170,19 +2969,24 @@ def run_building(root, b):
     # names the pipe it continues.
     lines += ['', '## Item 18 - PLANT pages: plant duty + continuation tags']
     for pg in pages:
-        if not pg['stem'].endswith('-riser-sld') or ' - PLANT' not in \
-                pg['text']:
+        if not pg['stem'].endswith('-riser-sld') or \
+                TOK['plantSuffix'] not in pg['text']:
             continue
         lab = f'{short(pg["stem"], project)} p{pg["page"]}'
         tl = [l.strip() for l in pg['text'].splitlines()]
         bad = []
         for l in tl:
-            for m in re.finditer(r'\b((?:P|HWP)-\d+) Pump · ([^P]*?)'
+            for m in re.finditer(r'\b((?:P|HWP)-\d+) '
+                                 + re.escape(TOK['pumpWord'])
+                                 + r' · ([^P]*?)'
                                  r'(?=(?:\s(?:P|HWP|TK)-\d+ )|$)', l):
                 d = m.group(2)
                 if not re.search(r'Q [\d.]+ L/s · H [\d.]+ m · [\d.]+ kW', d):
                     bad.append(f'{m.group(1)} "{d.strip()[:30]}"')
-            for m in re.finditer(r'\b(TK-\d+) [A-Za-z ]*tank(?: · (\S+))?', l):
+            tanks = '|'.join(re.escape(n) for n in
+                             sorted(TOK['tankNames'], key=len, reverse=True))
+            for m in re.finditer(r'\b(TK-\d+) (?:' + tanks
+                                 + r')(?: · (\S+))?', l):
                 if not m.group(2):
                     bad.append(f'{m.group(1)} no capacity')
             if l.startswith('LANJUTAN DARI') and \
@@ -2217,7 +3021,8 @@ def run_building(root, b):
                 ls = [l.strip() for l in t.splitlines()]
                 return (sum(1 for l in ls if re.match(r'^\d+A \dP · ', l))
                         + sum(int(m.group(1)) - 1 for l in ls for m in
-                              [re.match(r'^\S+\.\.\S+ \(TIPIKAL x(\d+)\)$',
+                              [re.match(r'^\S+\.\.\S+ \((?:TIPIKAL|TYPICAL) '
+                                        r'x(\d+)\)$',
                                         l)] if m))
             cnt = [nboards(q['text']) for q in chunk]
             full = max(cnt)
@@ -2225,7 +3030,7 @@ def run_building(root, b):
             # genset) is width-bound by the spine: it is filled first-fit and
             # judged on the pages without it.
             def spine(q):
-                return re.search(r'\b(PLN|GENSET|TRANSFORMER)\b',
+                return re.search(r'\b(PLN|GENSET|TRANSFORMER|TRAFO)\b',
                                  q['text']) is not None
             free = [c for q, c in zip(chunk, cnt) if not spine(q)]
             full = max(free) if free else full
@@ -2265,9 +3070,11 @@ def run_building(root, b):
     lines += ['', '## Item 21 - panel-schedule TOTAL = sum of the DAYA rows '
               '(E-201 / E-601)']
     row_re = re.compile(r'^W(\d+)\s.*?\s(\d{1,3}(?:\.\d{3})*) WATT\b')
-    tot_re = re.compile(r'^TOTAL(?: \(W1-W(\d+)(?:, LEMBAR / SHEETS '
-                        r'(\d+)-(\d+))?\))?\s+(.*)$')
-    con_re = re.compile(r'TERPASANG / CONNECTED (\d{1,3}(?:\.\d{3})*) WATT')
+    tot_re = re.compile('^' + re.escape(TOK['totalWord'])
+                        + r'(?: \(W1-W(\d+)(?:, ' + re.escape(TOK['sheets'])
+                        + r' (\d+)-(\d+))?\))?\s+(.*)$')
+    con_re = re.compile(re.escape(TOK['connected'])
+                        + r' (\d{1,3}(?:\.\d{3})*) WATT')
     for pdf in pdfs:
         st = stem_of(pdf)
         if not (st.endswith('-electrical-sld') or
@@ -2425,6 +3232,34 @@ def run_building(root, b):
             f'"{v or "(none)"}" on {len(w)} ({", ".join(w[:3])})'
             for v, w in revs.items()))
 
+    # TB4 (consultant-draft round N-4b) - a set's title blocks print their
+    # row labels in ONE language (bilingual: Indonesian): every parsed block
+    # reads the set's PROJECT label, and no line of a title-block page starts
+    # with a label of the other language (`titleBlockOther`, the labels that
+    # differ between the languages).
+    lines += ['', '## TB4 - title-block labels in one language per set']
+    other = TOK.get('titleBlockOther', {})
+    bad_tb4 = []
+    for pg in tbs:
+        heads = [l.strip() for l in pg['text'].splitlines()]
+        # A label is followed by its value; only a sign-off cell may print
+        # its label alone (blank), and a wrapped TITLE line ('... COVER' /
+        # 'SHEET') is a value, never a label.
+        bare = {other[k] for k in ('DRAWN', 'CHECKED', 'APPROVED')
+                if k in other}
+        hit = sorted({o for o in other.values() for h in heads
+                      if h.startswith(o + ' ') or (h == o and o in bare)})
+        if hit:
+            bad_tb4.append(f'{short(pg["stem"], project)} p{pg["page"]}: '
+                           + ', '.join(hit[:4]))
+    if not tbs:
+        emit('TB4', 'N-A', 'title blocks', 'no title block parsed')
+    else:
+        emit('TB4', 'FAIL' if bad_tb4 else 'PASS', 'title blocks',
+             '; '.join(bad_tb4[:6]) if bad_tb4 else
+             f'{len(tbs)} title blocks in one language '
+             f'("{tb_label("PROJECT")}")')
+
     # LW1 (consultant-draft round B) — every non-grey stroke on a plan sheet
     # (mechanical plan, its DETAIL sheets, the electrical layout) takes one
     # of the five named pens (`line_weights.dart`): 0.50 / 0.35 / 0.25 /
@@ -2490,15 +3325,196 @@ def run_building(root, b):
             emit('BG1', 'PASS', lab, f'PDF {n_pdf} strokes <= {widest:.2f} '
                  f'pt, DXF {n_dxf} G-ANNO-UNDR entities')
 
+    # BG2 (consultant-draft round O) — the GENERATED architectural
+    # background of a reference building, against the manifest the export
+    # writes (`BACKGROUND.json`; the exact geometry is tested in Dart on the
+    # generated model). Per listed sheet, on its mechanical plan and (when
+    # the floor has one) its electrical layout:
+    #   a  presence: grey background strokes in the PDF AND G-ANNO-UNDR
+    #      entities in the DXF twin (FAIL where BG1 would say N-A);
+    #   b  weight: each count is at least half the manifest's entity count
+    #      (the writers clip, knock out and chord, so a floor, not equality);
+    #   c  containment: no background stroke end outside the viewport;
+    #   e  lettering: every room name the manifest lists is MEASURED on the
+    #      issued strokes (DXF twin: exact world mm; PDF: page points) and
+    #      prints >= BG2_MIN_NAME_MM high;
+    #   f  electrical layouts cut the background away under their tags
+    #      (round O fix): FAIL when a background stroke crosses a word;
+    #   g  whole names: a name prints all of its strokes or (an electrical
+    #      part plan that cuts it away) none - FAIL on a fragment.
+    # d  coverage, one line per building: sheets with a background on their
+    #    mechanical plan / sheets listed.
+    # Detail sheets of a building with a manifest: PASS with grey strokes in
+    # both formats, N-A with none in either, FAIL with one format only.
+    lines += ['', '## BG2 - generated architectural background (round O)']
+    man_path = os.path.join(bdir, 'BACKGROUND.json')
+    if not os.path.exists(man_path):
+        emit('BG2', 'N-A', os.path.basename(bdir), 'no BACKGROUND.json (exported without '
+             'backgrounds)')
+    else:
+        with open(man_path, encoding='utf-8') as f:
+            man = json.load(f)
+        covered = 0
+        for sh_ in man['sheets']:
+            i = sh_['index']
+            for kind in ('plan', 'elec-plan'):
+                hit = [f for f in pdfs if re.search(
+                    r'^%s-%s-%d-[^/]*\.pdf$' % (re.escape(project), kind, i),
+                    os.path.basename(f)) and
+                    '-detail' not in os.path.basename(f)]
+                if not hit:
+                    if kind == 'plan':
+                        emit('BG2', 'FAIL', f'{sh_["name"]}',
+                             'a: no mechanical plan PDF for the listed sheet')
+                    continue
+                pdf = hit[0]
+                lab = short(stem_of(pdf), project)
+                dxf = os.path.splitext(pdf)[0] + '.dxf'
+                n_dxf = (dxf_layer_entity_count(dxf, 'G-ANNO-UNDR')
+                         if os.path.exists(dxf) else 0)
+                with pdfplumber.open(pdf) as doc:
+                    pg = doc.pages[0]
+                    bg = _bg_strokes(pg)
+                    vp = _plan_viewport(pg)
+                    words = pg.extract_words() if kind == 'elec-plan' else []
+                n_pdf = len(bg)
+                if not n_pdf or not n_dxf:
+                    emit('BG2', 'FAIL', lab, f'a: PDF {n_pdf} background '
+                         f'strokes, DXF {n_dxf} G-ANNO-UNDR entities')
+                    continue
+                if kind == 'plan':
+                    covered += 1
+                emit('BG2', 'PASS', lab, f'a: PDF {n_pdf} background strokes, '
+                     f'DXF {n_dxf} G-ANNO-UNDR entities')
+                floor_ = sh_['entities'] / 2.0
+                emit('BG2', 'PASS' if n_pdf >= floor_ and n_dxf >= floor_
+                     else 'FAIL', lab,
+                     f'b: PDF {n_pdf} / DXF {n_dxf} vs {sh_["entities"]} '
+                     'generated entities (each >= half)')
+                if vp is None:
+                    emit('BG2', 'N-A', lab, 'c: no sheet frame')
+                else:
+                    fx0, fy0, fx1, fy1, vx1 = vp
+                    out_ = sum(1 for (x1, y1, x2, y2) in bg
+                               if min(x1, x2) < fx0 - 0.5 or
+                               max(x1, x2) > vx1 + 0.5 or
+                               min(y1, y2) < fy0 - 0.5 or
+                               max(y1, y2) > fy1 + 0.5)
+                    emit('BG2', 'FAIL' if out_ else 'PASS', lab,
+                         f'c: {out_} background strokes outside the viewport')
+                if sh_.get('labels'):
+                    tb = title_block(pdftext(pdf, 1)) or {}
+                    m = re.match(r'1\s*:\s*(\d+)', tb.get('SCALE') or '')
+                    if not m:
+                        emit('BG2', 'N-A', lab, 'e: no 1 : n scale')
+                    else:
+                        # The DXF twin is world millimetres (X = x px x
+                        # mm/px, Y = -y px x mm/px): a name's strokes are
+                        # read at its own box; the PDF through the offset
+                        # its background strokes share with the DXF's.
+                        n_ = int(m.group(1))
+                        mmpx = man['metersPerPixel'] * 1000.0
+                        dl = [(a / mmpx, -b_ / mmpx, c_ / mmpx, -d_ / mmpx)
+                              for (a, b_, c_, d_)
+                              in dxf_layer_lines(dxf, 'G-ANNO-UNDR')]
+                        k_ = mmpx / n_ * 72.0 / 25.4
+                        off = _pdf_offset(dl, bg, k_)
+                        pl = ([] if off is None else
+                              [((x1 - off[0]) / k_, (y1 - off[1]) / k_,
+                                (x2 - off[0]) / k_, (y2 - off[1]) / k_)
+                               for (x1, y1, x2, y2) in bg])
+                        low, cut, whole, gone = None, [], 0, 0
+                        for lb in sh_['labels']:
+                            pad = 0.02 * lb['heightPx'] + 0.05
+                            box = (lb['cx'] - lb['widthPx'] / 2 - pad,
+                                   lb['cy'] - lb['heightPx'] / 2 - pad,
+                                   lb['cx'] + lb['widthPx'] / 2 + pad,
+                                   lb['cy'] + lb['heightPx'] / 2 + pad)
+                            shares = []
+                            for fmt, segs in (('DXF', dl), ('PDF', pl)):
+                                if fmt == 'PDF' and off is None:
+                                    continue
+                                tot, hgt = _name_strokes(segs, box)
+                                share = tot / lb['strokePx']
+                                shares.append(share)
+                                if share >= BG2_NAME_WHOLE:
+                                    mm_ = hgt * mmpx / n_
+                                    low = mm_ if low is None else min(low, mm_)
+                                elif share > 0.005:
+                                    cut.append(f'"{lb["text"]}" {fmt} '
+                                               f'{share * 100:.0f} %')
+                            if shares and all(v >= BG2_NAME_WHOLE
+                                              for v in shares):
+                                whole += 1
+                            elif shares and all(v <= 0.005 for v in shares):
+                                gone += 1
+                        if off is None:
+                            emit('BG2', 'FAIL', lab, 'e: the PDF background '
+                                 'does not register on its DXF twin')
+                        if low is not None:
+                            emit('BG2', 'PASS' if low >= BG2_MIN_NAME_MM -
+                                 BG2_NAME_TOL_MM else 'FAIL', lab,
+                                 f'e: room names measure {low:.2f} mm high at '
+                                 f'1 : {n_} (>= {BG2_MIN_NAME_MM} mm)')
+                        # A mechanical plan draws the whole window, so
+                        # every listed name prints; an electrical part plan
+                        # may cut a name away whole.
+                        missing = gone if kind == 'plan' else 0
+                        emit('BG2', 'FAIL' if cut or missing else 'PASS', lab,
+                             f'g: {whole} / {len(sh_["labels"])} room names '
+                             f'print whole, {gone} not at all, {len(cut)} cut'
+                             + (': ' + '; '.join(cut[:4]) if cut else ''))
+                if kind == 'elec-plan':
+                    crossed = 0
+                    for (x1, y1, x2, y2) in bg:
+                        lo_x, hi_x = min(x1, x2), max(x1, x2)
+                        lo_y, hi_y = min(y1, y2), max(y1, y2)
+                        if vp is not None and lo_x > vp[4]:
+                            continue
+                        if any(lo_x < w_['x1'] and hi_x > w_['x0'] and
+                               lo_y < w_['bottom'] and hi_y > w_['top']
+                               for w_ in words
+                               if vp is None or w_['x1'] < vp[4]):
+                            crossed += 1
+                    emit('BG2', 'FAIL' if crossed else 'PASS', lab,
+                         f'f: {crossed} background strokes cross a word '
+                         '(the layout cuts the background under its tags)')
+        emit('BG2', 'PASS' if covered == len(man['sheets']) else 'FAIL',
+             os.path.basename(bdir),
+             f'd: {covered} / {len(man["sheets"])} listed sheets print the '
+             'background on their plan')
+        for pdf in sorted(f for f in pdfs
+                          if re.search(r'-detail(-\d+)?\.pdf$', f)):
+            lab = short(stem_of(pdf), project)
+            dxf = os.path.splitext(pdf)[0] + '.dxf'
+            n_dxf = (dxf_layer_entity_count(dxf, 'G-ANNO-UNDR')
+                     if os.path.exists(dxf) else 0)
+            with pdfplumber.open(pdf) as doc:
+                n_pdf = sum(len(_bg_strokes(pg)) for pg in doc.pages)
+            if not n_pdf and not n_dxf:
+                emit('BG2', 'N-A', lab, 'detail: no background stroke in '
+                     'its windows')
+            else:
+                emit('BG2', 'PASS' if n_pdf and n_dxf else 'FAIL', lab,
+                     f'detail: PDF {n_pdf} background strokes, DXF {n_dxf} '
+                     'G-ANNO-UNDR entities')
+
     # TB3 (consultant-draft round F) — no title-block / revision TEXT of a
     # DXF twin runs past its cell's right rule (the plan DXF block once
     # printed the PDF-wrapped identity lines in a cell half as wide).
     lines += ['', '## TB3 - DXF title-block text stays inside its cells']
+    # Round P fix (2026-11-28) - the SLD-family DXFs too (risers, single-
+    # lines, the typical details): their model-space title box is drawn on
+    # the `E-` / `M-` / `F-FRAME` layer, its title once printed unwrapped
+    # past the box.
     for dxf in sorted(glob.glob(os.path.join(bdir, '*.dxf'))):
         lab = short(stem_of(dxf), project)
         bad, n = dxf_title_block_overruns(dxf)
+        for fl in ('E-FRAME', 'M-FRAME', 'F-FRAME'):
+            b2, n2 = dxf_title_block_overruns(dxf, layer=fl)
+            bad, n = bad + b2, n + n2
         if not n:
-            emit('TB3', 'N-A', lab, 'no G-ANNO-TTLB text')
+            emit('TB3', 'N-A', lab, 'no title-block text')
         elif bad:
             emit('TB3', 'FAIL', lab, '; '.join(
                 f'"{t}" +{o:.1f} h' for t, o in bad[:4]))
@@ -2601,6 +3617,48 @@ def run_building(root, b):
             emit('L1', 'FAIL', code, 'keyed in a plan legend but no run in '
                  'the plan set prints it inline')
 
+    # SQ1 (round L-9) — no off-square run on an issued reference plan: every
+    # run stroke (a run pen, >= 0.7 pt, in a service colour) of at least
+    # 6 paper mm lies on an axis or a 45-degree diagonal (within 0.5
+    # degrees). Shorter strokes are symbol parts and flow chevrons. The
+    # reference buildings are square drawings (docs/REFERENCE-BUILDINGS.md
+    # "Square layouts"); a project plan is judged by the Review issue
+    # `runs-off-square` instead.
+    lines += ['', '## SQ1 - no off-square run on an issued plan']
+    sq_min = 6 * 72 / 25.4
+    for pdf in plan_pdfs:
+        sq_stem = short(stem_of(pdf), project)
+        with pdfplumber.open(pdf) as doc:
+            for sq_pi, sq_pg in enumerate(doc.pages, 1):
+                sq_runs, sq_bad = 0, []
+                for (x1, y1, x2, y2, w, col) in _page_lines(sq_pg):
+                    if w < 0.7 or not isinstance(col, (list, tuple)) or \
+                            len(col) != 3:
+                        continue
+                    if not any(all(abs(a - b) < 0.01 for a, b in zip(col, rgb))
+                               for rgb in svc_rgb.values()):
+                        continue
+                    ln = ((x2 - x1) ** 2 + (y2 - y1) ** 2) ** 0.5
+                    if ln < sq_min:
+                        continue
+                    sq_runs += 1
+                    ang = math.degrees(math.atan2(y2 - y1, x2 - x1)) % 45
+                    off = min(ang, 45 - ang)
+                    if off > 0.5:
+                        sq_bad.append((off, x1, y1, x2, y2))
+                sq_at = f'{sq_stem} p{sq_pi}'
+                if not sq_runs:
+                    emit('SQ1', 'N-A', sq_at, 'no run stroke of 6 mm or more')
+                elif sq_bad:
+                    o, x1, y1, x2, y2 = max(sq_bad)
+                    emit('SQ1', 'FAIL', sq_at,
+                         f'{len(sq_bad)} of {sq_runs} run stroke(s) off square '
+                         f'(worst {o:.1f} deg off at ({x1:.0f}, {y1:.0f}) - '
+                         f'({x2:.0f}, {y2:.0f}))')
+                else:
+                    emit('SQ1', 'PASS', sq_at,
+                         f'{sq_runs} run stroke(s), all on an axis or 45 deg')
+
     # TX1 (consultant-draft round G) — the set speaks ONE drawing language:
     # the language is read off the set (a bilingual header 'ID / EN' ⇒
     # bilingual, else the side printed); every known header prints in that
@@ -2633,6 +3691,14 @@ def run_building(root, b):
         # A header wrapped after its ' / ' (a long title in the title-block
         # cell) reads as one line.
         t = '\n'.join(sheet_text[st])
+        # Consultant-draft round M — a long title wrapped over several lines
+        # of the title-block cell (between the TITLE and DWG NO labels) reads
+        # as one line.
+        tl_, dn_ = tb_label('TITLE'), tb_label('DWG NO')
+        t = re.sub(rf'(?m)^{re.escape(tl_)}\n((?:.+\n){{2,}}?)'
+                   rf'(?={re.escape(dn_)}\b)',
+                   lambda m: tl_ + '\n' + ' '.join(m.group(1).split()) + '\n',
+                   t)
         t = re.sub(r'\s*\n\s*(?=[/&] )', ' ', t)
         t = re.sub(r'(?<=[/&])\s*\n\s*', ' ', t)
         bad = []
@@ -2644,7 +3710,9 @@ def run_building(root, b):
             for ln in t.splitlines():
                 # The title-block field labels are the row keys (English on
                 # a bilingual set, by design) — not headers.
-                if re.match(r'^(SCALE|PROJECT|TITLE|DATE)\b', ln):
+                if re.match(r'^(' + '|'.join(re.escape(tb_label(k)) for k in
+                                             ('SCALE', 'PROJECT', 'TITLE',
+                                              'DATE')) + r')\b', ln):
                     continue
                 pi, pe = word(i, ln), word(e, ln)
                 if lang == 'bilingual' and pe >= 0 and not (
@@ -2679,6 +3747,40 @@ def run_building(root, b):
         else:
             emit('TX1', 'PASS', lab, f'{lang}; titles upper-case')
 
+    # TX2 (consultant-draft round N-2) — no residual word of the OTHER
+    # language on the electrical single-line family (E-201 detail, E-301
+    # overview, E-401 riser, E-501 power one-line, E-601 panel schedules):
+    # their body text prints one language (Indonesian on a bilingual set),
+    # so an English phrase the builders composed before round N-2 must not
+    # appear on a bilingual / Indonesian set, nor an Indonesian one on an
+    # English set. The lexicon grows with each language stage; title-block
+    # rows (project data) are skipped.
+    lines += ['', '## TX2 - no residual word of the other language '
+              '(electrical single-line family)']
+    tx2_stems = ('-electrical-sld', '-electrical-overview-sld',
+                 '-electrical-riser', '-electrical-power-one-line',
+                 '-panel-schedules')
+    tb_keys = tuple(tb_label(k) for k in TB_LABELS + TB_OPTIONAL)
+    for st in sorted(sheet_text):
+        if not st.endswith(tx2_stems):
+            continue
+        lab = short(st, project)
+        lex = TX2_ENGLISH if lang in ('bilingual', 'id') else TX2_INDONESIAN
+        hits = []
+        for ln in '\n'.join(sheet_text[st]).splitlines():
+            if ln.strip().startswith(tb_keys):
+                continue
+            for w in lex:
+                if re.search(r'(?<![A-Za-z])' + re.escape(w) +
+                             r'(?![A-Za-z])', ln):
+                    hits.append(f'"{w}" in "{ln.strip()[:60]}"')
+        if hits:
+            emit('TX2', 'FAIL', lab, '; '.join(sorted(set(hits))[:4]))
+        else:
+            emit('TX2', 'PASS', lab, f'{lang}: no residual '
+                 f'{"English" if lang != "en" else "Indonesian"} word '
+                 f'({len(lex)} checked)')
+
     # SF1 (consultant-draft round H) — sheet fill: on every issued plan and
     # electrical layout the drawing's stroked extent fills at least
     # SF1_MIN_FILL of the viewport (the frame left of the right-hand strip)
@@ -2696,19 +3798,12 @@ def run_building(root, b):
         lab = short(stem_of(pdf), project)
         with pdfplumber.open(pdf) as doc:
             pg = doc.pages[0]
-            W, H = float(pg.width), float(pg.height)
             segs = _page_lines(pg)
-            heavy = [sg for sg in segs if sg[4] >= 1.3 and
-                     max(abs(sg[2] - sg[0]), abs(sg[3] - sg[1])) >
-                     0.5 * min(W, H)]
-            if not heavy:
+            vp = _plan_viewport(pg)
+            if vp is None:
                 emit('SF1', 'N-A', lab, 'no sheet frame')
                 continue
-            fx0 = min(min(sg[0], sg[2]) for sg in heavy)
-            fx1 = max(max(sg[0], sg[2]) for sg in heavy)
-            fy0 = min(min(sg[1], sg[3]) for sg in heavy)
-            fy1 = max(max(sg[1], sg[3]) for sg in heavy)
-            vx1 = fx1 - SF1_STRIP_W - SF1_STRIP_GAP
+            fx0, fy0, fx1, fy1, vx1 = vp
             pts = []
             for (x1, y1, x2, y2, w, col) in segs:
                 # The drawing's own strokes: pipework / glyphs (>= the
@@ -2743,6 +3838,124 @@ def run_building(root, b):
                 emit('SF1', 'PASS', lab, f'1 : 50 (fill {fill:.2f})')
             else:
                 emit('SF1', 'FAIL', lab, f'fill {fill:.2f} at 1 : {n}')
+            # FM1 (round L fix 2) — no run or symbol on the sheet border:
+            # every drawing stroke (the pipework / symbol pens; not the
+            # frame, not text) keeps FM1_MIN_MM from the frame and from the
+            # right-hand strip. The fit reserves 7.5 mm round the node
+            # extent; a symbol reaches about 2.5 mm past its node.
+            ink = []
+            for (x1, y1, x2, y2, w, col) in segs:
+                grey = (isinstance(col, (list, tuple)) and len(col) == 3 and
+                        max(col) - min(col) < 0.02 and 0.5 < col[0] < 0.8)
+                black = (not isinstance(col, (list, tuple)) or
+                         max(col) < 0.05)
+                if w < 0.6 or grey or black:
+                    continue
+                if max(x1, x2) < vx1 + 0.5:
+                    ink += [(x1, y1), (x2, y2)]
+            if not ink:
+                emit('FM1', 'N-A', lab, 'no coloured linework')
+            else:
+                gap = min(min(p[0] for p in ink) - fx0,
+                          vx1 - max(p[0] for p in ink),
+                          min(p[1] for p in ink) - fy0,
+                          fy1 - max(p[1] for p in ink)) * 25.4 / 72
+                emit('FM1', 'PASS' if gap >= FM1_MIN_MM else 'FAIL', lab,
+                     f'linework {gap:.1f} mm from the frame / strip '
+                     f'(>= {FM1_MIN_MM:.0f} mm)')
+
+    # NA1 / LG1 (consultant-draft round N-7, PDF only) — on every issued
+    # plan and electrical layout (the SF1 pages) the north arrow stands in
+    # the right-hand strip: its ANY-bearing box (the shaft's centre, reach
+    # NA1_REACH: the tip, the 'N' offset and its glyph, `pdfNorthArrowBox`)
+    # is inside the frame and the strip. LG1: no glyph of the strip below
+    # the LEGEND heading (legend rows, notes, scale bar, title block)
+    # crosses the strip's left edge or the frame (a run = glyphs on one
+    # baseline, gaps < 6 pt).
+    lines += ['', '## NA1 - the north arrow inside the frame and the strip; '
+              'LG1 - no legend glyph across the strip or the frame']
+    for pdf in sf_pdfs:
+        lab = short(stem_of(pdf), project)
+        with pdfplumber.open(pdf) as doc:
+            pg = doc.pages[0]
+            vp = _plan_viewport(pg)
+            if vp is None:
+                emit('NA1', 'N-A', lab, 'no sheet frame')
+                continue
+            fx0, fy0, fx1, fy1, vx1 = vp
+            sx0 = fx1 - SF1_STRIP_W
+            # The arrow: a lone 9 pt 'N' (no glyph within 12 pt) and the
+            # black shaft of length 2 r with an end within r of it.
+            chars = pg.chars
+            arrows = []
+            for ch in chars:
+                if ch['text'] != 'N' or abs(true_size(ch) - 9) > 0.3:
+                    continue
+                cx = (ch['x0'] + ch['x1']) / 2
+                cy = (ch['top'] + ch['bottom']) / 2
+                if any(o is not ch and
+                       abs((o['x0'] + o['x1']) / 2 - cx) < 12 and
+                       abs((o['top'] + o['bottom']) / 2 - cy) < 12
+                       for o in chars):
+                    continue
+                for (x1, y1, x2, y2, w, col) in _page_lines(pg):
+                    ln = math.hypot(x2 - x1, y2 - y1)
+                    if abs(ln - 2 * NA1_R) > 0.5:
+                        continue
+                    if min(math.hypot(x1 - cx, y1 - cy),
+                           math.hypot(x2 - cx, y2 - cy)) < NA1_R:
+                        arrows.append(((x1 + x2) / 2, (y1 + y2) / 2))
+                        break
+            if not arrows:
+                emit('NA1', 'FAIL', lab, 'no north arrow found')
+            else:
+                bad = []
+                for (ax, ay) in arrows:
+                    bx0, bx1 = ax - NA1_REACH, ax + NA1_REACH
+                    by0, by1 = ay - NA1_REACH, ay + NA1_REACH
+                    if bx0 < sx0 - 0.5 or bx1 > fx1 + 0.5 or \
+                            by0 < fy0 - 0.5 or by1 > fy1 + 0.5:
+                        bad.append(f'box x {bx0:.1f}-{bx1:.1f} y {by0:.1f}-'
+                                   f'{by1:.1f} (strip {sx0:.1f}-{fx1:.1f}, '
+                                   f'frame top {fy0:.1f})')
+                emit('NA1', 'FAIL' if bad else 'PASS', lab,
+                     '; '.join(bad) if bad else
+                     f'{len(arrows)} arrow(s) inside the strip and frame')
+            heads = [w for w in pg.extract_words()
+                     if w['text'] in ('LEGEND', 'LEGENDA') and
+                     w['x0'] >= sx0 - 1]
+            if not heads:
+                emit('LG1', 'N-A', lab, 'no strip legend')
+                continue
+            top = min(h['top'] for h in heads) - 1
+            rows = defaultdict(list)
+            for ch in chars:
+                if ch['top'] < top or not ch['text'].strip():
+                    continue
+                rows[(round(ch['top'], 0), tuple(
+                    round(v, 3) for v in ch['matrix'][:4]))].append(ch)
+            bad, runs = [], 0
+            for _, chs in rows.items():
+                chs.sort(key=lambda c: c['x0'])
+                run = []
+                for ch in chs + [None]:
+                    if ch is not None and (not run or
+                                           ch['x0'] - run[-1]['x1'] <= 6):
+                        run.append(ch)
+                        continue
+                    if run and run[-1]['x1'] > sx0:
+                        runs += 1
+                        r0, r1 = run[0]['x0'], max(c['x1'] for c in run)
+                        if r0 < sx0 - 0.5 or r1 > fx1 + 0.5:
+                            bad.append(''.join(c['text'] for c in run))
+                    run = [ch] if ch is not None else []
+            if bad:
+                emit('LG1', 'FAIL', lab, f'{len(bad)} strip line(s) cross '
+                     'the strip or the frame: ' + '; '.join(
+                         f'"{b[:60]}"' for b in bad[:3]))
+            else:
+                emit('LG1', 'PASS', lab, f'{runs} strip line(s) inside the '
+                     'strip and frame')
 
     # U1 (consultant-draft round E) — no issued sheet prints a placement
     # to-do list: an unplaced panel / load is a typed design issue
@@ -2766,6 +3979,621 @@ def run_building(root, b):
                  ' + '.join(hits))
         else:
             emit('U1', 'PASS', lab, 'no unplaced list')
+
+    # RS1 / RS2 (consultant-draft round M) — one riser schematic per drawn
+    # SYSTEM. RS1: every service a plan legend keys is on its system's
+    # schematic, and no schematic prints a service code of another system.
+    # RS2: the Daftar Gambar's M-2nn rows, the riser files and their title
+    # blocks agree, each on its fixed slot with its system title, and no
+    # combined 'DIAGRAM RISER MEKANIKAL' sheet is in the package.
+    lines += ['', '## RS1 / RS2 - one riser schematic per system']
+    riser_files = {}
+    for st in sorted({pg['stem'] for pg in pages}):
+        m = RISER_FILE_RE.search(st)
+        if m:
+            riser_files[int(m.group(1))] = (st, m.group(2))
+    code_slot = {c: k for k, (_, cs, _) in RISER_SYSTEMS.items() for c in cs}
+    riser_codes = {}
+    for slot, (st, fcode) in sorted(riser_files.items()):
+        txt = ''.join(pg['text'] for pg in pages if pg['stem'] == st)
+        codes = set(re.findall(r'(?<![A-Z0-9])\d+-([A-Z]{1,2})-[A-Za-z]', txt))
+        codes |= set(re.findall(r'(?<![A-Z0-9-])([A-Z]{1,2})-R\d+', txt))
+        # Round M fix — a schematic duct tag carries its code (O500-SA,
+        # 1200x700-RA).
+        codes |= set(re.findall(
+            r'(?:\d+x\d+|\u00D8\d+)-([A-Z]{2})(?![A-Za-z])', txt))
+        codes &= set(code_slot)
+        riser_codes[slot] = codes
+        want_code, allowed, _ = RISER_SYSTEMS[slot]
+        foreign = sorted(codes - allowed)
+        lab = short(st, project)
+        if fcode != want_code:
+            emit('RS1', 'FAIL', lab, f'file code {fcode}, slot {slot} is '
+                 f'{want_code}')
+        elif foreign:
+            emit('RS1', 'FAIL', lab, 'prints foreign service code(s) ' +
+                 ', '.join(foreign))
+        else:
+            emit('RS1', 'PASS', lab, 'service codes printed: ' +
+                 (', '.join(sorted(codes)) or 'none (ducts / units)'))
+    for code in sorted(keyed):
+        slot = code_slot.get(code)
+        if slot is None:
+            continue
+        if slot not in riser_files:
+            emit('RS1', 'FAIL', code, 'keyed in a plan legend but '
+                 f'M-20{slot} is not issued')
+        elif code not in riser_codes[slot]:
+            # Round M fix — a schematic duct tag carries its code (O500-SA).
+            emit('RS1', 'FAIL', code, f'keyed in a plan legend but not on '
+                 f'{short(riser_files[slot][0], project)}')
+        else:
+            emit('RS1', 'PASS', code, 'on ' +
+                 short(riser_files[slot][0], project))
+    listed_m2 = sorted(nr for nr in listed
+                       if re.search(r'(^|-)M-20\d$', nr))
+    file_nums = []
+    for slot, (st, _) in sorted(riser_files.items()):
+        lab = short(st, project)
+        tbs = [pg['tb'] or {} for pg in pages if pg['stem'] == st]
+        nums = {tb.get('DWG NO') for tb in tbs}
+        titles = {norm_title(tb.get('TITLE')) for tb in tbs}
+        ok_titles = set()
+        for idn, en in RISER_SYSTEMS[slot][2]:
+            ok_titles |= {norm_title(f'{idn} / {en}'), norm_title(idn),
+                          norm_title(en)}
+        ev = []
+        if len(nums) != 1 or not re.search(rf'(^|-)M-20{slot}$',
+                                            next(iter(nums)) or ''):
+            ev.append(f'title-block number(s) {sorted(str(n) for n in nums)}'
+                      f', want M-20{slot}')
+        else:
+            file_nums.append(next(iter(nums)))
+        if not titles <= ok_titles:
+            ev.append(f'title(s) {sorted(str(t) for t in titles)} not the '
+                      "system's")
+        emit('RS2', 'FAIL' if ev else 'PASS', lab,
+             '; '.join(ev) or f'{next(iter(nums))}, system title on '
+             f'{len(tbs)} page(s)')
+    if sorted(file_nums) != listed_m2:
+        emit('RS2', 'FAIL', 'register', f'Daftar Gambar M-20n rows '
+             f'{listed_m2} vs riser files {sorted(file_nums)}')
+    else:
+        emit('RS2', 'PASS' if listed_m2 else 'N-A', 'register',
+             f'M-20n rows = riser files: {listed_m2}')
+    combined = [short(pg['stem'], project) for pg in pages
+                if (pg['stem'].endswith('-riser-sld')
+                    and not RISER_FILE_RE.search(pg['stem']))
+                or 'DIAGRAM RISER MEKANIKAL' in pg['text']
+                or 'MECHANICAL RISER' in pg['text']]
+    if combined:
+        emit('RS2', 'FAIL', 'combined riser', 'a combined mechanical riser '
+             'is in the package: ' + ', '.join(sorted(set(combined))))
+    else:
+        emit('RS2', 'PASS', 'combined riser', 'no combined mechanical riser '
+             'sheet in the package')
+
+    # RS3 (consultant-draft round M, S1) — on every riser schematic page each
+    # floor line carries its level name and FFL on BOTH sides: an FFL token
+    # on the left with the name token just above it, and an FFL token on the
+    # same baseline on the right with the name before it on that line (left /
+    # right halves of the FFL tokens' span; the drawing is centred).
+    lines += ['', '## RS3 - level name and FFL on both sides of every floor']
+    for slot, (st, _) in sorted(riser_files.items()):
+        pdf = os.path.join(bdir, st + '.pdf')
+        if not os.path.exists(pdf):
+            continue
+        lab = short(st, project)
+        bad, nlines = [], 0
+        with pdfplumber.open(pdf) as doc:
+            for pno, pg in enumerate(doc.pages, 1):
+                W = float(pg.width)
+                toks = []
+                for t, _, chs in _page_tokens(pg):
+                    toks.append((t, chs[0]['x0'], chs[-1]['x1'],
+                                 round(chs[0]['bottom'], 1),
+                                 true_size(chs[0])))
+                ffl = [x for x in toks if x[0] == 'FFL']
+                if not ffl:
+                    continue
+                # The drawing is centred on the page at its fitted scale:
+                # left / right are read against the FFL tokens' own span.
+                lo = min(x[1] for x in ffl)
+                hi = max(x[1] for x in ffl)
+                mid = (lo + hi) / 2
+                left = [x for x in ffl if x[1] < mid and hi - lo > W * 0.2]
+                right = [x for x in ffl if x[1] >= mid and hi - lo > W * 0.2]
+                for lt in left:
+                    nlines += 1
+                    y = lt[3]
+                    above = [x for x in toks if x[1] < lt[1] + 2 and
+                             x[1] > lt[1] - 2 and
+                             x[0] != 'FFL' and 0 < y - x[3] < 3.5 * lt[4]]
+                    rt = [x for x in right if abs(x[3] - y) < 1.5]
+                    named = rt and any(
+                        x[2] <= rt[0][1] + 0.5 and x[2] > rt[0][1] - 0.6 * W
+                        and abs(x[3] - y) < 1.5 and x[0] != 'FFL'
+                        for x in toks)
+                    if not above or not rt or not named:
+                        bad.append(f'p{pno} y{y:.0f}: ' +
+                                   ('no left name; ' if not above else '') +
+                                   ('no right FFL; ' if not rt else '') +
+                                   ('no right name' if rt and not named
+                                    else ''))
+                if len(right) > len(left):
+                    bad.append(f'p{pno}: {len(right) - len(left)} right FFL '
+                               'without a left one')
+        if bad:
+            emit('RS3', 'FAIL', lab, '; '.join(bad[:6]))
+        elif nlines == 0:
+            emit('RS3', 'N-A', lab, 'no floor line with an FFL')
+        else:
+            emit('RS3', 'PASS', lab, f'{nlines} level line(s) tagged on both '
+                 'sides')
+
+    # RS4 (consultant-draft round M, S2/S3) — riser ids in bubbles. Every
+    # riser id a plan prints (`CW-R1 · DN32`) is printed on its system's
+    # schematic (in a bubble, as a fallback text or in the key table); FAIL
+    # only when one is missing. Reported: the ids printed inside a circle,
+    # the ids printed as plain text (a run with no bubble slot) and the
+    # thick non-vertical strokes (jogged risers, drawn and counted).
+    lines += ['', '## RS4 - riser ids in bubbles']
+    plan_ids = set()
+    for pg in pages:
+        if re.search(r'-plan-\d+-', pg['stem']):
+            plan_ids |= set(re.findall(r'(?<![A-Z])([A-Z]{1,2}-R\d+)\s*·',
+                                       pg['text']))
+    for slot, (st, _) in sorted(riser_files.items()):
+        pdf = os.path.join(bdir, st + '.pdf')
+        if not os.path.exists(pdf):
+            continue
+        lab = short(st, project)
+        allowed = RISER_SYSTEMS[slot][1]
+        printed, bubbled, plain, jogs = set(), 0, 0, 0
+        overprints = []
+        with pdfplumber.open(pdf) as doc:
+            for pno, pg in enumerate(doc.pages, 1):
+                H = float(pg.height)
+                # A riser bubble is larger than a key circle (sized for its
+                # id at the 7 pt floor).
+                circles = page_circles(pg, maxd=90)
+                segs = _page_lines(pg)
+                wmax = max((sg[4] for sg in segs), default=0.0)
+                jogs += sum(1 for sg in segs
+                            if sg[4] >= 0.9 * wmax > 0 and
+                            abs(sg[2] - sg[0]) >= 0.5 and
+                            abs(sg[3] - sg[1]) < 0.5)
+                # RS5 (round M fix) — two riser strokes on one x over a
+                # shared height print as ONE line. Riser strokes are the
+                # heaviest SERVICE-coloured strokes (a grey / black frame or
+                # title-block rule is not a riser).
+                def _svc(col):
+                    return (isinstance(col, (list, tuple)) and len(col) == 3
+                            and max(col) - min(col) > 0.05)
+                rmax = max((sg[4] for sg in segs if _svc(sg[5])),
+                           default=0.0)
+                vert = sorted((round((sg[0] + sg[2]) / 2, 1),
+                               min(sg[1], sg[3]), max(sg[1], sg[3]))
+                              for sg in segs
+                              if _svc(sg[5]) and sg[4] >= 0.9 * rmax > 0 and
+                              abs(sg[2] - sg[0]) < 0.3 and
+                              abs(sg[3] - sg[1]) >= 0.5)
+                for a in range(len(vert)):
+                    for b in range(a + 1, len(vert)):
+                        if abs(vert[b][0] - vert[a][0]) >= 0.3:
+                            break
+                        if min(vert[a][2], vert[b][2]) - \
+                                max(vert[a][1], vert[b][1]) > 0.5:
+                            overprints.append(f'p{pno} x{vert[a][0]:.0f}')
+                for t, _, chs in _page_tokens(pg):
+                    if not re.fullmatch(r'[A-Z]{1,2}-R\d+', t):
+                        continue
+                    printed.add(t)
+                    qs = [glyph_quad(ch, H) for ch in chs]
+                    inside = any(all((x - cx) ** 2 + (y - cy) ** 2 < r * r
+                                     for q in qs for x, y in q)
+                                 for cx, cy, r in circles)
+                    if inside:
+                        bubbled += 1
+                    else:
+                        plain += 1
+        want = {i for i in plan_ids if i.split('-')[0] in allowed}
+        missing = sorted(want - printed)
+        detail = (f'{bubbled} id(s) in bubbles, {plain} as text, '
+                  f'{jogs} thick non-vertical stroke(s)')
+        if missing:
+            emit('RS4', 'FAIL', lab, 'plan riser id(s) not on the schematic: '
+                 + ', '.join(missing) + '; ' + detail)
+        else:
+            emit('RS4', 'PASS' if printed or want else 'N-A', lab, detail)
+        if overprints:
+            emit('RS5', 'FAIL', lab, 'riser strokes overprinting: ' +
+                 ', '.join(sorted(set(overprints))[:8]))
+        else:
+            emit('RS5', 'PASS', lab, 'no two riser strokes share a line')
+
+    # SY1 (consultant-draft round I) — every symbol kind a plan / detail /
+    # electrical layout draws (its DXF's `999 SYMBOL <key> <code>` comments,
+    # written from the ONE symbol table) has a legend row on that sheet
+    # (`999 LEGEND <key>`) and a row on G-003 (its code printed there; a zone
+    # break tank draws its tank's symbol and G-003 keys it BT).
+    lines += ['', '## SY1 - every drawn symbol kind is keyed (sheet + G-003)']
+    g003 = ''.join(p['text'] for p in pages
+                   if (p['tb'] or {}).get('DWG NO') == 'G-003')
+    g003_codes = set(re.findall(r'(?<![A-Za-z0-9-])([A-Z][A-Z0-9-]*)(?![A-Za-z0-9-])',
+                                g003))
+    for st in sorted({pg['stem'] for pg in pages}):
+        dxf = os.path.join(bdir, st + '.dxf')
+        if not os.path.exists(dxf):
+            continue
+        with open(dxf, errors='replace') as f:
+            raw = [l.rstrip('\r\n') for l in f]
+        drawn, legend = {}, set()
+        for i in range(0, len(raw) - 1):
+            if raw[i].strip() != '999':
+                continue
+            v = raw[i + 1].split()
+            if len(v) >= 3 and v[0] == 'SYMBOL':
+                drawn[v[1]] = v[2]
+            elif len(v) >= 2 and v[0] == 'LEGEND':
+                legend.add(v[1])
+        if not drawn:
+            continue
+        lab = short(st, project)
+        miss_sheet = sorted(k for k in drawn if k not in legend)
+        def on_g003(code):
+            if code in g003_codes:
+                return True
+            return code in ('GT', 'RT') and 'BT' in g003_codes
+        miss_g = sorted({c for c in drawn.values() if not on_g003(c)})
+        if miss_sheet or miss_g:
+            emit('SY1', 'FAIL', lab,
+                 'no sheet legend row: ' + (', '.join(miss_sheet) or '-') +
+                 '; not on G-003: ' + (', '.join(miss_g) or '-'))
+        else:
+            emit('SY1', 'PASS', lab,
+                 f'{len(drawn)} symbol kinds keyed on the sheet and G-003')
+
+    # ES1 (round K fix) — on an electrical layout no two device symbols
+    # print over each other: the boxes of the strokes after two
+    # `999 SYMBOL electrical.*` comments share less than a quarter of the
+    # smaller box in each direction (two motors on one spot read 'MM').
+    lines += ['', '## ES1 - electrical device symbols clear of each other']
+    for dxf in sorted(glob.glob(os.path.join(bdir, '*-elec-plan-*.dxf'))):
+        boxes = dxf_symbol_boxes(dxf, 'electrical.')
+        lab = short(stem_of(dxf), project)
+        if not boxes:
+            emit('ES1', 'N-A', lab, 'no device symbol drawn')
+            continue
+        hits = []
+        for a in range(len(boxes)):
+            for b in range(a + 1, len(boxes)):
+                ka, xa0, ya0, xa1, ya1 = boxes[a]
+                kb, xb0, yb0, xb1, yb1 = boxes[b]
+                ox = min(xa1, xb1) - max(xa0, xb0)
+                oy = min(ya1, yb1) - max(ya0, yb0)
+                wmin = min(xa1 - xa0, xb1 - xb0)
+                hmin = min(ya1 - ya0, yb1 - yb0)
+                if ox > 0.25 * wmin and oy > 0.25 * hmin:
+                    hits.append(f'{ka} / {kb} at ({xa0:.0f}, {ya0:.0f})')
+        emit('ES1', 'FAIL' if hits else 'PASS', lab,
+             '; '.join(hits[:4]) if hits else
+             f'{len(boxes)} device symbols, none over another')
+
+    # GN1 (consultant-draft round J) — the G-004 GENERAL NOTES sheet exists,
+    # is on the Daftar Gambar, and prints no text below the floor.
+    lines += ['', '## GN1 - G-004 general notes sheet']
+    gn = [p for p in pages if (p['tb'] or {}).get('DWG NO', '').endswith('G-004')]
+    if not gn:
+        emit('GN1', 'FAIL', 'G-004', 'no G-004 page in the set')
+    else:
+        nr = gn[0]['tb']['DWG NO']
+        if nr not in listed:
+            emit('GN1', 'FAIL', nr, 'not on the Daftar Gambar')
+        else:
+            emit('GN1', 'PASS', nr, f'listed as "{listed[nr]["title"]}"')
+        for p in gn:
+            lab = f'{short(p["stem"], project)} p{p["page"]}'
+            mn = min((s for _, s in p['words']), default=None)
+            if mn is None:
+                emit('GN1', 'FAIL', lab, 'no text')
+            elif mn < MIN_PT - 1e-6:
+                emit('GN1', 'FAIL', lab, f'min {mn:.2f} pt (< {MIN_PT:g} pt)')
+            elif 'CATATAN UMUM' not in p['text'] and \
+                    'GENERAL NOTES' not in p['text']:
+                emit('GN1', 'FAIL', lab, 'no CATATAN UMUM / GENERAL NOTES title')
+            else:
+                emit('GN1', 'PASS', lab, f'min {mn:.2f} pt')
+
+    # TD1 / TD2 (round P) - the typical installation details M-701 / E-701
+    # (`<stem>-mechanical-typical.pdf` / `-electrical-typical.pdf`, selected
+    # by name here only: no '-plan-' / '-detail' class ranges over them).
+    # TD1: the drawing is on the Daftar Gambar iff its file exists; every
+    #      caption has its bubble (detail numbers 1..n once each, the bare
+    #      sheet number under each); outside the title block / revision table
+    #      no digit prints but a bubble number, the bare sheet number, the
+    #      bare M-601 a pump refers to and the LEMBAR i DARI n counter (the
+    #      reference sets type no value); PDF strings == DXF strings is item
+    #      25's (SLD family) for E-701 and checked here for M-701.
+    # TD2: every non-grey stroke of the drawing area on the five pens; no
+    #      text below 7 pt.
+    lines += ['', '## TD1 / TD2 - typical installation details M-701 / E-701']
+    for kind, bare in (('mechanical', 'M-701'), ('electrical', 'E-701')):
+        tdf = [f for f in pdfs if stem_of(f).endswith(f'-{kind}-typical')]
+        on_list = [nr for nr in listed if nr == bare or nr.endswith('-' + bare)]
+        if not tdf and not on_list:
+            emit('TD1', 'N-A', bare, 'not issued (no file, no register row)')
+            continue
+        if bool(tdf) != bool(on_list):
+            emit('TD1', 'FAIL', bare, f'file {bool(tdf)} vs register '
+                 f'{bool(on_list)}')
+            continue
+        pdf = tdf[0]
+        lab = short(stem_of(pdf), project)
+        emit('TD1', 'PASS', bare, f'listed as "{listed[on_list[0]]["title"]}"'
+             ' and issued')
+        numbers, bares, stray, offpen, small, nstroke = [], 0, [], Counter(), \
+            [], 0
+        pdf_words = Counter()
+        with pdfplumber.open(pdf) as doc:
+            for n, pgp in enumerate(doc.pages, 1):
+                w, h = pgp.width, pgp.height
+                tb_x = w - 40 - 190 - 2  # title block + revision table column
+                words = pgp.extract_words(extra_attrs=['size'])
+                counter = [(wd['top'], wd['x0']) for wd in words
+                           if wd['text'] in ('LEMBAR', 'SHEET')
+                           and wd['top'] < h * 0.25]
+                # Round P fix - the page fills the frame and its cells sit
+                # beside the title block: the block is what lies in the
+                # block's column below the lowest caption (TANPA SKALA /
+                # NOT TO SCALE) printed IN that column.
+                foot = max((wd['top'] for wd in words
+                            if wd['text'] in ('TANPA', 'NOT')
+                            and wd['x0'] >= tb_x), default=h * 0.25) + 12
+                for wd in words:
+                    if not (wd['x0'] >= tb_x and wd['top'] > foot):
+                        pdf_words[wd['text']] += 1  # the drawing area
+                    if any(abs(wd['top'] - t) < 2 and wd['x0'] > x
+                           for t, x in counter):
+                        continue  # the LEMBAR i DARI n counter
+                    if wd['size'] < MIN_PT - 1e-6:
+                        small.append(f'p{n} "{wd["text"]}" {wd["size"]:.2f}')
+                    if wd['x0'] >= tb_x and wd['top'] > foot:
+                        continue  # title block + revision table (below)
+                    t = wd['text']
+                    if re.fullmatch(r'\d+', t):
+                        numbers.append(int(t))
+                    elif t == bare:
+                        bares += 1
+                    elif re.search(r'\d', t.replace('M-601', '')):
+                        stray.append(f'p{n} "{t}"')
+                for (x1, y1, x2, y2, lw, col) in _page_lines(pgp):
+                    if _grey(col):
+                        continue
+                    if max(abs(x2 - x1), abs(y2 - y1)) > 0.9 * min(w, h):
+                        continue  # the sheet frame
+                    if min(x1, x2) >= tb_x - 1 and min(y1, y2) > foot - 14:
+                        continue  # title-block chrome
+                    nstroke += 1
+                    if not any(abs(lw - q) <= 0.02 for q in LW_LADDER_PT):
+                        offpen[round(lw, 2)] += 1
+                for c in pgp.curves:
+                    if min(c['x0'], c['x1']) >= tb_x - 1 and \
+                            c['top'] > foot - 14:
+                        continue
+                    nstroke += 1
+                    lw = c.get('linewidth') or 0.0
+                    if not any(abs(lw - q) <= 0.02 for q in LW_LADDER_PT):
+                        offpen[round(lw, 2)] += 1
+        det = numbers
+        nd = len(det)
+        if sorted(det) != list(range(1, nd + 1)) or bares < nd or nd == 0:
+            emit('TD1', 'FAIL', lab, f'bubble numbers {sorted(det)}, '
+                 f'{bares} bare {bare}')
+        else:
+            emit('TD1', 'PASS', lab, f'{nd} details, each captioned with its '
+                 f'bubble over {bare}')
+        emit('TD1', 'FAIL' if stray else 'PASS', lab,
+             '; '.join(stray[:6]) if stray else
+             'no figure outside the bubbles, the counter and the title block')
+        # Round P fix - PDF strings == DXF strings, BOTH ways and for both
+        # drawings: the words of the drawing area (outside the title block)
+        # against the words of the DXF's non-frame TEXTs, as multisets.
+        dxf = pdf[:-4] + '.dxf'
+        if os.path.exists(dxf):
+            dxf_words = Counter(
+                w for t in dxf_strings_off_layers(dxf, ('-FRAME',))
+                for w in t.split())
+            miss_pdf = dxf_words - pdf_words
+            miss_dxf = pdf_words - dxf_words
+            emit('TD1', 'FAIL' if miss_pdf or miss_dxf else 'PASS',
+                 lab + ' (DXF)',
+                 ('DXF only: ' + ', '.join(sorted(miss_pdf)[:6]) +
+                  '; PDF only: ' + ', '.join(sorted(miss_dxf)[:6]))
+                 if miss_pdf or miss_dxf else
+                 f'{sum(pdf_words.values())} words alike in PDF and DXF')
+        else:
+            emit('TD1', 'FAIL', lab + ' (DXF)', 'no DXF twin')
+        emit('TD2', 'FAIL' if offpen else 'PASS', lab,
+             'off-ladder widths: ' + ', '.join(
+                 f'{k} pt x{v}' for k, v in sorted(offpen.items())[:8])
+             if offpen else f'{nstroke} strokes on the five pens')
+        emit('TD2', 'FAIL' if small else 'PASS', lab + ' (text)',
+             '; '.join(small[:6]) if small else f'no text below {MIN_PT:g} pt')
+
+    # GR1 / RM1 / DM1 (consultant-draft round K) — setting-out on the plan
+    # sheets (mechanical plan, its DETAIL sheets, the electrical layout).
+    # GR1: the PDF's grid bubbles (0.25-grey circles) carry the labels the
+    #      DXF twin's G-ANNO-GRID TEXTs carry, one bubble per G-ANNO-GRID
+    #      CIRCLE; the chain-dashed 0.55-grey lines are the DXF's G-ANNO-GRID
+    #      LINEs axis for axis (compared by distinct axis, never counted:
+    #      clipping under an annotation splits a line); every bubble stands
+    #      on its grid line and is touched by no glyph but its own label (a
+    #      label wider than its circle fails here); a PLAN's bubbles stand
+    #      outside the drawn linework; the labels are the building's
+    #      (`GRID.json`: a plan prints exactly its sheet's axes, a detail
+    #      sheet / electrical layout a subset — one label, one building line).
+    # RM1: every A-AREA-IDEN TEXT prints in the PDF; an area line reads
+    #      `24.0 m2`; nothing but the screened background prints over a room
+    #      label.
+    # DM1: every G-ANNO-DIMS TEXT is a whole millimetre figure; at most 24
+    #      per sheet; the PDF prints the same figures at the same rotation
+    #      (0 or 90); no figure is overprinted by another glyph, a coloured
+    #      stroke or a grid line; the building carries at least one figure.
+    lines += ['', '## GR1 / RM1 / DM1 - structural grid, room names, '
+              'setting-out dimensions (round K)']
+    grid_man = None
+    gm_path = os.path.join(bdir, 'GRID.json')
+    if os.path.exists(gm_path):
+        with open(gm_path, encoding='utf-8') as f:
+            grid_man = {sh_['index']: set(sh_['columns']) | set(sh_['rows'])
+                        for sh_ in json.load(f)['sheets']}
+    k_grids = k_rooms = k_dims = 0
+    for pdf in sorted(f for f in pdfs
+                      if re.search(r'-plan-\d+-', os.path.basename(f))):
+        st = stem_of(pdf)
+        lab = short(st, project)
+        dxf = os.path.splitext(pdf)[0] + '.dxf'
+        if not os.path.exists(dxf):
+            emit('GR1', 'N-A', lab, 'no DXF twin')
+            continue
+        kind = ('elec' if '-elec-plan-' in st else
+                'detail' if '-detail' in st else 'plan')
+        idx_ = int(re.search(r'-plan-(\d+)-', st).group(1))
+        want = grid_man.get(idx_, set()) if grid_man is not None else None
+        # GR1.
+        labels, axes, defects = grid_facts(pdf)
+        d_circ = dxf_layer_entities(dxf, 'G-ANNO-GRID', 'CIRCLE')
+        d_text = [e.get('1', '') for e in
+                  dxf_layer_entities(dxf, 'G-ANNO-GRID', 'TEXT')]
+        d_axes, d_lines = set(), []
+        for e in dxf_layer_entities(dxf, 'G-ANNO-GRID', 'LINE'):
+            x1, y1, x2, y2 = (float(e[k]) for k in ('10', '20', '11', '21'))
+            d_lines.append((x1, y1, x2, y2))
+            if abs(x1 - x2) < 1e-6:
+                d_axes.add(('x', round(x1, 2)))
+            elif abs(y1 - y2) < 1e-6:
+                d_axes.add(('y', round(y1, 2)))
+            else:
+                defects.append('DXF grid line that is not axis-aligned')
+        if not labels and not d_circ and not d_text and not d_lines:
+            if kind == 'plan' and want:
+                emit('GR1', 'FAIL', lab, 'the sheet has a grid '
+                     f'({len(want)} axes) and prints none')
+            else:
+                emit('GR1', 'N-A', lab, 'no grid on this sheet')
+        else:
+            k_grids += 1
+            if Counter(labels) != Counter(d_text):
+                defects.append(f'PDF bubble labels {sorted(labels)} != DXF '
+                               f'G-ANNO-GRID texts {sorted(d_text)}')
+            if len(labels) != len(d_circ):
+                defects.append(f'{len(labels)} PDF bubbles, {len(d_circ)} '
+                               'DXF G-ANNO-GRID circles')
+            if len(axes) != len(d_axes):
+                defects.append(f'{len(axes)} PDF grid axes, {len(d_axes)} '
+                               'DXF grid axes')
+            for e in d_circ:
+                cx, cy, r = float(e['10']), float(e['20']), float(e['40'])
+                tol = 0.05 * r
+                if not any((abs(x1 - x2) < 1e-6 and abs(x1 - cx) < tol) or
+                           (abs(y1 - y2) < 1e-6 and abs(y1 - cy) < tol)
+                           for x1, y1, x2, y2 in d_lines):
+                    defects.append('a DXF bubble with no grid line through '
+                                   'its centre')
+                    break
+            if kind == 'plan':
+                inside = grid_bubbles_outside_drawing(pdf)
+                if inside:
+                    defects.append('bubble(s) inside the drawn linework: ' +
+                                   ', '.join(inside[:8]))
+            if want is not None:
+                got = set(labels)
+                if kind == 'plan' and got != want:
+                    defects.append(f'labels {sorted(got)} != the sheet\'s '
+                                   f'grid {sorted(want)}')
+                elif not got <= want:
+                    defects.append(f'labels {sorted(got - want)} are not '
+                                   'axes of this sheet')
+            if defects:
+                emit('GR1', 'FAIL', lab, '; '.join(defects[:4]))
+            else:
+                emit('GR1', 'PASS', lab, f'{len(labels)} bubbles '
+                     f'({", ".join(sorted(set(labels), key=lambda t: (not t.isdigit(), len(t), t)))}), '
+                     f'{len(axes)} axes, PDF = DXF')
+        # RM1.
+        r_text = [e.get('1', '') for e in
+                  dxf_layer_entities(dxf, 'A-AREA-IDEN', 'TEXT')]
+        if r_text:
+            k_rooms += 1
+            bad_area = [t for t in r_text if re.search(r'\bm2$', t) and
+                        not re.fullmatch(r'\d+\.\d m2', t)]
+            missing, r_def = room_label_defects(pdf, r_text)
+            ev = []
+            if bad_area:
+                ev.append('area line(s) not `n.n m2`: ' + ', '.join(bad_area))
+            if missing:
+                ev.append('not in the PDF: ' + ', '.join(missing))
+            ev += r_def[:4]
+            if ev:
+                emit('RM1', 'FAIL', lab, '; '.join(ev))
+            else:
+                emit('RM1', 'PASS', lab, f'{len(r_text)} room-label lines, '
+                     'PDF = DXF, nothing over them')
+        # DM1.
+        d_dims = dxf_layer_entities(dxf, 'G-ANNO-DIMS', 'TEXT')
+        figs, d_def = dim_facts(pdf)
+        # Round K fix - the legend note prints exactly when a figure does,
+        # and the DXF states what the pass skipped (`999 SETTING-OUT`).
+        noted = bool(re.search(r'DIMENSISETTING-OUTDALAMmm|'
+                               r'SETTING-OUTDIMENSIONSINmm',
+                               nows(pdftext(pdf))))
+        so_skipped = dxf_setting_out_skipped(dxf)
+        if d_dims or figs:
+            k_dims += len(d_dims)
+            ev = []
+            bad = [e.get('1', '') for e in d_dims
+                   if not re.fullmatch(r'\d+', e.get('1', ''))]
+            if bad:
+                ev.append('figure(s) not whole mm: ' + ', '.join(bad[:6]))
+            if len(d_dims) > 24:
+                ev.append(f'{len(d_dims)} figures > 24')
+            d_multi = Counter((e.get('1', ''),
+                               int(round(float(e.get('50', 0) or 0))) % 360)
+                              for e in d_dims)
+            if d_multi != Counter(figs):
+                ev.append('PDF figures != DXF G-ANNO-DIMS: PDF only '
+                          f'{sorted((Counter(figs) - d_multi).elements())[:6]}'
+                          ', DXF only '
+                          f'{sorted((d_multi - Counter(figs)).elements())[:6]}')
+            ev += d_def[:4]
+            if not noted:
+                ev.append('figures printed without the setting-out note')
+            if ev:
+                emit('DM1', 'FAIL', lab, '; '.join(ev))
+            else:
+                rot = sum(1 for _, a in figs if a == 90)
+                emit('DM1', 'PASS', lab, f'{len(figs)} figures '
+                     f'({rot} at 90 deg), PDF = DXF, none overprinted'
+                     + (f'; {so_skipped} element(s) found no legal slot'
+                        if so_skipped else ''))
+        elif noted:
+            # Round K fix - the note promises figures: none printed.
+            emit('DM1', 'FAIL', lab, 'the setting-out note prints on a '
+                 'sheet that carries no setting-out figure')
+        elif so_skipped:
+            emit('DM1', 'N-A', lab, f'no figure placed: {so_skipped} '
+                 'element(s) found no legal slot (not dimensioned)')
+    blab = os.path.basename(bdir)
+    if grid_man is None:
+        emit('GR1', 'N-A', blab, 'no GRID.json (exported without a grid)')
+    else:
+        emit('GR1', 'PASS' if k_grids else 'FAIL', blab,
+             f'{k_grids} sheet(s) print the grid')
+        emit('DM1', 'PASS' if k_dims else 'FAIL', blab,
+             f'{k_dims} setting-out figure(s) in the set')
+    if not k_rooms:
+        emit('RM1', 'N-A', blab, 'no room label printed')
 
     # 24 — cross-document figures.
     lines += ['', '## Item 24 - cross-document figures']

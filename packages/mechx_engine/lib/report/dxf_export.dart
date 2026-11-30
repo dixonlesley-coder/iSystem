@@ -21,12 +21,15 @@ import '../network/network.dart';
 import '../sizing/drainage_advisory.dart' show laidGravitySlope;
 import '../sizing/network_sizing.dart';
 import '../units.dart';
+import 'cover_sheet.dart' show planSymbolLegendCode;
 import 'drawing_chrome.dart';
 import 'line_weights.dart';
 import 'plan_annotation_layout.dart';
 import 'plan_detail.dart';
+import 'plan_detail_sheet.dart' show planUnderlaySegmentsPx;
 import 'plan_symbols.dart';
 import 'sld_sheet.dart';
+import 'symbol_library.dart';
 
 /// Round 10 (mech-drawing-props-2) — the neutral (grey) layer an UNCONNECTED
 /// component's glyph is drawn on: no incident edge ⇒ no service layer to own
@@ -123,9 +126,15 @@ String networkToDxf({
   List<LabelBox> keyTableAvoidPx = const [],
   bool inlineServiceCodes = false,
   bool inlineCodesOnePerChain = false,
+  bool settingOut = false,
+  List<PlanRoomTag> rooms = const [],
+  List<PlanGridWindow> gridWindows = const [],
 }) {
   if (metersPerPixel != null && metersPerPixel > 0) {
     return _professionalDxf(
+      settingOut: settingOut,
+      rooms: rooms,
+      gridWindows: gridWindows,
       inlineServiceCodes: inlineServiceCodes,
       inlineCodesOnePerChain: inlineCodesOnePerChain,
       unlabelledIds: unlabelledIds,
@@ -341,12 +350,10 @@ String networkToDxf({
     // glyph (neutral layer) and joins the chrome extent.
     final layer = svc?.name ?? kDxfLayerUnconnected;
     include(n.x, -n.y);
-    final comp = n.component;
-    if (comp != null) {
-      emitPrims(
-          planComponentPrims(comp, cx: n.x, cy: -n.y, size: 16), layer, -n.y);
-    } else if (n.role == NodeRole.fixture) {
-      emitPrims(planFixturePrims(cx: n.x, cy: -n.y, size: 16), layer, -n.y);
+    // Consultant-draft round I — the ONE symbol table's entry.
+    final sym = planNodeSymbol(n);
+    if (sym != null) {
+      emitPrims(symbolSldPrims(sym, cx: n.x, cy: -n.y, size: 16), layer, -n.y);
     }
     // G1: the stable equipment tag (`P-01` …) as TEXT beside the glyph;
     // Round 33 — a plumbing fixture's plan code (WC / LAV …) likewise.
@@ -403,7 +410,13 @@ String _professionalDxf({
   List<LabelBox> keyTableAvoidPx = const [],
   bool inlineServiceCodes = false,
   bool inlineCodesOnePerChain = false,
+  bool settingOut = false,
+  List<PlanRoomTag> rooms = const [],
+  List<PlanGridWindow> gridWindows = const [],
 }) {
+  // Round K — the setting-out legend note (the plan PDF's own rule).
+  chrome = planSettingOutChrome(chrome,
+      settingOut: settingOut, grid: grid, metersPerPixel: metersPerPixel);
   final b = StringBuffer();
   void g(int code, Object value) {
     b.writeln(code);
@@ -595,8 +608,11 @@ String _professionalDxf({
   ];
   // Round B — the pen weight of every declared layer as `999` comments
   // (R12 has no group 370), from the ONE `dxfLayerLineweightMm` map.
-  b.write(dxfLineweightComments([for (final l in tableLayers) l.$1]));
-  b.write(dxfTablesSection(layers: tableLayers));
+  // Round K — the room-name layer is declared only when a room label
+  // PRINTS, which the layout below decides: the tables are spliced into
+  // this slot once it has run (no room label ⇒ the same bytes as before).
+  const tablesSlot = '999\nMECHX-TABLES\n';
+  b.write(tablesSlot);
 
   g(0, 'SECTION');
   g(2, 'ENTITIES');
@@ -651,6 +667,14 @@ String _professionalDxf({
   // floating-point slot tie differently on tower Lantai 16: the DXF stamped
   // "1 label bertumpuk" the PDF did not.
   final frame = sheetPlot?.frame;
+  // Round K — each run's presentation class: only a MAIN run may carry a
+  // setting-out dimension (the plan PDF passes the same map).
+  final lineClasses = settingOut
+      ? {
+          for (final e in net.edges)
+            if (e.kind == EdgeKind.run) e.id: planLineClassFor(e, net, sizing),
+        }
+      : const <String, PlanLineClass>{};
   final PlanAnnotations ann;
   if (frame != null && plotN != null && scaleRowOverride == null) {
     final halfPt = <String, double>{};
@@ -689,9 +713,19 @@ String _professionalDxf({
       unlabelledIds: unlabelledIds,
       optionalLabelIds: optionalLabelIds,
       keyTableAvoidPx: keyTableAvoidPx,
+      keyTableBackgroundPx:
+          underlay == null ? null : planUnderlayDrawnBoundsPx(underlay),
+      keyTableBackgroundInkPx: underlay is VectorPlanUnderlay
+          ? planUnderlaySegmentsPx(underlay)
+          : const [],
+      keyTableViewport: frame.viewportPt,
       inlineServiceCodes: inlineServiceCodes,
       inlineCodesOnePerChain: inlineCodesOnePerChain,
       language: chrome?.language ?? kDefaultDrawingLanguage,
+      settingOut: settingOut,
+      rooms: rooms,
+      lineClasses: lineClasses,
+      gridWindows: gridWindows,
     );
     // Page point → sheet px → model mm (y-up): X = (x − offX) / scale ·
     // mmPerPx + minX · mmPerPx; Y = (y − (pageH − offY)) / scale · mmPerPx −
@@ -741,31 +775,51 @@ String _professionalDxf({
       unlabelledIds: unlabelledIds,
       optionalLabelIds: optionalLabelIds,
       keyTableAvoidPx: keyTableAvoidPx,
+      keyTableBackgroundPx:
+          underlay == null ? null : planUnderlayDrawnBoundsPx(underlay),
+      keyTableBackgroundInkPx: underlay is VectorPlanUnderlay
+          ? planUnderlaySegmentsPx(underlay)
+          : const [],
       inlineServiceCodes: inlineServiceCodes,
       inlineCodesOnePerChain: inlineCodesOnePerChain,
       language: chrome?.language ?? kDefaultDrawingLanguage,
+      settingOut: settingOut,
+      rooms: rooms,
+      lineClasses: lineClasses,
+      gridWindows: gridWindows,
     );
   }
 
   // N4: the reference setting-out grid — chain column/row LINEs + bubble
   // CIRCLE/TEXT on the grey grid layer, spanning the drawing extent (mm).
+  // Round K — each line is cut away under every annotation (the knockouts
+  // the background is cut by: a clipped line is several LINE entities); the
+  // bubble is a CONTINUOUS circle, its label centred by its measured width
+  // — the plan PDF's own geometry.
+  final knockouts = planKnockoutQuads(ann);
   for (final gm in ann.grid) {
-    g(0, 'LINE');
-    g(8, kDxfLayerGrid);
-    g(10, gm.line.x1);
-    g(20, gm.line.y1);
-    g(11, gm.line.x2);
-    g(21, gm.line.y2);
+    for (final (x1, y1, x2, y2) in clipSegmentOutsideKnockouts(
+        gm.line.x1, gm.line.y1, gm.line.x2, gm.line.y2, knockouts)) {
+      g(0, 'LINE');
+      g(8, kDxfLayerGrid);
+      g(10, x1);
+      g(20, y1);
+      g(11, x2);
+      g(21, y2);
+    }
+  }
+  for (final gm in ann.grid) {
     g(0, 'CIRCLE');
     g(8, kDxfLayerGrid);
+    g(6, 'CONTINUOUS');
     g(10, gm.bubbleX);
     g(20, gm.bubbleY);
     g(40, gm.bubbleR);
     g(0, 'TEXT');
     g(8, kDxfLayerGrid);
-    g(10, gm.bubbleX - textH * 0.55 * gm.label.length / 2);
-    g(20, gm.bubbleY - textH / 2);
-    g(40, textH);
+    g(10, gm.textX);
+    g(20, gm.textY);
+    g(40, gm.textSize);
     g(1, gm.label);
   }
 
@@ -953,16 +1007,14 @@ String _professionalDxf({
     // neutral grey) so its equipment tag never floats without a symbol.
     final layer = svc == null ? kDxfLayerUnconnected : dxfLayerNameFor(svc);
     final cyMm = -n.y * mmPerPx;
-    final comp = n.component;
-    if (comp != null) {
+    // Consultant-draft round I — the ONE symbol table's entry, announced by
+    // a `999 SYMBOL <key> <code>` comment (pre-check SY1 lists the kinds a
+    // sheet draws from it).
+    final sym = planNodeSymbol(n);
+    if (sym != null) {
+      g(999, dxfSymbolComment(sym, planSymbolLegendCode(n)));
       emitPrims(
-          planComponentPrims(comp,
-              cx: n.x * mmPerPx, cy: cyMm, size: kPlanGlyphSizeMm * u),
-          layer,
-          cyMm);
-    } else if (n.role == NodeRole.fixture) {
-      emitPrims(
-          planFixturePrims(
+          symbolSldPrims(sym,
               cx: n.x * mmPerPx, cy: cyMm, size: kPlanGlyphSizeMm * u),
           layer,
           cyMm);
@@ -972,13 +1024,13 @@ String _professionalDxf({
   // N4: per-riser TIE dimensions on their own grey layer — two extension lines,
   // the offset dimension line, two 45-degree oblique ticks (R12 has no DIMSTYLE
   // table here, so the dimension is drawn as LINE entities) + the figure.
+  // Round K fix — what the setting-out pass did, as a comment (pre-check
+  // DM1 reads it): only when the pass had something to dimension.
+  if (ann.ties.isNotEmpty || ann.settingOutSkipped > 0) {
+    g(999, dxfSettingOutComment(ann.ties.length, ann.settingOutSkipped));
+  }
   for (final t in ann.ties) {
-    for (final l in [
-      t.axisExtension,
-      t.riserExtension,
-      t.dimension,
-      ...t.ticks
-    ]) {
+    for (final l in [...t.extensions, t.dimension, ...t.ticks]) {
       g(0, 'LINE');
       g(8, kDxfLayerDims);
       g(10, l.x1);
@@ -992,6 +1044,25 @@ String _professionalDxf({
     g(20, t.textY);
     g(40, t.textSize);
     g(1, t.text);
+    // Round K — a figure on a vertical dimension line reads at 90°.
+    if (t.angleDeg != 0) g(50, t.angleDeg.toStringAsFixed(1));
+  }
+  // Round K — the room names over their net areas, on their own layer.
+  for (final r in ann.rooms) {
+    g(0, 'TEXT');
+    g(8, kDxfLayerRoomName);
+    g(10, r.nameX);
+    g(20, r.nameY);
+    g(40, r.nameSize);
+    g(1, r.name);
+    if (r.area != null) {
+      g(0, 'TEXT');
+      g(8, kDxfLayerRoomName);
+      g(10, r.areaX);
+      g(20, r.areaY);
+      g(40, r.areaSize);
+      g(1, r.area!);
+    }
   }
 
   // Drawing review R1 — detail boundaries + bubbles + captions (and a detail
@@ -1080,7 +1151,8 @@ String _professionalDxf({
   }
 
   // Round 24 — the overlap warning (same text as the PDF), above the extent.
-  final overlapNote = planOverlapWarning(ann.overlapCount);
+  final overlapNote = planOverlapWarning(ann.overlapCount,
+      language: chromeStampLanguage(chrome));
   if (overlapNote != null) {
     g(0, 'TEXT');
     g(8, kDxfLayerAnno);
@@ -1097,7 +1169,7 @@ String _professionalDxf({
   // its left, so the chrome anchor clears those too.
   if (hasChrome) {
     final bubblePad =
-        hasGrid ? (2 * kPlanGridBubbleMm + kPlanGridBubbleGapMm) * u : 0.0;
+        hasGrid ? planGridBubbleStripMm(grid) * u : 0.0;
     // Consultant-draft round F — the chrome (legend, title block) hangs
     // below the pipe-key table too when the layout parked one below the
     // drawn extent, so the two never overprint in CAD.
@@ -1111,7 +1183,10 @@ String _professionalDxf({
         chromeMinY = math.min(chromeMinY, t.y - 0.3 * ktab.textSize);
       }
     }
-    b.write(dxfPlanChrome(chrome,
+    // Round K fix — the setting-out note prints only with a dimension
+    // (the PDF's rule, on the same laid-out annotations).
+    b.write(dxfPlanChrome(
+        planSettingOutLegendChrome(chrome, placedDimensions: ann.ties.length),
         minX: minX - bubblePad,
         minY: chromeMinY,
         maxX: maxX,
@@ -1125,11 +1200,30 @@ String _professionalDxf({
 
   g(0, 'ENDSEC');
   g(0, 'EOF');
-  final out = b.toString();
+  final layers = [
+    ...tableLayers,
+    if (ann.rooms.isNotEmpty) (kDxfLayerRoomName, 7, 'CONTINUOUS'),
+    // Round K-5 — a sheet of windows (a detail sheet) declares the grid /
+    // dimension layers only when it draws on them.
+    if (gridWindows.isNotEmpty && ann.grid.isNotEmpty)
+      (kDxfLayerGrid, 8, 'DASHDOT'),
+    if (gridWindows.isNotEmpty && ann.ties.isNotEmpty)
+      (kDxfLayerDims, 8, 'CONTINUOUS'),
+  ];
+  final out = b.toString().replaceFirst(
+      tablesSlot,
+      dxfLineweightComments([for (final l in layers) l.$1]) +
+          dxfTablesSection(layers: layers));
   return underlay == null
       ? out
       : out.replaceFirst(
           underlaySlot,
           dxfUnderlayEntities(underlay,
-              unitsPerSheetPx: mmPerPx, knockouts: planKnockoutQuads(ann)));
+              unitsPerSheetPx: mmPerPx, knockouts: knockouts));
 }
+
+/// Round K fix — the `999` comment a plan / detail DXF carries when its
+/// setting-out pass found something to dimension: the figures it [placed]
+/// and the candidates that found no legal slot ([skipped]).
+String dxfSettingOutComment(int placed, int skipped) =>
+    'SETTING-OUT placed=$placed skipped=$skipped';

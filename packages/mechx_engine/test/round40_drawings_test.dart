@@ -12,6 +12,7 @@ import 'package:mechx_engine/electrical/load_kind.dart';
 import 'package:mechx_engine/electrical/model.dart';
 import 'package:mechx_engine/electrical/sources.dart';
 import 'package:mechx_engine/geometry/building.dart';
+import 'package:mechx_engine/report/drawing_strings.dart';
 import 'package:mechx_engine/report/electrical_pdf_export.dart'
     show sldSinglePageMinLabelPt;
 import 'package:mechx_engine/report/electrical_plan_export.dart';
@@ -96,7 +97,7 @@ void main() {
     final project = _twoParentRiser();
     final sys = computeSystem(_p, project);
     final sheet = buildElectricalRiser(
-        project: project, result: sys, building: _fourStoreys);
+        project: project, result: sys, building: _fourStoreys, language: DrawingLanguage.english);
 
     test('no vertical normal line coincides with a vertical essential line',
         () {
@@ -130,7 +131,7 @@ void main() {
           ]);
       final s = computeSystem(_p, normalOnly);
       final r = buildElectricalRiser(
-          project: normalOnly, result: s, building: _fourStoreys);
+          project: normalOnly, result: s, building: _fourStoreys, language: DrawingLanguage.english);
       final xs = {
         for (final l in r.prims.whereType<SldLine>())
           if ((l.x1 - l.x2).abs() < 1e-9 && (l.y1 - l.y2).abs() > 100)
@@ -149,7 +150,7 @@ void main() {
         result: sys,
         building: _fourStoreys,
         sourceChain: true,
-        floorRange: (lo: lo, hi: hi));
+        floorRange: (lo: lo, hi: hi), language: DrawingLanguage.english);
     List<String> codes(SldSheet s) => [for (final e in s.legend) e.code];
 
     test('the upper page carries no source prims and no Source / Earth key',
@@ -211,12 +212,12 @@ void main() {
             result: sys,
             building: const BuildingLevels(
                 [Floor('G', Length(4)), Floor('L1', Length(4))]),
-            sourceChain: true)
+            sourceChain: true, language: DrawingLanguage.english)
       ),
       (
         'overview',
         buildElectricalOverview(
-            project: project, result: sys, sourceChain: true)
+            project: project, result: sys, sourceChain: true, language: DrawingLanguage.english)
       ),
     ]) {
       test('$name: no source line crosses the "backs" label glyph band', () {
@@ -277,7 +278,7 @@ void main() {
         result: sys,
         panelId: 'SDP',
         breakerIcuKaByPanelId: ka.incomers,
-        breakerKaByCircuitId: ka.breakers);
+        breakerKaByCircuitId: ka.breakers, language: DrawingLanguage.english);
     final labels = [
       for (final p in sheet.prims)
         if (p is SldLabel) p.text,
@@ -308,7 +309,7 @@ void main() {
     test('without a bus fault (Fold 1 off) nothing is marked', () {
       final s0 = computeSystem(_p, project);
       final d = buildElectricalPanelDetail(
-          project: project, result: s0, panelId: 'SDP');
+          project: project, result: s0, panelId: 'SDP', language: DrawingLanguage.english);
       expect(
           d.prims.whereType<SldLabel>().any((l) => l.text.contains('kA!')),
           isFalse);
@@ -405,7 +406,7 @@ void main() {
         result: sys,
         building: building,
         sourceChain: true,
-        floorRange: r);
+        floorRange: r, language: DrawingLanguage.english);
     double pt(SldSheet s) => sldSinglePageMinLabelPt(s);
 
     test('every page prints at the best its own floors allow', () {

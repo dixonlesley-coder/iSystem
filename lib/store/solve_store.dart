@@ -9,6 +9,8 @@ import 'package:mechx_engine/network/duct_static.dart';
 import 'package:mechx_engine/network/hot_water_pressure.dart';
 import 'package:mechx_engine/network/network.dart';
 import 'package:mechx_engine/network/pressure_solve.dart';
+import 'package:mechx_engine/network/run_chain.dart'
+    show neighboursThroughBends;
 import 'package:mechx_engine/network/zoning.dart';
 import 'package:mechx_engine/pressure_field.dart';
 import 'package:mechx_engine/sizing/air_velocity.dart';
@@ -1967,16 +1969,11 @@ final transferSideFieldProvider =
           n.component != NodeComponent.boosterSet) {
         continue;
       }
-      // Its duty twin: a transfer pump sharing a neighbour with it.
-      final nb = {
-        for (final x in net.edges)
-          if (x.fromId == id) x.toId else if (x.toId == id) x.fromId,
-      };
+      // Its duty twin: a transfer pump sharing a neighbour with it — read
+      // through any bend on the legs ([neighboursThroughBends], Round L).
+      final nb = neighboursThroughBends(net, id);
       for (final o in outletOf.entries) {
-        final onb = {
-          for (final x in net.edges)
-            if (x.fromId == o.key) x.toId else if (x.toId == o.key) x.fromId,
-        };
+        final onb = neighboursThroughBends(net, o.key);
         if (nb.intersection(onb).isNotEmpty) {
           heads[id] = o.value;
           break;

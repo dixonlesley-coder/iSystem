@@ -36,6 +36,7 @@ import '../electrical/sources.dart'
 import '../sizing/fan.dart';
 import '../sizing/pump.dart';
 import '../units.dart' show ApparentPower, Power;
+import 'drawing_strings.dart' show DrawingLanguage;
 import 'number_format.dart' show formatPumpHead, formatTankCapacity;
 import 'report_blocks.dart';
 import 'report_strings.dart';
@@ -62,19 +63,9 @@ enum EquipmentCategory {
 }
 
 extension EquipmentCategoryInfo on EquipmentCategory {
-  /// The schedule-section heading for this category.
-  String get heading => switch (this) {
-        EquipmentCategory.pump => 'Pumps',
-        EquipmentCategory.fan => 'Fans',
-        EquipmentCategory.airHandling => 'Air-handling (AHU / FCU / AC)',
-        EquipmentCategory.tank => 'Tanks',
-        EquipmentCategory.waterHeater => 'Water heaters',
-        EquipmentCategory.panel => 'Electrical panels',
-        EquipmentCategory.transformer => 'Transformer',
-        EquipmentCategory.generator => 'Standby generator',
-        EquipmentCategory.capacitorBank => 'Capacitor bank',
-        EquipmentCategory.distributedSource => 'Battery, PV & inverters',
-      };
+  /// The schedule-section heading for this category (English). Round N-5
+  /// — the ONE localized heading table ([_categoryHeading]).
+  String get heading => _categoryHeading(this, const ReportStrings.en());
 }
 
 /// One row of the equipment schedule.
@@ -623,7 +614,12 @@ List<EquipmentScheduleRow> buildEquipmentScheduleRows(
             ? RptStringKey.esCapBankRecommendedService
             : RptStringKey.esCapBankService),
         duty: b.recommended
-            ? '$kvText APFC, ${b.steps} steps${b.detuned ? ', detuned' : ''}'
+            ? strings.format(RptStringKey.esCapBankApfcDuty, {
+                'kvar': kvText,
+                'steps': b.steps,
+                'detuned':
+                    b.detuned ? strings(RptStringKey.esCapBankDetuned) : '',
+              })
             : kvText,
         size: b.panelId == null ? '' : (boardName[b.panelId] ?? b.panelId!),
         modelSpec: specFor(tag),
@@ -694,25 +690,36 @@ List<EquipmentScheduleRow> buildEquipmentScheduleRows(
 /// The localized schedule-section heading for [cat] (the [EquipmentCategoryInfo]
 /// extension getter stays the EN default for callers that don't localize).
 String _categoryHeading(EquipmentCategory cat, ReportStrings strings) =>
-    switch (cat) {
-      EquipmentCategory.pump => strings(RptStringKey.catPumps),
-      EquipmentCategory.fan => strings(RptStringKey.catFans),
-      EquipmentCategory.airHandling => strings(RptStringKey.catAirHandling),
-      EquipmentCategory.tank => strings(RptStringKey.catTanks),
-      EquipmentCategory.waterHeater => strings(RptStringKey.catWaterHeaters),
-      EquipmentCategory.panel => strings(RptStringKey.catPanels),
-      EquipmentCategory.transformer => strings(RptStringKey.catTransformer),
-      EquipmentCategory.generator => strings(RptStringKey.catGenerator),
-      EquipmentCategory.capacitorBank => strings(RptStringKey.catCapacitorBank),
-      EquipmentCategory.distributedSource =>
-        strings(RptStringKey.catDistributedSource),
+    strings(_categoryHeadingKey(cat));
+
+/// The report-string key of [cat]'s section heading.
+RptStringKey _categoryHeadingKey(EquipmentCategory cat) => switch (cat) {
+      EquipmentCategory.pump => RptStringKey.catPumps,
+      EquipmentCategory.fan => RptStringKey.catFans,
+      EquipmentCategory.airHandling => RptStringKey.catAirHandling,
+      EquipmentCategory.tank => RptStringKey.catTanks,
+      EquipmentCategory.waterHeater => RptStringKey.catWaterHeaters,
+      EquipmentCategory.panel => RptStringKey.catPanels,
+      EquipmentCategory.transformer => RptStringKey.catTransformer,
+      EquipmentCategory.generator => RptStringKey.catGenerator,
+      EquipmentCategory.capacitorBank => RptStringKey.catCapacitorBank,
+      EquipmentCategory.distributedSource => RptStringKey.catDistributedSource,
     };
 
+/// Round N-5 — [drawingLanguage] set (the issued M-601): the H1 / H2
+/// section headings follow the drawing language
+/// ([ReportStrings.drawingHeading]: `ID / EN` on bilingual); column headers
+/// and cells stay in [strings] (pass `ReportStrings.forDrawing`). Null (the
+/// MD / report path) ⇒ unchanged.
 List<RptBlock> buildEquipmentScheduleBlocks(EquipmentScheduleData data,
-    [ReportStrings strings = const ReportStrings.en()]) {
+    [ReportStrings strings = const ReportStrings.en(),
+    DrawingLanguage? drawingLanguage]) {
   final rows = buildEquipmentScheduleRows(data, strings);
+  String heading(RptStringKey k) => drawingLanguage == null
+      ? strings(k)
+      : ReportStrings.drawingHeading(k, drawingLanguage);
   final blocks = <RptBlock>[
-    RptHeading(1, strings(RptStringKey.headingEquipmentSchedule)),
+    RptHeading(1, heading(RptStringKey.headingEquipmentSchedule)),
     // The project/date pair uses a Markdown two-space hard break between the
     // lines — a stubborn legacy construct, kept verbatim via RptMarkdown.
     RptMarkdown(strings.format(RptStringKey.esProjectDate,
@@ -750,7 +757,12 @@ List<RptBlock> buildEquipmentScheduleBlocks(EquipmentScheduleData data,
     ];
     if (inCat.isEmpty) continue;
     blocks
-      ..add(RptHeading(2, _categoryHeading(cat, strings)))
+      ..add(RptHeading(
+          2,
+          drawingLanguage == null
+              ? _categoryHeading(cat, strings)
+              : ReportStrings.drawingHeading(
+                  _categoryHeadingKey(cat), drawingLanguage)))
       ..add(RptTable(
         [
           strings(RptStringKey.tblTag),

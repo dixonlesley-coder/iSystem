@@ -199,7 +199,7 @@ void main() {
         .whereType<SldLabel>()
         .map((l) => l.text)
         .toList();
-    expect(labels, contains('Suplai: downfeed gravitasi (tangki atap)'));
+    expect(labels, contains('Suplai: gravitasi dari tangki atap'));
   });
 
   testWidgets(
