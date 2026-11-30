@@ -22,6 +22,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mechx_engine/network/network.dart' show ServiceType;
+import 'package:mechx_engine/report/typical_details.dart'
+    show TypicalDetailSheet;
 
 import '../../store/app_state.dart' show AppLocale;
 import '../../store/command_store.dart';
@@ -45,6 +47,7 @@ import '../inspector/project_panel.dart'
         exportMepUnifiedReportPdf,
         exportSubmittalPackage;
 import '../schematic/schematic_export.dart';
+import 'typical_details_export.dart';
 import '../strings/app_strings.dart';
 import '../theme/design_tokens.dart';
 import '../theme/mechx_theme.dart';
@@ -93,6 +96,13 @@ Map<ExportGroup, List<_ExportRowSpec>> _buildGroups(MechXStringsData s) {
       _ExportRowSpec('riser-set-dxf', s(StringKey.mechExportAllSystems),
           (r) => exportMechanicalRiserSetDxf(r, focus(r)),
           sub: s(StringKey.mechExportAllSystemsDxf)),
+      // Round P — the typical installation details (M-701).
+      _ExportRowSpec('typical-mech-pdf', s(StringKey.exportSheetTypicalMech),
+          (r) => exportTypicalDetailsPdf(r, TypicalDetailSheet.mechanical),
+          sub: s(StringKey.electricalExportSldPdf)),
+      _ExportRowSpec('typical-mech-dxf', s(StringKey.exportSheetTypicalMech),
+          (r) => exportTypicalDetailsDxf(r, TypicalDetailSheet.mechanical),
+          sub: s(StringKey.electricalExportSldDxf)),
     ],
     ExportGroup.reports: [
       _ExportRowSpec('calc-md', s(StringKey.inspectorExportCalcReportMd),
@@ -155,6 +165,13 @@ Map<ExportGroup, List<_ExportRowSpec>> _buildGroups(MechXStringsData s) {
       _ExportRowSpec('el-power-pdf', s(StringKey.electricalExportPowerOneLine),
           exportPowerOneLinePdf,
           sub: s(StringKey.electricalExportSldPdf)),
+      // Round P — the electrical typical details (E-701).
+      _ExportRowSpec('typical-elec-pdf', s(StringKey.exportSheetTypicalElec),
+          (r) => exportTypicalDetailsPdf(r, TypicalDetailSheet.electrical),
+          sub: s(StringKey.electricalExportSldPdf)),
+      _ExportRowSpec('typical-elec-dxf', s(StringKey.exportSheetTypicalElec),
+          (r) => exportTypicalDetailsDxf(r, TypicalDetailSheet.electrical),
+          sub: s(StringKey.electricalExportSldDxf)),
     ],
     ExportGroup.commercial: [
       _ExportRowSpec('mep-bom-csv', s(StringKey.commercialExportBomCsv),

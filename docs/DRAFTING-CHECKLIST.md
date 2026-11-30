@@ -105,3 +105,10 @@ judgement about engineering content (the fixtures cover that).
 24. A figure printed on two documents is the same on both (pipe size on plan
     vs riser vs BOM; breaker on schedule vs single-line vs report).
 25. PDF and DXF of the same sheet show the same content.
+26. (Round P) Typical details M-701 / E-701: issued only for content the
+    project draws (or forced Always), listed on the Daftar Gambar; every
+    dimension is a LETTER read in the cell's table ('SESUAI SPESIFIKASI'
+    unless a value is typed); no solved figure restated (sizes and duties
+    refer to the plans, diagrams and M-601); each detail captioned with its
+    bubble (detail number over the bare sheet number) and 'TANPA SKALA';
+    strokes on the five pens, text at 7 pt or more (pre-check TD1 / TD2).

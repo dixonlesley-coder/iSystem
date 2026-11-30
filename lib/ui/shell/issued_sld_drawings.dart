@@ -23,11 +23,15 @@ import 'package:mechx_engine/report/electrical_sld_drawing.dart'
 import 'package:mechx_engine/report/issued_sld_drawing.dart';
 import 'package:mechx_engine/report/riser_tags.dart'
     show RiserSystem, riserSystemsPresent;
+import 'package:mechx_engine/report/typical_details.dart'
+    show TypicalDetailSheet, buildTypicalDetailPages;
 
 import '../../store/document_control_store.dart';
 import '../../store/electrical_store.dart';
 import '../../store/project_store.dart';
 import '../../store/network_store.dart' show sizingNetworkProvider;
+import '../../store/typical_details_store.dart'
+    show issuedTypicalDetailsProvider;
 import '../electrical/electrical_export.dart'
     show
         adsFailedCircuitIds,
@@ -282,3 +286,44 @@ Uint8List issuedPanelSchedulesPdf(WidgetRef ref) =>
       adsFailedCircuitIds: adsFailedCircuitIds(ref),
       containmentByCircuitId: containmentByCircuit(ref),
     );
+
+/// Round P (2026-11-28) — the typical installation details of [sheet]
+/// (`M-701` mechanical + fire, `E-701` electrical), or null when the project
+/// issues none ([issuedTypicalDetailsProvider]). The ONE builder the
+/// submittal package and the standalone exports call: every bubble prints
+/// the BARE sheet number and every pump refers to the bare `M-601`, while
+/// the title block carries the project-prefixed number.
+IssuedSldDrawing? issuedTypicalDetailsDrawing(
+    WidgetRef ref, TypicalDetailSheet sheet) {
+  final details = ref.read(issuedTypicalDetailsProvider(sheet));
+  if (details.isEmpty) return null;
+  final doc = ref.read(documentControlProvider);
+  final heading =
+      drawingSeriesTitle(sheet.series, language: doc.drawingLanguage);
+  final electrical = sheet == TypicalDetailSheet.electrical;
+  return IssuedSldDrawing(
+    pages: buildTypicalDetailPages(
+      details: details,
+      options: doc.typicalDetailOptions,
+      bareSheetNumber: sheetDrawingNumber(series: sheet.series),
+      scheduleNumber:
+          sheetDrawingNumber(series: DrawingSeries.equipmentSchedule),
+      sheet: sheet,
+      language: doc.drawingLanguage,
+    ),
+    title: electrical
+        ? 'iSystem electrical typical details'
+        : 'iSystem mechanical typical details',
+    diagramTitle: heading,
+    chrome: issuedSldChrome(ref, sheet.series),
+    projectName: electricalSheetProjectName(ref),
+    layers: electrical ? SldDxfLayers.electrical : SldDxfLayers.mechanical,
+  );
+}
+
+/// Round P — the file suffix of [sheet]'s typical-detail drawing in the
+/// submittal package (`<stem>-mechanical-typical.pdf` / `.dxf`).
+String typicalDetailsFileSuffix(TypicalDetailSheet sheet) =>
+    sheet == TypicalDetailSheet.electrical
+        ? 'electrical-typical'
+        : 'mechanical-typical';

@@ -49,7 +49,7 @@ void main() {
 
   testWidgets('closed at rest: the overlay renders nothing', (tester) async {
     await _pumpApp(tester);
-    expect(_inSheet(find.text('DRAWINGS (7)')), findsNothing);
+    expect(_inSheet(find.text('DRAWINGS (9)')), findsNothing);
   });
 
   testWidgets(
@@ -61,10 +61,10 @@ void main() {
     expect(c.read(exportSheetProvider), ExportGroup.submittal);
     expect(_inSheet(find.text('Export submittal package...')), findsOneWidget);
     for (final g in const [
-      'DRAWINGS (7)',
+      'DRAWINGS (9)',
       'REPORTS (6)',
       'DATA (2)',
-      'ELECTRICAL (12)',
+      'ELECTRICAL (14)',
       'COMMERCIAL (2)',
     ]) {
       expect(_inSheet(find.text(g)), findsOneWidget, reason: g);

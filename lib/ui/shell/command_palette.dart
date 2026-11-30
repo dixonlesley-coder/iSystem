@@ -208,6 +208,19 @@ List<_Command> _buildCommands(WidgetRef ref, BuildContext context) {
         shell.set(ShellSection.projects);
       },
     ),
+    // Round P — the typical-detail switches and values live in Document
+    // control on the Projects page.
+    _Command(
+      id: 'project.typicalDetails',
+      title: context.strings(StringKey.paletteEditTypicalDetails),
+      subtitle: context.strings(StringKey.paletteEditTypicalDetailsSub),
+      run: () {
+        ref
+            .read(sectionVisibilityProvider.notifier)
+            .set(kSignOffSectionKey, true);
+        shell.set(ShellSection.projects);
+      },
+    ),
     _Command(
       id: 'project.equipmentSpecs',
       title: context.strings(StringKey.paletteEditEquipmentSpecs),

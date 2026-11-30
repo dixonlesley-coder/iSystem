@@ -146,6 +146,8 @@ import '../electrical/electrical_export.dart'
         electricalLayoutSheetIds;
 import '../format/scale_format.dart';
 import '../shell/issued_sld_drawings.dart';
+import '../../store/typical_details_store.dart' show issuedTypicalDetailsProvider;
+import 'package:mechx_engine/report/typical_details.dart' show TypicalDetailSheet;
 import '../schematic/schematic_export.dart' show buildLiveRiserSheet;
 import '../shell/nav_rail.dart';
 import '../strings/app_strings.dart';
@@ -2937,6 +2939,22 @@ Future<bool> writeSubmittalPackageToDir(
     revision: rev,
     date: today,
   ));
+  // Round P — the typical installation details: M-701 after M-601, E-701
+  // after E-601, each only when the project issues at least one detail
+  // (register == files == title block: [issuedTypicalDetailsProvider]).
+  final typicalIssued = {
+    for (final t in TypicalDetailSheet.values)
+      t: ref.read(issuedTypicalDetailsProvider(t)).isNotEmpty,
+  };
+  DrawingListEntry typicalRow(TypicalDetailSheet t) => DrawingListEntry(
+        number: sheetDrawingNumber(base: doc.documentNumber, series: t.series),
+        title: drawingSeriesTitle(t.series, language: doc.drawingLanguage),
+        revision: rev,
+        date: today,
+      );
+  if (typicalIssued[TypicalDetailSheet.mechanical]!) {
+    drawingList.add(typicalRow(TypicalDetailSheet.mechanical));
+  }
   if (eResultFm.order.isNotEmpty) {
     drawingList.add(DrawingListEntry(
       number: sheetDrawingNumber(
@@ -2946,6 +2964,9 @@ Future<bool> writeSubmittalPackageToDir(
       revision: rev,
       date: today,
     ));
+  }
+  if (typicalIssued[TypicalDetailSheet.electrical]!) {
+    drawingList.add(typicalRow(TypicalDetailSheet.electrical));
   }
 
   // Cable families the electrical set actually specifies; fall back to the
@@ -3207,6 +3228,17 @@ Future<bool> writeSubmittalPackageToDir(
     await File(out('${h.fileSuffix}.dxf')).writeAsString(riserSld.toDxf());
   }
 
+  // ── Round P — the typical installation details (M-701 / E-701), PDF + DXF
+  // from the ONE builder the standalone exports call; nothing issued ⇒ no
+  // file (and a superseded one is pruned below).
+  for (final t in TypicalDetailSheet.values) {
+    final drawing = issuedTypicalDetailsDrawing(ref, t);
+    if (drawing == null) continue;
+    final suffix = typicalDetailsFileSuffix(t);
+    await File(out('$suffix.pdf')).writeAsBytes(drawing.toPdf());
+    await File(out('$suffix.dxf')).writeAsString(drawing.toDxf());
+  }
+
   // ── Every sheet's annotated plan (PDF + DXF) — J2: the whole rail, not just
   // whichever sheet happened to be active, so a multi-floor tender folder is
   // complete without manually switching sheets and re-exporting by hand. Each
@@ -3412,6 +3444,8 @@ final RegExp _submittalSuffix = RegExp(
   r'|electrical-overview-sld\.(pdf|dxf)'
   r'|electrical-riser\.(pdf|dxf)'
   r'|electrical-power-one-line\.(pdf|dxf)'
+  // Round P — the typical installation details.
+  r'|(mechanical|electrical)-typical\.(pdf|dxf)'
   r'|electrical-report\.md)$',
 );
 

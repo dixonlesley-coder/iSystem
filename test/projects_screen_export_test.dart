@@ -118,10 +118,10 @@ void main() {
     await tester.pump();
     expect(container.read(exportSheetProvider), ExportGroup.submittal);
     // Default opening: groups collapsed, counted.
-    expect(find.text('DRAWINGS (7)'), findsOneWidget);
+    expect(find.text('DRAWINGS (9)'), findsOneWidget);
     expect(find.text('Export annotated plan (PDF)'), findsNothing);
 
-    await tester.tap(find.text('DRAWINGS (7)'));
+    await tester.tap(find.text('DRAWINGS (9)'));
     await tester.pump();
     // The two near-identical plan PDFs keep their clarifying subtitles.
     expect(find.textContaining('Plain plan — no calibrated'), findsOneWidget);
@@ -192,8 +192,9 @@ void main() {
     // Consultant-draft round A — OWNER / CONSULTANT / ADDRESS / STATUS,
     // then DRAWN / CHECKED / APPROVED, then the three add-revision fields
     // (rev / date / description), then (consultant-draft round J) the new
-    // general-note field.
-    expect(fields, findsNWidgets(11));
+    // general-note field, then (round P) one field per typical-detail
+    // dimension letter (2 + 2 + 1 + 2 + 1 + 2 + 3 = 13).
+    expect(fields, findsNWidgets(24));
     // Round 29 — the sign-off fields commit on Enter / blur, never per
     // keystroke (one settings undo step per edit).
     await tester.enterText(fields.at(4), 'AB');

@@ -12,6 +12,9 @@
 // plan at the set's shared scale with its DETAIL bubbles, then every M-5nn
 // detail sheet its bubbles point at, each byte-identical to the package's
 // `plan-<i>-<name>[-detail[-k]]` file.
+//
+// Round P (2026-11-28) — the typical installation details (M-701 / E-701)
+// join the single-line family: standalone PDF / DXF == package files.
 import 'dart:convert' show latin1;
 import 'dart:io';
 
@@ -40,6 +43,9 @@ import 'package:mechx/ui/schematic/schematic_export.dart'
         exportMechanicalRiserSetPdf;
 import 'package:mechx/ui/shell/issued_sld_drawings.dart'
     show issuedMechanicalRiserHeaders;
+import 'package:mechx/ui/shell/typical_details_export.dart';
+import 'package:mechx_engine/report/typical_details.dart'
+    show TypicalDetailSheet;
 import 'package:mechx_engine/geometry/structural_grid.dart';
 import 'package:mechx_engine/report/drawing_strings.dart'
     show DrawingStrings, DwgText;
@@ -125,7 +131,15 @@ void main() {
         ('electrical-power-one-line.pdf', exportPowerOneLinePdf),
         ('electrical-power-one-line.dxf', exportPowerOneLineDxf),
         ('panel-schedules.pdf', exportElectricalPanelSchedulesPdf),
+        // Round P — the typical installation details M-701 / E-701.
+        for (final t in TypicalDetailSheet.values) ...[
+          ('${t.name}-typical.pdf', (r) => exportTypicalDetailsPdf(r, t)),
+          ('${t.name}-typical.dxf', (r) => exportTypicalDetailsDxf(r, t)),
+        ],
       ];
+      // Every reference building draws pipe runs, so M-701 is issued.
+      expect(File('${pkg.path}/$stem-mechanical-typical.pdf').existsSync(),
+          isTrue);
       var multiPage = 0;
       for (final (suffix, export) in kinds) {
         final packaged = File('${pkg.path}/$stem-$suffix');

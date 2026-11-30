@@ -1,10 +1,14 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import 'package:mechx_engine/report/drawing_strings.dart' show DrawingLanguage;
+import 'package:mechx_engine/report/drawing_strings.dart'
+    show DrawingLanguage, kDrawingText;
+import 'package:mechx_engine/report/typical_details.dart';
 
 import '../../store/document_control_store.dart';
+import '../../store/app_state.dart' show AppLocale, localeProvider;
 import '../../store/equipment_spec_store.dart';
+import '../../store/typical_details_store.dart';
 
 export '../../store/inspector_store.dart'
     show kEquipmentSpecSectionKey, kSignOffSectionKey;
@@ -339,10 +343,140 @@ class _DocumentControlCardState extends ConsumerState<DocumentControlCard> {
             onPressed: _addNote,
           ),
         ),
+
+        // ── Round P — the typical installation details (M-701 / E-701) ─────
+        const SizedBox(height: MechXSpacing.md),
+        const TypicalDetailsEditor(),
       ],
     );
   }
 }
+
+/// Round P (2026-11-28) — per typical detail: Auto / Always / Never (Auto
+/// says whether it prints for this project) and one field per dimension
+/// letter (blank prints 'SESUAI SPESIFIKASI'). Every edit is one settings
+/// undo step ([DocumentControlController.setTypicalDetailMode] /
+/// [DocumentControlController.setTypicalDetailValue]).
+class TypicalDetailsEditor extends ConsumerWidget {
+  const TypicalDetailsEditor({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final colors = context.colors;
+    final type = context.type;
+    final doc = ref.watch(documentControlProvider);
+    final ctrl = ref.read(documentControlProvider.notifier);
+    final relevant = ref.watch(typicalDetailsRelevantProvider);
+    final english = ref.watch(localeProvider) == AppLocale.en;
+    String pick(DwgTextPair p) => english ? p.$2 : p.$1;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(
+          context.strings(StringKey.inspectorTypicalDetails),
+          style: type.caption.copyWith(color: colors.textMuted),
+        ),
+        const SizedBox(height: MechXSpacing.xxs),
+        Text(
+          context.strings(StringKey.inspectorTypicalDetailsHint),
+          style: type.caption.copyWith(color: colors.textMuted),
+        ),
+        const SizedBox(height: MechXSpacing.xs),
+        for (final def in kTypicalDetailDefs.values)
+          Padding(
+            key: ValueKey('doc-typical-${def.id.storageName}'),
+            padding: const EdgeInsets.only(bottom: MechXSpacing.sm),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  pick(kDrawingText[def.title]!),
+                  style: type.caption.copyWith(color: colors.textSecondary),
+                ),
+                const SizedBox(height: MechXSpacing.xxs),
+                Wrap(
+                  spacing: MechXSpacing.xs,
+                  runSpacing: MechXSpacing.xxs,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    for (final (mode, key) in const [
+                      (TypicalDetailMode.auto, StringKey.typicalDetailModeAuto),
+                      (
+                        TypicalDetailMode.always,
+                        StringKey.typicalDetailModeAlways,
+                      ),
+                      (
+                        TypicalDetailMode.never,
+                        StringKey.typicalDetailModeNever,
+                      ),
+                    ])
+                      MechXButton(
+                        key: ValueKey(
+                          'doc-typical-${def.id.storageName}-${mode.storageName}',
+                        ),
+                        label: context.strings(key),
+                        primary:
+                            doc.typicalDetailOptions.modeOf(def.id) == mode,
+                        tertiary:
+                            doc.typicalDetailOptions.modeOf(def.id) != mode,
+                        onPressed: () =>
+                            ctrl.setTypicalDetailMode(def.id, mode),
+                      ),
+                    if (doc.typicalDetailOptions.modeOf(def.id) ==
+                        TypicalDetailMode.auto)
+                      Text(
+                        context.strings(
+                          relevant.contains(def.id)
+                              ? StringKey.typicalDetailPrints
+                              : StringKey.typicalDetailNotDrawn,
+                        ),
+                        style: type.caption.copyWith(color: colors.textMuted),
+                      ),
+                  ],
+                ),
+                for (final dim in def.dimensions)
+                  Padding(
+                    padding: const EdgeInsets.only(top: MechXSpacing.xxs),
+                    child: Row(
+                      children: [
+                        SizedBox(
+                          width: 18,
+                          child: Text(dim.letter, style: type.caption),
+                        ),
+                        Expanded(
+                          child: MechXTextField(
+                            key: ValueKey(
+                              'doc-typical-${def.id.storageName}.${dim.letter}',
+                            ),
+                            value:
+                                doc.typicalDetailOptions.valueOf(
+                                  def.id,
+                                  dim.letter,
+                                ) ??
+                                '',
+                            hint:
+                                '${pick(kDrawingText[dim.description]!)} - '
+                                '${context.strings(StringKey.typicalDetailValueHint)}',
+                            onCommitted: (v) => ctrl.setTypicalDetailValue(
+                              def.id,
+                              dim.letter,
+                              v,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+              ],
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+/// An (Indonesian, English) drawing-string pair.
+typedef DwgTextPair = (String, String);
 
 /// N23 — the compact "Model / spec" editor for the equipment schedule: one
 /// row per tagged pump / fan / AHU-FCU-AC (+ the electrical panel / source

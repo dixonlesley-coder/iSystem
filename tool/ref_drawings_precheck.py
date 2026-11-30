@@ -4276,6 +4276,105 @@ def run_building(root, b):
             else:
                 emit('GN1', 'PASS', lab, f'min {mn:.2f} pt')
 
+    # TD1 / TD2 (round P) - the typical installation details M-701 / E-701
+    # (`<stem>-mechanical-typical.pdf` / `-electrical-typical.pdf`, selected
+    # by name here only: no '-plan-' / '-detail' class ranges over them).
+    # TD1: the drawing is on the Daftar Gambar iff its file exists; every
+    #      caption has its bubble (detail numbers 1..n once each, the bare
+    #      sheet number under each); outside the title block / revision table
+    #      no digit prints but a bubble number, the bare sheet number, the
+    #      bare M-601 a pump refers to and the LEMBAR i DARI n counter (the
+    #      reference sets type no value); PDF strings == DXF strings is item
+    #      25's (SLD family) for E-701 and checked here for M-701.
+    # TD2: every non-grey stroke of the drawing area on the five pens; no
+    #      text below 7 pt.
+    lines += ['', '## TD1 / TD2 - typical installation details M-701 / E-701']
+    for kind, bare in (('mechanical', 'M-701'), ('electrical', 'E-701')):
+        tdf = [f for f in pdfs if stem_of(f).endswith(f'-{kind}-typical')]
+        on_list = [nr for nr in listed if nr == bare or nr.endswith('-' + bare)]
+        if not tdf and not on_list:
+            emit('TD1', 'N-A', bare, 'not issued (no file, no register row)')
+            continue
+        if bool(tdf) != bool(on_list):
+            emit('TD1', 'FAIL', bare, f'file {bool(tdf)} vs register '
+                 f'{bool(on_list)}')
+            continue
+        pdf = tdf[0]
+        lab = short(stem_of(pdf), project)
+        emit('TD1', 'PASS', bare, f'listed as "{listed[on_list[0]]["title"]}"'
+             ' and issued')
+        numbers, bares, stray, offpen, small, nstroke = [], 0, [], Counter(), \
+            [], 0
+        with pdfplumber.open(pdf) as doc:
+            for n, pgp in enumerate(doc.pages, 1):
+                w, h = pgp.width, pgp.height
+                tb_x = w - 40 - 190 - 2  # title block + revision table column
+                words = pgp.extract_words(extra_attrs=['size'])
+                counter = [(wd['top'], wd['x0']) for wd in words
+                           if wd['text'] in ('LEMBAR', 'SHEET')
+                           and wd['top'] < h * 0.25]
+                # The drawing area ends under its lowest caption's TANPA
+                # SKALA / NOT TO SCALE; the title-block strip is below it.
+                foot = max((wd['top'] for wd in words
+                            if wd['text'] in ('TANPA', 'NOT')
+                            and wd['x0'] < tb_x), default=h * 0.25) + 12
+                for wd in words:
+                    if any(abs(wd['top'] - t) < 2 and wd['x0'] > x
+                           for t, x in counter):
+                        continue  # the LEMBAR i DARI n counter
+                    if wd['size'] < MIN_PT - 1e-6:
+                        small.append(f'p{n} "{wd["text"]}" {wd["size"]:.2f}')
+                    if wd['x0'] >= tb_x and wd['top'] > foot:
+                        continue  # title block + revision table (below)
+                    t = wd['text']
+                    if re.fullmatch(r'\d+', t):
+                        numbers.append(int(t))
+                    elif t == bare:
+                        bares += 1
+                    elif re.search(r'\d', t.replace('M-601', '')):
+                        stray.append(f'p{n} "{t}"')
+                for (x1, y1, x2, y2, lw, col) in _page_lines(pgp):
+                    if _grey(col):
+                        continue
+                    if max(abs(x2 - x1), abs(y2 - y1)) > 0.9 * min(w, h):
+                        continue  # the sheet frame
+                    if min(x1, x2) >= tb_x - 1:
+                        continue  # title-block chrome
+                    nstroke += 1
+                    if not any(abs(lw - q) <= 0.02 for q in LW_LADDER_PT):
+                        offpen[round(lw, 2)] += 1
+                for c in pgp.curves:
+                    if min(c['x0'], c['x1']) >= tb_x - 1:
+                        continue
+                    nstroke += 1
+                    lw = c.get('linewidth') or 0.0
+                    if not any(abs(lw - q) <= 0.02 for q in LW_LADDER_PT):
+                        offpen[round(lw, 2)] += 1
+        det = numbers
+        nd = len(det)
+        if sorted(det) != list(range(1, nd + 1)) or bares < nd or nd == 0:
+            emit('TD1', 'FAIL', lab, f'bubble numbers {sorted(det)}, '
+                 f'{bares} bare {bare}')
+        else:
+            emit('TD1', 'PASS', lab, f'{nd} details, each captioned with its '
+                 f'bubble over {bare}')
+        emit('TD1', 'FAIL' if stray else 'PASS', lab,
+             '; '.join(stray[:6]) if stray else
+             'no figure outside the bubbles, the counter and the title block')
+        if kind == 'mechanical':
+            dxf = pdf[:-4] + '.dxf'
+            pdf_txt = nows(pdftext(pdf, mode='-raw'))
+            miss = [t for t in dxf_strings(dxf) if nows(t) not in pdf_txt]
+            emit('TD1', 'FAIL' if miss else 'PASS', lab + ' (DXF)',
+                 '; '.join(f'"{t}"' for t in miss[:6]) if miss else
+                 'every DXF string prints in the PDF')
+        emit('TD2', 'FAIL' if offpen else 'PASS', lab,
+             'off-ladder widths: ' + ', '.join(
+                 f'{k} pt x{v}' for k, v in sorted(offpen.items())[:8])
+             if offpen else f'{nstroke} strokes on the five pens')
+        emit('TD2', 'FAIL' if small else 'PASS', lab + ' (text)',
+             '; '.join(small[:6]) if small else f'no text below {MIN_PT:g} pt')
+
     # GR1 / RM1 / DM1 (consultant-draft round K) — setting-out on the plan
     # sheets (mechanical plan, its DETAIL sheets, the electrical layout).
     # GR1: the PDF's grid bubbles (0.25-grey circles) carry the labels the

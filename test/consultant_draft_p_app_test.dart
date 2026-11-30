@@ -7,16 +7,34 @@
 // insertion order of the stored maps), and both round-trip additively in
 // `.mechx` and the autosave document; an older file loads with the
 // defaults, and unknown detail tokens / letters are dropped.
+//
+// P-4 wiring: the package lists M-701 (after M-601) and E-701 (after E-601)
+// and writes `<stem>-mechanical-typical.*` / `-electrical-typical.*` exactly
+// when a detail of that drawing is issued; E-701 only with the rest of the
+// electrical set; turning every detail Never removes the rows and prunes
+// the files; the Document control card switches a detail.
+import 'dart:convert' show latin1;
+import 'dart:io';
+
+import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mechx/data/autosave.dart';
 import 'package:mechx/data/project_document.dart';
 import 'package:mechx/store/document_control_store.dart';
 import 'package:mechx/store/history_store.dart';
+import 'package:mechx/store/typical_details_store.dart';
+import 'package:mechx/ui/inspector/project_panel.dart'
+    show writeSubmittalPackageToDir;
+import 'package:mechx/ui/shell/document_control_card.dart';
+import 'package:mechx/ui/theme/mechx_theme.dart';
 import 'package:mechx_engine/geometry/building.dart';
 import 'package:mechx_engine/network/network.dart';
 import 'package:mechx_engine/report/typical_details.dart';
+import 'package:mechx_engine/report/file_names.dart' show safeFileStem;
 import 'package:mechx_engine/units.dart';
+
+import 'reference_drawing_loader.dart';
 
 ProviderContainer _c() {
   final c = ProviderContainer();
@@ -143,6 +161,141 @@ void main() {
         TypicalDetail.pumpSet: TypicalDetailMode.never,
       });
       expect(s2.typicalDetailValues, {'pipeHanger.S': '2 m'});
+    });
+  });
+
+  group('P4 — wiring', () {
+    Future<WidgetRef> mount(WidgetTester tester, ProviderContainer c) async {
+      late WidgetRef ref;
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: c,
+          child: Directionality(
+            textDirection: TextDirection.ltr,
+            child: Consumer(
+              builder: (context, r, _) {
+                ref = r;
+                return const SizedBox.shrink();
+              },
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      return ref;
+    }
+
+    testWidgets('the package issues M-701 / E-701 exactly when issued', (
+      tester,
+    ) async {
+      final spec = kRefDrawingSpecs.firstWhere((s) => s.key == 'shophouse');
+      final c = ProviderContainer();
+      addTearDown(c.dispose);
+      await tester.runAsync(() => loadRefDrawingSpec(c, spec));
+      final ref = await mount(tester, c);
+      final tmp = Directory.systemTemp.createTempSync('p4_pkg_');
+      addTearDown(() => tmp.deleteSync(recursive: true));
+      final stem = safeFileStem(spec.projectName);
+      String cover() => latin1.decode(
+        File('${tmp.path}/$stem-00-cover-sheets.pdf').readAsBytesSync(),
+      );
+      bool has(String suffix) => File('${tmp.path}/$stem-$suffix').existsSync();
+
+      final hasElectrical = c.read(typicalDetailsHasElectricalProvider);
+      expect(
+        c.read(issuedTypicalDetailsProvider(TypicalDetailSheet.mechanical)),
+        isNotEmpty,
+      );
+      await tester.runAsync(() => writeSubmittalPackageToDir(ref, tmp.path));
+      expect(has('mechanical-typical.pdf'), isTrue);
+      expect(has('mechanical-typical.dxf'), isTrue);
+      expect(cover(), contains('M-701'));
+      // E-701 travels with the rest of the electrical set.
+      expect(has('electrical-typical.pdf'), hasElectrical);
+      expect(has('electrical-sld.pdf'), hasElectrical);
+      expect(cover().contains('E-701'), hasElectrical);
+
+      // Every detail Never: no rows, the files of the earlier issue pruned.
+      final dc = c.read(documentControlProvider.notifier);
+      for (final d in TypicalDetail.values) {
+        dc.setTypicalDetailMode(d, TypicalDetailMode.never);
+      }
+      final removed = <String>[];
+      await tester.runAsync(
+        () => writeSubmittalPackageToDir(ref, tmp.path, removedOut: removed),
+      );
+      expect(has('mechanical-typical.pdf'), isFalse);
+      expect(has('mechanical-typical.dxf'), isFalse);
+      expect(has('electrical-typical.pdf'), isFalse);
+      expect(cover(), isNot(contains('M-701')));
+      expect(cover(), isNot(contains('E-701')));
+      expect(
+        removed.where((p) => p.contains('-typical.')).length,
+        hasElectrical ? 4 : 2,
+      );
+
+      // Always prints a detail the model does not draw — but never E-701
+      // without the electrical set.
+      dc.setTypicalDetailMode(TypicalDetail.pumpSet, TypicalDetailMode.always);
+      expect(
+        c.read(issuedTypicalDetailsProvider(TypicalDetailSheet.mechanical)),
+        [TypicalDetail.pumpSet],
+      );
+    });
+
+    test('E-701 never issues without the electrical set', () {
+      final c = _c();
+      c
+          .read(documentControlProvider.notifier)
+          .setTypicalDetailMode(
+            TypicalDetail.panelEarthing,
+            TypicalDetailMode.always,
+          );
+      expect(c.read(typicalDetailsHasElectricalProvider), isFalse);
+      expect(
+        c.read(issuedTypicalDetailsProvider(TypicalDetailSheet.electrical)),
+        isEmpty,
+      );
+      expect(
+        c.read(issuedTypicalDetailsProvider(TypicalDetailSheet.mechanical)),
+        isEmpty,
+      );
+    });
+
+    testWidgets('the Document control card switches a detail', (tester) async {
+      final c = ProviderContainer();
+      addTearDown(c.dispose);
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: c,
+          child: MediaQuery(
+            data: const MediaQueryData(),
+            child: Directionality(
+              textDirection: TextDirection.ltr,
+              child: MechXTheme(
+                data: MechXThemeData.dark,
+                child: const Align(
+                  alignment: Alignment.topLeft,
+                  child: SizedBox(
+                    width: 320,
+                    height: 600,
+                    child: SingleChildScrollView(child: TypicalDetailsEditor()),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final never = find.byKey(const ValueKey('doc-typical-pumpSet-never'));
+      await tester.ensureVisible(never);
+      await tester.pumpAndSettle();
+      await tester.tap(never);
+      await tester.pumpAndSettle();
+      expect(c.read(documentControlProvider).typicalDetailModes, {
+        TypicalDetail.pumpSet: TypicalDetailMode.never,
+      });
     });
   });
 }

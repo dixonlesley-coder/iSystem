@@ -539,6 +539,24 @@ shophouse 3 / 2 / 1 / - / 1; office 3 / 3 / 2 / 2 / 1; apartment 5 / 5 / 4 /
 4 / 1; tower 12 / 11 / 10 / 11 / 1 (M-201 / M-202 / M-203 / M-204 / M-205).
 No size, head, verdict or BOM pin moved.
 
+## Typical installation details (round P, 2026-11-28)
+
+Number-free details printed for what each building draws (M-701 two cells
+per page; E-701 whenever the electrical set is issued). No size, head,
+verdict or BOM pin moved; every other issued file is byte-identical to the
+round-O export, the cover gaining the M-701 / E-701 register rows.
+
+| Building | M-701 details (pages) | E-701 |
+|---|---|---|
+| House | pipe hangers, sleeve + fire stop, tank connections (2) | panel earthing |
+| Shophouse | + domestic pump set (2) | panel earthing |
+| Office | + fire pump set, hydrant box, sprinkler branch (4) | panel earthing |
+| Apartment | as the office (4) | panel earthing |
+| Tower | as the office (4) | panel earthing |
+
+No reference building draws a floor drain, so the floor-drain detail is
+issued on none.
+
 ## Daily water demand and water reserve (backlog W-4, 2026-11-14)
 
 Each fixture carries a population (`ReferenceBuilding.population`, set by the
