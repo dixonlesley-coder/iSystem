@@ -165,8 +165,9 @@ double sldSinglePageMinLabelPt(SldSheet sheet,
           .height
       : null;
   const availW = _pageW - 2 * _margin - 2 * _drawInset;
-  final availH =
-      _pageH - 2 * _margin - _sldTitleStripH(sheet, tbH) - 2 * _drawInset;
+  final availH = sheet.fullFramePlot
+      ? kSldA3PlotFullFrameH
+      : _pageH - 2 * _margin - _sldTitleStripH(sheet, tbH) - 2 * _drawInset;
   final fit = fitSldSheetForPlot(sheet, availW: availW, availH: availH);
   var minPt = double.infinity;
   for (final p in fit.sheet.prims) {
@@ -398,15 +399,24 @@ String _sldPageContent({
   // label at or above the minimum plotted size (kMinPlotLabelPt) where there is
   // clear space, and its bounds cover each label's real text extent.
   const availW = _pageW - 2 * _margin - 2 * _drawInset;
-  final availH = _pageH - 2 * _margin - titleBlockH - 2 * _drawInset;
+  // Round P fix — a full-frame sheet fits the whole frame and sits at its
+  // top-left corner (it keeps off the title block itself).
+  final full = sheet.fullFramePlot;
+  final availH = full
+      ? kSldA3PlotFullFrameH
+      : _pageH - 2 * _margin - titleBlockH - 2 * _drawInset;
   final fit = fitSldSheetForPlot(sheet, availW: availW, availH: availH);
   final plot = fit.sheet;
   final scale = fit.scale;
   final drawnW = (plot.maxX - plot.minX) * scale;
   final drawnH = (plot.maxY - plot.minY) * scale;
-  final offX = _margin + _drawInset + (availW - drawnW) / 2;
+  final offX = full
+      ? _margin + _drawInset
+      : _margin + _drawInset + (availW - drawnW) / 2;
   // Top of the drawing area (PDF y-up): just under the top margin + inset.
-  final topY = _pageH - _margin - _drawInset - (availH - drawnH) / 2;
+  final topY = full
+      ? _pageH - _margin - _drawInset
+      : _pageH - _margin - _drawInset - (availH - drawnH) / 2;
   double tx(double x) => offX + (x - plot.minX) * scale;
   double ty(double y) => topY - (y - plot.minY) * scale; // flip y-down→y-up
 

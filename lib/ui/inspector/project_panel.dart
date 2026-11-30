@@ -2968,6 +2968,14 @@ Future<bool> writeSubmittalPackageToDir(
   if (typicalIssued[TypicalDetailSheet.electrical]!) {
     drawingList.add(typicalRow(TypicalDetailSheet.electrical));
   }
+  // Round P fix (2026-11-28) — the register reads by DISCIPLINE: the front
+  // matter (G), then every mechanical drawing (M), then every electrical
+  // one (E), each group in its issue order — M-601 / M-701 no longer sit
+  // among the E sheets, nor the E-1nn layouts among the M sheets.
+  final byDiscipline = registerByDiscipline(drawingList);
+  drawingList
+    ..clear()
+    ..addAll(byDiscipline);
 
   // Cable families the electrical set actually specifies; fall back to the
   // conventional NYY/NYM defaults only when panels exist but none are typed.

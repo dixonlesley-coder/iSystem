@@ -139,14 +139,17 @@ const Map<DwgText, (String, String)> _kDetailDrawingText = {
     'Katup searah dan katup OS&Y',
     'Check valve and OS&Y valve'
   ),
-  DwgText.tdFireReliefValve: ('Katup pelepas tekanan', 'Pressure relief valve'),
+  DwgText.tdFireReliefValve: (
+    'Katup pelepas tekanan ke corong buangan',
+    'Pressure relief valve to drain funnel'
+  ),
   DwgText.tdFireTestHeader: (
     'Header uji dengan katup selang',
     'Test header with hose valves'
   ),
   DwgText.tdFireJockey: (
-    'Pompa jockey sesuai {schedule}',
-    'Jockey pump per {schedule}'
+    'Dari pompa jockey (bila ada)',
+    'From jockey pump (where provided)'
   ),
   // ── Storage tank ──────────────────────────────────────────────────────────
   DwgText.tdTankTitle: ('SAMBUNGAN TANGKI AIR', 'WATER TANK CONNECTIONS'),

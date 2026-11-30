@@ -367,6 +367,7 @@ class TypicalDetailsEditor extends ConsumerWidget {
     final doc = ref.watch(documentControlProvider);
     final ctrl = ref.read(documentControlProvider.notifier);
     final relevant = ref.watch(typicalDetailsRelevantProvider);
+    final hasElectrical = ref.watch(typicalDetailsHasElectricalProvider);
     final english = ref.watch(localeProvider) == AppLocale.en;
     String pick(DwgTextPair p) => english ? p.$2 : p.$1;
     return Column(
@@ -421,6 +422,18 @@ class TypicalDetailsEditor extends ConsumerWidget {
                             doc.typicalDetailOptions.modeOf(def.id) != mode,
                         onPressed: () =>
                             ctrl.setTypicalDetailMode(def.id, mode),
+                      ),
+                    // Round P fix — E-701 issues only with the electrical
+                    // set, whatever the mode: say so beside an Always.
+                    if (def.id.sheet == TypicalDetailSheet.electrical &&
+                        doc.typicalDetailOptions.modeOf(def.id) ==
+                            TypicalDetailMode.always &&
+                        !hasElectrical)
+                      Text(
+                        context.strings(StringKey.typicalDetailNoElectricalSet),
+                        key: ValueKey(
+                            'doc-typical-${def.id.storageName}-not-issued'),
+                        style: type.caption.copyWith(color: colors.textMuted),
                       ),
                     if (doc.typicalDetailOptions.modeOf(def.id) ==
                         TypicalDetailMode.auto)

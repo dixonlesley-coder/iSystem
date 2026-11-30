@@ -24,8 +24,6 @@ import 'package:mechx_engine/report/plan_detail_sheet.dart'
     show planDetailTypicalName;
 import 'package:mechx_engine/report/plan_setting_out.dart';
 import 'package:mechx_engine/report/plan_symbols.dart';
-import 'package:mechx_engine/report/report_pdf.dart'
-    show kReportTableMinCarryRows;
 import 'package:mechx_engine/sizing/fire_zones.dart' show kFireBreakTankLabel;
 import 'package:mechx_engine/units.dart';
 import 'package:test/test.dart';
@@ -232,11 +230,13 @@ void main() {
     DrawingListEntry e(int i) =>
         DrawingListEntry(number: 'M-$i', title: 'T$i', revision: 'A', date: '');
 
-    test('a 26-row register carries three rows onto page 2', () {
+    test('a 26-row register carries five rows onto page 2', () {
       // 24 rows of one unit fill page 1; rows 25, 26 would print alone.
-      // The last page takes row 24 so it carries 3 (page 1 keeps 23).
+      // Round P fix — the register's carry rule is 5 drawings
+      // ([kDrawingListMinCarryRows]; a 3-row continuation page printed as a
+      // near-empty sheet): the last page takes rows 22-24, page 1 keeps 21.
       final pages = drawingListPages([for (var i = 1; i <= 26; i++) e(i)]);
-      expect([for (final p in pages) p.length], [23, kReportTableMinCarryRows]);
+      expect([for (final p in pages) p.length], [21, kDrawingListMinCarryRows]);
     });
 
     test('a register that fills one page is untouched', () {

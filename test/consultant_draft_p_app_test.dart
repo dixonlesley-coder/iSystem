@@ -210,6 +210,13 @@ void main() {
       expect(has('mechanical-typical.pdf'), isTrue);
       expect(has('mechanical-typical.dxf'), isTrue);
       expect(cover(), contains('M-701'));
+      // Round P fix — the register reads by discipline: M-701 is listed
+      // after M-601 and before every E sheet.
+      final reg = cover();
+      expect(reg.indexOf('M-701'), greaterThan(reg.indexOf('M-601')));
+      if (hasElectrical) {
+        expect(reg.indexOf('M-701'), lessThan(reg.indexOf('E-101')));
+      }
       // P-6 — G-004 points to the issued typical-detail drawings.
       expect(cover(), contains('Detail tipikal pemasangan sesuai lembar M-701'));
       // E-701 travels with the rest of the electrical set.
@@ -299,6 +306,18 @@ void main() {
       expect(c.read(documentControlProvider).typicalDetailModes, {
         TypicalDetail.pumpSet: TypicalDetailMode.never,
       });
+      // Round P fix — an Always earthing detail without the electrical set
+      // says it is not issued (E-701 travels with the electrical set).
+      const notIssued = ValueKey('doc-typical-panelEarthing-not-issued');
+      expect(find.byKey(notIssued), findsNothing);
+      final always = find.byKey(
+        const ValueKey('doc-typical-panelEarthing-always'),
+      );
+      await tester.ensureVisible(always);
+      await tester.pumpAndSettle();
+      await tester.tap(always);
+      await tester.pumpAndSettle();
+      expect(find.byKey(notIssued), findsOneWidget);
     });
   });
 }

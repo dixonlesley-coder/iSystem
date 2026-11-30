@@ -541,18 +541,20 @@ No size, head, verdict or BOM pin moved.
 
 ## Typical installation details (round P, 2026-11-28)
 
-Number-free details printed for what each building draws (M-701 two cells
-per page; E-701 whenever the electrical set is issued). No size, head,
+Number-free details printed for what each building draws (M-701 fills the
+A3 frame beside the title block — round P fix: 4-6 cells per sheet, the
+showcase office's tall block leaves 4, the others 5; E-701 whenever the
+electrical set is issued). No size, head,
 verdict or BOM pin moved; every other issued file is byte-identical to the
 round-O export, the cover gaining the M-701 / E-701 register rows.
 
 | Building | M-701 details (pages) | E-701 |
 |---|---|---|
-| House | pipe hangers, sleeve + fire stop, tank connections (2) | panel earthing |
-| Shophouse | + domestic pump set (2) | panel earthing |
-| Office | + fire pump set, hydrant box, sprinkler branch (4) | panel earthing |
-| Apartment | as the office (4) | panel earthing |
-| Tower | as the office (4) | panel earthing |
+| House | pipe hangers, sleeve + fire stop, tank connections (1; was 2) | panel earthing |
+| Shophouse | + domestic pump set (1; was 2) | panel earthing |
+| Office | + fire pump set, hydrant box, sprinkler branch (2; was 4) | panel earthing |
+| Apartment | as the office (2; was 4) | panel earthing |
+| Tower | as the office (2; was 4) | panel earthing |
 
 No reference building draws a floor drain, so the floor-drain detail is
 issued on none.

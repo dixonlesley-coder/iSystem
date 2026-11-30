@@ -49,7 +49,7 @@ void main() {
 
   testWidgets('closed at rest: the overlay renders nothing', (tester) async {
     await _pumpApp(tester);
-    expect(_inSheet(find.text('DRAWINGS (9)')), findsNothing);
+    expect(_inSheet(find.text('DRAWINGS (7)')), findsNothing);
   });
 
   testWidgets(
@@ -60,11 +60,14 @@ void main() {
     await tester.pump();
     expect(c.read(exportSheetProvider), ExportGroup.submittal);
     expect(_inSheet(find.text('Export submittal package...')), findsOneWidget);
+    // Round P fix — a blank project issues no typical details, so the
+    // M-701 / E-701 rows are not listed (7 drawings, 12 electrical rows; a
+    // drawn run lists M-701's two: projects_screen_export_test).
     for (final g in const [
-      'DRAWINGS (9)',
+      'DRAWINGS (7)',
       'REPORTS (6)',
       'DATA (2)',
-      'ELECTRICAL (14)',
+      'ELECTRICAL (12)',
       'COMMERCIAL (2)',
     ]) {
       expect(_inSheet(find.text(g)), findsOneWidget, reason: g);

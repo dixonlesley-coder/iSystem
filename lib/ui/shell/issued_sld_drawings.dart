@@ -24,7 +24,10 @@ import 'package:mechx_engine/report/issued_sld_drawing.dart';
 import 'package:mechx_engine/report/riser_tags.dart'
     show RiserSystem, riserSystemsPresent;
 import 'package:mechx_engine/report/typical_details.dart'
-    show TypicalDetailSheet, buildTypicalDetailPages;
+    show
+        TypicalDetailSheet,
+        buildTypicalDetailPages,
+        typicalDetailTitleBlockHeightPt;
 
 import '../../store/document_control_store.dart';
 import '../../store/electrical_store.dart';
@@ -301,6 +304,8 @@ IssuedSldDrawing? issuedTypicalDetailsDrawing(
   final heading =
       drawingSeriesTitle(sheet.series, language: doc.drawingLanguage);
   final electrical = sheet == TypicalDetailSheet.electrical;
+  final chrome = issuedSldChrome(ref, sheet.series);
+  final projectName = electricalSheetProjectName(ref);
   return IssuedSldDrawing(
     pages: buildTypicalDetailPages(
       details: details,
@@ -310,13 +315,19 @@ IssuedSldDrawing? issuedTypicalDetailsDrawing(
           sheetDrawingNumber(series: DrawingSeries.equipmentSchedule),
       sheet: sheet,
       language: doc.drawingLanguage,
+      // The cells beside the title block this drawing really carries.
+      titleBlockHeightPt: typicalDetailTitleBlockHeightPt(chrome,
+          // A blank name prints a one-line fallback: no taller block.
+          projectName: projectName ?? '',
+          title: heading,
+          detailCount: details.length),
     ),
     title: electrical
         ? 'iSystem electrical typical details'
         : 'iSystem mechanical typical details',
     diagramTitle: heading,
-    chrome: issuedSldChrome(ref, sheet.series),
-    projectName: electricalSheetProjectName(ref),
+    chrome: chrome,
+    projectName: projectName,
     layers: electrical ? SldDxfLayers.electrical : SldDxfLayers.mechanical,
   );
 }

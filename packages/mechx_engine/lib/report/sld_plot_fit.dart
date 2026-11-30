@@ -56,6 +56,11 @@ const double kSldA3PlotAvailW = 1190.55 - 2 * 40 - 2 * 12;
 /// See [kSldA3PlotAvailW].
 const double kSldA3PlotAvailH = 841.89 - 2 * 40 - 2 * 12 - 96;
 
+/// Round P fix — the drawing height (points) a [SldSheet.fullFramePlot]
+/// sheet is fitted into by BOTH writers: the A3 page less the 40 pt frame
+/// margins and the 12 pt inset, no title-block strip (737.89 pt).
+const double kSldA3PlotFullFrameH = 841.89 - 2 * 40 - 2 * 12;
+
 /// The outcome of [fitSldSheetForPlot]: the sheet to draw (labels grown, bounds
 /// covering every label's text) and the geometry scale (page points per
 /// drawing unit, at most 1) to draw it at.
@@ -294,6 +299,7 @@ SldSheet _withTextBounds(SldSheet sheet, List<SldPrim> prims) {
     riserJogEdgeIds: sheet.riserJogEdgeIds,
     glyphClashCount: sheet.glyphClashCount,
     belowMinLabelPt: sheet.belowMinLabelPt,
+    fullFramePlot: sheet.fullFramePlot,
   );
 }
 

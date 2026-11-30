@@ -365,15 +365,21 @@ void main() {
             reason: l.text);
       }
     }
-    // The short row starts two row heights down (header 140 + 34, then 68).
+    // Round P fix — the wrapped row is as tall as its two lines in half
+    // rows: 21 + 17 + 6 = 44 units -> ceil(44 / 17) = 3 halves = 51 (it was
+    // two whole rows, 68, with a blank third line). The short row starts
+    // 140 + 34 (header) + 51 down.
+    expect(drawingListRowHalves(e), 3);
+    expect(drawingListRowHalves(short), 2);
     expect(_labels(s).where((l) => l.text == 'M-201').single.y,
-        closeTo(140 + 34 + 68 + 34 * 0.62, 1e-9));
-    // Pagination counts row heights: 23 short rows + the wrapped one = 25.
-    // Round N fix — the carry rule: page 2 carries at least 3 rows, so it
-    // takes two short rows from page 1 (2 + 2 units = 4 of 24): [21, 3].
+        closeTo(140 + 34 + 51 + 34 * 0.62, 1e-9));
+    // Pagination counts half rows: 23 short rows (46 halves) fill page 1 up
+    // to 46 of 48; the wrapped one (3) does not fit, so it starts page 2.
+    // Round P fix — the carry rule: page 2 carries at least 5 drawings,
+    // taken from page 1: [19, 5].
     final pages =
         drawingListPages([for (var i = 0; i < 23; i++) short, e]);
-    expect(pages.map((p) => p.length), [21, 3]);
+    expect(pages.map((p) => p.length), [19, kDrawingListMinCarryRows]);
     expect(buildDrawingListSheets([for (var i = 0; i < 23; i++) short, e]),
         hasLength(2));
   });

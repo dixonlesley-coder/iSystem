@@ -20,9 +20,11 @@
 //    independence, always / never;
 //  * the writers — the detail layers are declared with their pens, and a
 //    sheet with no `-DETL-` layer writes the same bytes as before.
+import 'dart:convert';
 import 'dart:math' as math;
 
 import 'package:mechx_engine/network/network.dart';
+import 'package:mechx_engine/report/cover_sheet.dart';
 import 'package:mechx_engine/report/drawing_chrome.dart';
 import 'package:mechx_engine/report/electrical_dxf_export.dart';
 import 'package:mechx_engine/report/electrical_pdf_export.dart';
@@ -33,6 +35,8 @@ import 'package:mechx_engine/report/sld_plot_fit.dart';
 import 'package:mechx_engine/report/sld_sheet.dart';
 import 'package:mechx_engine/report/typical_details.dart';
 import 'package:test/test.dart';
+
+import 'round_p_pre_writer_sample.dart';
 
 /// Every implemented detail of [sheet], in print order.
 List<TypicalDetail> allOf(TypicalDetailSheet sheet) => [
@@ -149,11 +153,19 @@ bool segmentsCross(SldLine a, SldLine b) {
   return d1 * d2 < -1e-9 && d3 * d4 < -1e-9;
 }
 
-/// The cell a page x falls in, or null (page heading).
-int? cellOf(double x) {
-  for (var k = 0; k < kTypicalDetailCellX.length; k++) {
-    final x0 = kTypicalDetailCellX[k];
-    if (x >= x0 - 1e-6 && x <= x0 + kTypicalDetailCellW + 1e-6) return k;
+/// The cell origins of a page built with the default title-block budget.
+final cells = typicalDetailCellOrigins(kTypicalDetailTitleBlockBudgetPt);
+
+/// The cell a page point falls in, or null (page heading).
+int? cellOf(double x, double y) {
+  for (var k = 0; k < cells.length; k++) {
+    final c = cells[k];
+    if (x >= c.x - 1e-6 &&
+        x <= c.x + kTypicalDetailCellW + 1e-6 &&
+        y >= c.y - 1e-6 &&
+        y <= c.y + kTypicalDetailCellH + 1e-6) {
+      return k;
+    }
   }
   return null;
 }
@@ -172,22 +184,15 @@ List<String> layoutDefects(SldSheet page) {
     }
   }
   // Cell content stays in its cell (the heading band is above every cell).
-  bool inCell(double x, double y, int k) {
-    final x0 = kTypicalDetailCellX[k];
-    return x >= x0 - 1e-6 &&
-        x <= x0 + kTypicalDetailCellW + 1e-6 &&
-        y >= kTypicalDetailCellTop - 1e-6 &&
-        y <= kTypicalDetailCellTop + kTypicalDetailCellH + 1e-6;
-  }
-
+  bool inCell(double x, double y, int k) => cellOf(x, y) == k;
   for (final l in lines) {
-    final k = cellOf(l.x1);
-    if (k == null || !inCell(l.x1, l.y1, k) || !inCell(l.x2, l.y2, k)) {
+    final k = cellOf(l.x1, l.y1);
+    if (k == null || !inCell(l.x2, l.y2, k)) {
       out.add('line outside its cell: (${l.x1},${l.y1})-(${l.x2},${l.y2})');
     }
   }
   for (final c in circles) {
-    final k = cellOf(c.cx);
+    final k = cellOf(c.cx, c.cy);
     if (k == null ||
         !inCell(c.cx - c.r, c.cy - c.r, k) ||
         !inCell(c.cx + c.r, c.cy + c.r, k)) {
@@ -197,17 +202,17 @@ List<String> layoutDefects(SldSheet page) {
   for (final l in labels) {
     if (l.y < kTypicalDetailCellTop) continue; // heading band
     final b = labelBox(l);
-    final k = cellOf(b.l);
-    if (k == null || !inCell(b.l, b.t, k) || !inCell(b.r, b.b, k)) {
+    final k = cellOf(b.l, b.t);
+    if (k == null || !inCell(b.r, b.b, k)) {
       out.add('label outside its cell: ${l.text}');
       continue;
     }
     // Clear of the cell edge.
-    final x0 = kTypicalDetailCellX[k];
-    if (b.l - x0 < 2 ||
-        x0 + kTypicalDetailCellW - b.r < 2 ||
-        b.t - kTypicalDetailCellTop < 2 ||
-        kTypicalDetailCellTop + kTypicalDetailCellH - b.b < 2) {
+    final c = cells[k];
+    if (b.l - c.x < 2 ||
+        c.x + kTypicalDetailCellW - b.r < 2 ||
+        b.t - c.y < 2 ||
+        c.y + kTypicalDetailCellH - b.b < 2) {
       out.add('label on its cell edge: ${l.text}');
     }
   }
@@ -232,21 +237,138 @@ List<String> layoutDefects(SldSheet page) {
       }
     }
   }
-  // Leaders (annotation lines ending at the callout column) never cross.
-  final leaders = [
-    for (final l in lines)
-      if (l.annotation &&
-          cellOf(l.x2) != null &&
-          (l.x2 - kTypicalDetailCellX[cellOf(l.x2)!] - kTypicalDetailLeaderX)
-                  .abs() <
-              1e-6)
-        l,
-  ];
+  // Leaders never cross each other, and keep off the artwork.
+  final leaders = leadersOf(page);
   for (var i = 0; i < leaders.length; i++) {
     for (var j = i + 1; j < leaders.length; j++) {
       if (segmentsCross(leaders[i], leaders[j])) {
         out.add('leaders cross at (${leaders[i].x1},${leaders[i].y1}) / '
             '(${leaders[j].x1},${leaders[j].y1})');
+      }
+    }
+  }
+  out.addAll(leaderArtDefects(page));
+  return out;
+}
+
+/// The callout leaders of [page]: annotation lines ending at a cell's
+/// callout column.
+List<SldLine> leadersOf(SldSheet page) => [
+      for (final l in page.prims.whereType<SldLine>())
+        if (l.annotation &&
+            cellOf(l.x2, l.y2) != null &&
+            (l.x2 - cells[cellOf(l.x2, l.y2)!].x - kTypicalDetailLeaderX)
+                    .abs() <
+                1e-6)
+          l,
+    ];
+
+double pointSegDist(
+    double px, double py, double x1, double y1, double x2, double y2) {
+  final dx = x2 - x1, dy = y2 - y1;
+  final l2 = dx * dx + dy * dy;
+  final t =
+      l2 == 0 ? 0.0 : (((px - x1) * dx + (py - y1) * dy) / l2).clamp(0.0, 1.0);
+  return math
+      .sqrt(math.pow(px - x1 - t * dx, 2) + math.pow(py - y1 - t * dy, 2));
+}
+
+/// Round P fix — a leader keeps off the artwork it does not point at: it
+/// crosses no subject (`-DETL-MAIN`) or structure (`-DETL-MEDM`) stroke or
+/// circle and no dimension / extension line of the drawing, and runs along
+/// none of them (closer than 1.5 units over 6 units); strokes within 2 units
+/// of its own anchor are its element. A leader may leave an ENCLOSURE that
+/// holds its anchor (a cabinet, a tank shell, a panel: four strokes of one
+/// pen drawn as a closed box) through that box's outline. Fittings
+/// (`-DETL-FINE`) and hatch may be crossed.
+List<String> leaderArtDefects(SldSheet page) {
+  final out = <String>[];
+  final prims = page.prims;
+  bool heavy(String? layer) =>
+      layer != null &&
+      (layer.endsWith(DetailPen.main.suffix) ||
+          layer.endsWith(DetailPen.medium.suffix));
+  final leaders = leadersOf(page);
+  // The art box of each cell (cell-local 8..288 both ways).
+  bool inArt(double x, double y) {
+    final k = cellOf(x, y);
+    if (k == null) return false;
+    final c = cells[k];
+    return x >= c.x + kTypicalDetailArtX - 1e-6 &&
+        x <= c.x + kTypicalDetailArtX + kTypicalDetailArtSize + 1e-6 &&
+        y >= c.y + kTypicalDetailArtY - 1e-6 &&
+        y <= c.y + kTypicalDetailArtY + kTypicalDetailArtSize + 1e-6;
+  }
+
+  final strokes = <SldLine>[
+    for (final p in prims)
+      if (p is SldLine &&
+          ((!p.annotation && heavy(p.layer)) ||
+              (p.annotation &&
+                  !leaders.contains(p) &&
+                  inArt(p.x1, p.y1) &&
+                  inArt(p.x2, p.y2))))
+        p,
+  ];
+  // Closed boxes: four consecutive lines of one layer round a rectangle.
+  final boxes = <(Box, List<SldLine>)>[];
+  for (var i = 0; i + 3 < prims.length; i++) {
+    final q = prims.sublist(i, i + 4);
+    if (q.any((p) => p is! SldLine)) continue;
+    final ls = q.cast<SldLine>();
+    if (ls.any((l) => l.layer != ls.first.layer || l.annotation)) continue;
+    final closes = [
+      for (var k = 0; k < 4; k++)
+        (ls[k].x2 - ls[(k + 1) % 4].x1).abs() < 1e-9 &&
+            (ls[k].y2 - ls[(k + 1) % 4].y1).abs() < 1e-9,
+    ].every((b) => b);
+    if (!closes) continue;
+    final xs = [for (final l in ls) l.x1], ys = [for (final l in ls) l.y1];
+    boxes.add((
+      (
+        l: xs.reduce(math.min),
+        t: ys.reduce(math.min),
+        r: xs.reduce(math.max),
+        b: ys.reduce(math.max)
+      ),
+      ls
+    ));
+  }
+  for (final ld in leaders) {
+    final ax = ld.x1, ay = ld.y1;
+    final exempt = <SldLine>{
+      for (final (b, ls) in boxes)
+        if (ax > b.l && ax < b.r && ay > b.t && ay < b.b) ...ls,
+    };
+    for (final s in strokes) {
+      if (exempt.contains(s)) continue;
+      if (pointSegDist(ax, ay, s.x1, s.y1, s.x2, s.y2) < 2.0) continue;
+      if (segmentsCross(ld, s)) {
+        out.add('leader from ($ax,$ay) crosses ${s.layer ?? 'a dimension'} '
+            '(${s.x1},${s.y1})-(${s.x2},${s.y2})');
+        continue;
+      }
+      // Runs along it: 6 consecutive unit samples within 1.5 units.
+      final len = math.sqrt(math.pow(ld.x2 - ax, 2) + math.pow(ld.y2 - ay, 2));
+      var run = 0;
+      for (var d = 4.0; d <= len; d += 1) {
+        final t = d / len;
+        final px = ax + t * (ld.x2 - ax), py = ay + t * (ld.y2 - ay);
+        run = pointSegDist(px, py, s.x1, s.y1, s.x2, s.y2) < 1.5 ? run + 1 : 0;
+        if (run >= 6) {
+          out.add('leader from ($ax,$ay) runs along ${s.layer ?? 'a '
+              'dimension'} (${s.x1},${s.y1})-(${s.x2},${s.y2})');
+          break;
+        }
+      }
+    }
+    for (final c in prims.whereType<SldCircle>()) {
+      if (c.annotation || !heavy(c.layer)) continue;
+      final dc = math.sqrt(math.pow(c.cx - ax, 2) + math.pow(c.cy - ay, 2));
+      if (dc < c.r + 2) continue; // its own element (on or inside it)
+      if (pointSegDist(c.cx, c.cy, ld.x1, ld.y1, ld.x2, ld.y2) < c.r) {
+        out.add('leader from ($ax,$ay) through the circle at '
+            '(${c.cx},${c.cy})');
       }
     }
   }
@@ -338,7 +460,7 @@ void main() {
         test('${sheet.name} ${lang.name}: layout clean, pages and numbers', () {
           final pages = pagesOf(sheet, lang);
           final n = allOf(sheet).length;
-          expect(pages.length, (n / kTypicalDetailsPerPage).ceil());
+          expect(pages.length, (n / cells.length).ceil());
           for (final pg in pages) {
             expect(layoutDefects(pg), isEmpty);
           }
@@ -437,17 +559,28 @@ void main() {
               scaleTextOverride:
                   titleBlockScaleText(null, kSchematicPaperLabel),
               titleTextOverride: title);
-          final pdfAvailH = 841.89 - 2 * 40 - (tb.height + 24) - 2 * 12;
-          // Width governs when the page's height at the width scale fits:
-          // 366 x 0.7244 = 265.1 pt.
-          expect(pdfAvailH,
-              greaterThan(kTypicalDetailSheetH * kTypicalDetailScale),
+          // Round P fix — the page fills the whole frame in BOTH writers
+          // (841.89 - 2 x 40 - 2 x 12 = 737.89 pt high); width governs:
+          // 1018 x 0.7244 = 737.4 pt <= 737.89. The title block sits in the
+          // frame's bottom-right corner, and the cells keep off it: the
+          // worst-case block (+ revision table) is within the budget the
+          // default layout reserves.
+          expect(tb.height, lessThanOrEqualTo(kTypicalDetailTitleBlockBudgetPt),
               reason: 'title block ${tb.height} pt');
+          expect(kTypicalDetailSheetH * kTypicalDetailScale,
+              lessThanOrEqualTo(kSldA3PlotFullFrameH));
+          expect(
+              typicalDetailTitleBlockHeightPt(chrome,
+                  projectName: 'Gedung Perkantoran Nusantara Raya Tower A',
+                  title: title,
+                  detailCount: 3),
+              closeTo(tb.height, 1e-9));
           for (final pg in pagesOf(sheet, lang)) {
+            expect(pg.fullFramePlot, isTrue);
             final pdf = fitSldSheetForPlot(pg,
-                availW: kSldA3PlotAvailW, availH: pdfAvailH);
+                availW: kSldA3PlotAvailW, availH: kSldA3PlotFullFrameH);
             final dxf = fitSldSheetForPlot(pg,
-                availW: kSldA3PlotAvailW, availH: kSldA3PlotAvailH);
+                availW: kSldA3PlotAvailW, availH: kSldA3PlotFullFrameH);
             expect(pdf.scale, closeTo(kTypicalDetailScale, 1e-9));
             expect(dxf.scale, closeTo(kTypicalDetailScale, 1e-9));
             expect(kTypicalDetailScale, closeTo(0.7244, 1e-4));
@@ -682,9 +815,15 @@ void main() {
       expect(dxf, contains('LINEWEIGHT E-BUS-X = 0.35 mm'));
       expect(dxf, isNot(contains('DETL')));
       expect(RegExp(r'0\nCIRCLE\n8\nE-BREAKER\n').hasMatch(dxf), isTrue);
-      final pdf = String.fromCharCodes(electricalSldToPdf(sheet: sheet));
+      final pdf = electricalSldToPdf(sheet: sheet);
       // The un-layered circle still strokes on the scaled weight band.
-      expect(pdf, isNot(contains(pdfLineWidthOp(kLwMainMm))));
+      expect(String.fromCharCodes(pdf),
+          isNot(contains(pdfLineWidthOp(kLwMainMm))));
+      // Round P fix — and EVERY byte: the streams the writers produced
+      // before round P (captured at 96715e4, base64 in
+      // round_p_pre_writer_sample.dart).
+      expect(dxf, utf8.decode(base64.decode(kRoundPPreWriterSampleDxf)));
+      expect(pdf, base64.decode(kRoundPPreWriterSamplePdf));
     });
   });
 
@@ -748,8 +887,9 @@ void main() {
 
   group('P6 — the G-004 cross-reference', () {
     test('no typical drawing: the notes are unchanged', () {
-      List<String> flat(List<(GeneralNoteGroup, List<String>)> g) =>
-          [for (final (k, notes) in g) ...[k.name, ...notes]];
+      List<String> flat(List<(GeneralNoteGroup, List<String>)> g) => [
+            for (final (k, notes) in g) ...[k.name, ...notes]
+          ];
       for (final lang in DrawingLanguage.values) {
         expect(
             flat(generalNoteGroups(
@@ -764,19 +904,19 @@ void main() {
     test('an issued drawing adds one GENERAL note naming its numbers', () {
       final base = generalNoteGroups(disciplines: const {});
       final g = generalNoteGroups(
-          disciplines: const {}, typicalDetailNumbers: const ['M-701', 'E-701']);
+          disciplines: const {},
+          typicalDetailNumbers: const ['M-701', 'E-701']);
       expect(g.first.$1, GeneralNoteGroup.general);
       expect(g.first.$2.length, base.first.$2.length + 1);
-      expect(g.first.$2.last, 'Detail tipikal pemasangan sesuai lembar '
+      expect(
+          g.first.$2.last,
+          'Detail tipikal pemasangan sesuai lembar '
           'M-701, E-701.');
       expect(
           generalNoteGroups(
-                  disciplines: const {},
-                  language: DrawingLanguage.english,
-                  typicalDetailNumbers: const ['P-M-701'])
-              .first
-              .$2
-              .last,
+              disciplines: const {},
+              language: DrawingLanguage.english,
+              typicalDetailNumbers: const ['P-M-701']).first.$2.last,
           'Typical installation details per sheet P-M-701.');
       // Hidden with the default notes.
       expect(
@@ -797,6 +937,152 @@ void main() {
                 .length,
             1,
             reason: '$lang');
+      }
+    });
+  });
+
+  group('Round P fix — review findings', () {
+    test('the page fills the frame: cells beside the title block', () {
+      // Block left edge (1086.55 + 12 - 190) / 0.72437 = 1254.3 units; its
+      // top (737.89 + 12 - h) / 0.72437 units, less a 12 pt (16.6 unit)
+      // gap. The right column (x 760..1480) is used only above it.
+      // h = 420 (the budget): top 438.9 -> rows ending 356 (yes), 666 (no)
+      //   -> 3 left + 1 right = 4 cells;
+      // h = 182.3 (a plain block): top 767.1 -> 356, 666 yes, 976 no -> 5;
+      // h = 0 (no chrome): top 1018.6 -> all six.
+      expect(typicalDetailCellOrigins(420).length, 4);
+      expect(typicalDetailCellOrigins(182.3).length, 5);
+      expect(typicalDetailCellOrigins(0).length, 6);
+      // Reading order: row by row, left then right.
+      expect(typicalDetailCellOrigins(182.3), [
+        (x: 20.0, y: 56.0),
+        (x: 760.0, y: 56.0),
+        (x: 20.0, y: 366.0),
+        (x: 760.0, y: 366.0),
+        (x: 20.0, y: 676.0),
+      ]);
+      // Seven mechanical details on two pages under a plain block (5 + 2),
+      // the heading at the frame's top on each.
+      final pages = buildTypicalDetailPages(
+          details: allOf(TypicalDetailSheet.mechanical),
+          bareSheetNumber: 'M-701',
+          sheet: TypicalDetailSheet.mechanical,
+          titleBlockHeightPt: 182.3);
+      expect(pages, hasLength(2));
+      for (final pg in pages) {
+        expect(pg.fullFramePlot, isTrue);
+        expect(pg.maxY, kTypicalDetailSheetH);
+        final heading = pg.prims.whereType<SldLabel>().first;
+        expect(heading.y, 30);
+      }
+    });
+
+    test('the PDF anchors a full-frame page at the frame corner', () {
+      // A page's heading prints at its drawing position from the frame's
+      // top-left corner + 12 pt inset: x = 52 + 20 x 0.72437 = 66.49,
+      // y = 841.89 - 52 - 30 x 0.72437 = 768.16 (PDF y-up).
+      final pg = buildTypicalDetailPages(
+              details: [TypicalDetail.pipeHanger],
+              bareSheetNumber: 'M-701',
+              sheet: TypicalDetailSheet.mechanical,
+              language: DrawingLanguage.english)
+          .single;
+      final pdf = String.fromCharCodes(electricalSldToPdf(sheet: pg));
+      const x = 52 + 20 * kTypicalDetailScale;
+      const y = 841.89 - 52 - 30 * kTypicalDetailScale;
+      expect(
+          pdf,
+          contains('${x.toStringAsFixed(2)} ${y.toStringAsFixed(2)} Td'
+              ' (MECHANICAL TYPICAL INSTALLATION DETAILS)'));
+    });
+
+    test('a value typed past the cap is capped, never a crash', () {
+      final raw = 'W' * 200;
+      final o = TypicalDetailOptions(values: {'panelEarthing.H': raw});
+      expect(o.valueOf(TypicalDetail.panelEarthing, 'H'),
+          'W' * kTypicalDetailValueMaxChars);
+      for (final lang in DrawingLanguage.values) {
+        final pages = buildTypicalDetailPages(
+            details: [TypicalDetail.panelEarthing],
+            options: o,
+            bareSheetNumber: 'E-701',
+            sheet: TypicalDetailSheet.electrical,
+            language: lang);
+        expect(layoutDefects(pages.single), isEmpty);
+      }
+    });
+
+    test('the SLD DXF wraps a long title inside its title box', () {
+      // The box is 360 wide; the title prints at cap height 12 (em
+      // 12 / 0.718 = 16.71) wrapped to 360 - 16 = 344.
+      final pg =
+          pagesOf(TypicalDetailSheet.mechanical, DrawingLanguage.bilingual)
+              .first;
+      final title = drawingSeriesTitle(DrawingSeries.mechanicalTypicalDetail,
+          language: DrawingLanguage.bilingual);
+      final dxf = electricalSldToDxf(
+          sheet: pg, diagramTitle: title, layers: SldDxfLayers.mechanical);
+      final lines = wrapTitleLines(title, 344,
+              maxSize: 12 / kHelveticaCapHeightEm,
+              minSize: 12 / kHelveticaCapHeightEm)
+          .lines;
+      expect(lines.length, greaterThan(1));
+      for (final l in lines) {
+        expect(helveticaTextWidth(l, 12 / kHelveticaCapHeightEm),
+            lessThanOrEqualTo(344));
+        expect(dxf, contains('\n1\n$l\n'));
+      }
+      // The unwrapped title prints once: the page's own heading (M-TEXT),
+      // no longer also across the title box (M-FRAME).
+      expect('\n1\n$title\n'.allMatches(dxf).length, 1);
+    });
+
+    test('the register reads by discipline; one sheet height per register', () {
+      DrawingListEntry e(String n) =>
+          DrawingListEntry(number: n, title: n, revision: 'A', date: '');
+      final order = registerByDiscipline([
+        e('X-G-001'),
+        e('X-M-101'),
+        e('X-M-501'),
+        e('X-E-101'),
+        e('X-M-201'),
+        e('X-E-201'),
+        e('X-M-601'),
+        e('X-M-701'),
+        e('X-E-601'),
+        e('X-E-701'),
+      ]);
+      expect([
+        for (final d in order) d.number
+      ], [
+        'X-G-001',
+        'X-M-101',
+        'X-M-501',
+        'X-M-201',
+        'X-M-601',
+        'X-M-701',
+        'X-E-101',
+        'X-E-201',
+        'X-E-601',
+        'X-E-701',
+      ]);
+      // 30 one-line rows: 24 on page 1, then 6 (>= the 5 carried); both
+      // pages drawn on the same sheet height, so one text size.
+      final sheets =
+          buildDrawingListSheets([for (var i = 1; i <= 30; i++) e('M-$i')]);
+      expect(sheets, hasLength(2));
+      expect(sheets[1].maxY, sheets[0].maxY);
+    });
+
+    test('a G-004 heading wraps to its column', () {
+      // 'AIR KOTOR, AIR BEKAS & AIR HUJAN / DRAINAGE & RAINWATER' measures
+      // 435.7 units at 14: wider than the 420-unit column.
+      const h = 'AIR KOTOR, AIR BEKAS & AIR HUJAN / DRAINAGE & RAINWATER';
+      final lines = generalNoteHeadingLines(h);
+      expect(lines.length, 2);
+      for (final l in lines) {
+        expect(
+            helveticaTextWidth(l, 14), lessThanOrEqualTo(kGeneralNoteColumnW));
       }
     });
   });

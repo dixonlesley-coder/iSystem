@@ -47,6 +47,8 @@ import '../inspector/project_panel.dart'
         exportMepUnifiedReportPdf,
         exportSubmittalPackage;
 import '../schematic/schematic_export.dart';
+import '../../store/typical_details_store.dart'
+    show issuedTypicalDetailsProvider;
 import 'typical_details_export.dart';
 import '../strings/app_strings.dart';
 import '../theme/design_tokens.dart';
@@ -70,7 +72,17 @@ class _ExportRowSpec {
 /// The rows of each group, in display order. Built per build from the live
 /// locale; the riser rows read the Riser view's current Auto focus at RUN time
 /// (exactly what the old Riser toolbar menu exported).
-Map<ExportGroup, List<_ExportRowSpec>> _buildGroups(MechXStringsData s) {
+///
+/// Round P fix (2026-11-28) — a typical-detail drawing's rows are listed
+/// only when it is issued ([typicalIssued]; the inventory default lists
+/// both), so the sheet never offers a drawing that has nothing to export.
+Map<ExportGroup, List<_ExportRowSpec>> _buildGroups(MechXStringsData s,
+    {Set<TypicalDetailSheet> typicalIssued = const {
+      TypicalDetailSheet.mechanical,
+      TypicalDetailSheet.electrical,
+    }}) {
+  final mechTypical = typicalIssued.contains(TypicalDetailSheet.mechanical);
+  final elecTypical = typicalIssued.contains(TypicalDetailSheet.electrical);
   // The riser rows export the Riser view's CURRENT Auto focus, read at run
   // time — exactly what the old Riser toolbar menu exported.
   ServiceType? focus(WidgetRef ref) => ref.read(schematicViewProvider).autoFocus;
@@ -96,13 +108,15 @@ Map<ExportGroup, List<_ExportRowSpec>> _buildGroups(MechXStringsData s) {
       _ExportRowSpec('riser-set-dxf', s(StringKey.mechExportAllSystems),
           (r) => exportMechanicalRiserSetDxf(r, focus(r)),
           sub: s(StringKey.mechExportAllSystemsDxf)),
-      // Round P — the typical installation details (M-701).
-      _ExportRowSpec('typical-mech-pdf', s(StringKey.exportSheetTypicalMech),
-          (r) => exportTypicalDetailsPdf(r, TypicalDetailSheet.mechanical),
-          sub: s(StringKey.electricalExportSldPdf)),
-      _ExportRowSpec('typical-mech-dxf', s(StringKey.exportSheetTypicalMech),
-          (r) => exportTypicalDetailsDxf(r, TypicalDetailSheet.mechanical),
-          sub: s(StringKey.electricalExportSldDxf)),
+      // Round P — the typical installation details (M-701), when issued.
+      if (mechTypical)
+        _ExportRowSpec('typical-mech-pdf', s(StringKey.exportSheetTypicalMech),
+            (r) => exportTypicalDetailsPdf(r, TypicalDetailSheet.mechanical),
+            sub: s(StringKey.electricalExportSldPdf)),
+      if (mechTypical)
+        _ExportRowSpec('typical-mech-dxf', s(StringKey.exportSheetTypicalMech),
+            (r) => exportTypicalDetailsDxf(r, TypicalDetailSheet.mechanical),
+            sub: s(StringKey.electricalExportSldDxf)),
     ],
     ExportGroup.reports: [
       _ExportRowSpec('calc-md', s(StringKey.inspectorExportCalcReportMd),
@@ -165,13 +179,15 @@ Map<ExportGroup, List<_ExportRowSpec>> _buildGroups(MechXStringsData s) {
       _ExportRowSpec('el-power-pdf', s(StringKey.electricalExportPowerOneLine),
           exportPowerOneLinePdf,
           sub: s(StringKey.electricalExportSldPdf)),
-      // Round P — the electrical typical details (E-701).
-      _ExportRowSpec('typical-elec-pdf', s(StringKey.exportSheetTypicalElec),
-          (r) => exportTypicalDetailsPdf(r, TypicalDetailSheet.electrical),
-          sub: s(StringKey.electricalExportSldPdf)),
-      _ExportRowSpec('typical-elec-dxf', s(StringKey.exportSheetTypicalElec),
-          (r) => exportTypicalDetailsDxf(r, TypicalDetailSheet.electrical),
-          sub: s(StringKey.electricalExportSldDxf)),
+      // Round P — the electrical typical details (E-701), when issued.
+      if (elecTypical)
+        _ExportRowSpec('typical-elec-pdf', s(StringKey.exportSheetTypicalElec),
+            (r) => exportTypicalDetailsPdf(r, TypicalDetailSheet.electrical),
+            sub: s(StringKey.electricalExportSldPdf)),
+      if (elecTypical)
+        _ExportRowSpec('typical-elec-dxf', s(StringKey.exportSheetTypicalElec),
+            (r) => exportTypicalDetailsDxf(r, TypicalDetailSheet.electrical),
+            sub: s(StringKey.electricalExportSldDxf)),
     ],
     ExportGroup.commercial: [
       _ExportRowSpec('mep-bom-csv', s(StringKey.commercialExportBomCsv),
@@ -192,10 +208,15 @@ String _groupTitle(MechXStringsData s, ExportGroup g) => switch (g) {
     };
 
 /// The number of rows each group lists — exposed so tests (and any caller)
-/// read the same inventory the headers count.
+/// read the same inventory the headers count. [typicalIssued]: the
+/// typical-detail drawings the project issues (none on a blank project).
 @visibleForTesting
-int exportSheetRowCount(ExportGroup group) =>
-    _buildGroups(const MechXStringsData(AppLocale.en))[group]?.length ?? 0;
+int exportSheetRowCount(ExportGroup group,
+        {Set<TypicalDetailSheet> typicalIssued = const {}}) =>
+    _buildGroups(const MechXStringsData(AppLocale.en),
+                typicalIssued: typicalIssued)[group]
+            ?.length ??
+        0;
 
 /// The non-layout overlay layer hosted at app-shell level. Renders nothing
 /// when the sheet is closed. It owns the [WidgetRef] the exports run on: this
@@ -364,7 +385,11 @@ class _ExportSheetCardState extends State<_ExportSheetCard> {
     final colors = context.colors;
     final type = context.type;
     final s = context.strings;
-    final groups = _buildGroups(s);
+    final groups = _buildGroups(s, typicalIssued: {
+      for (final t in TypicalDetailSheet.values)
+        if (widget.hostRef.read(issuedTypicalDetailsProvider(t)).isNotEmpty)
+          t,
+    });
     final items = _items(groups);
     final maxH = (MediaQuery.maybeSizeOf(context)?.height ?? 800) - 96;
 

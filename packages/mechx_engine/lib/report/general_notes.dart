@@ -144,6 +144,18 @@ List<String> wrapGeneralNote(String text, double width,
   return out.isEmpty ? [''] : out;
 }
 
+/// Round P fix (2026-11-28) — a group heading's printed lines: word-wrapped
+/// to the column at its 14-unit size (measured Helvetica), so a long
+/// bilingual heading keeps the 20-unit gutter off the next column instead
+/// of running up to it.
+List<String> generalNoteHeadingLines(String heading) =>
+    wrapGeneralNote(heading, kGeneralNoteColumnW, size: 14);
+
+/// The height of a group heading: [kGeneralNoteHeadingH] for one line, 18
+/// more per further line.
+double _headingH(String heading) =>
+    kGeneralNoteHeadingH + (generalNoteHeadingLines(heading).length - 1) * 18;
+
 /// One placed item of the notes layout.
 typedef _Item = ({bool heading, String text, List<String> lines, int number});
 
@@ -189,13 +201,13 @@ List<SldSheet> buildGeneralNotesPages({
     final carry = items.length < kReportTableMinCarryRows
         ? items.length
         : kReportTableMinCarryRows;
-    final headNeed = kGeneralNoteHeadingH +
+    final headNeed = _headingH(heading) +
         items.take(carry).fold<double>(0, (s, i) => s + noteH(i));
     if (y > kGeneralNoteBodyTop && y + headNeed > kGeneralNoteBodyFoot) {
       newColumn();
     }
     columns.last.add((heading, null));
-    y += kGeneralNoteHeadingH;
+    y += _headingH(heading);
     for (var k = 0; k < items.length; k++) {
       final it = items[k];
       final rest = items.length - k;
@@ -206,9 +218,9 @@ List<SldSheet> buildGeneralNotesPages({
           items.skip(k).take(tail).fold<double>(0, (s, i) => s + noteH(i));
       if (y + need > kGeneralNoteBodyFoot && y > kGeneralNoteBodyTop) {
         newColumn();
-        columns.last
-            .add(('$heading (${t.header(DwgText.listContinued)})', null));
-        y += kGeneralNoteHeadingH;
+        final cont = '$heading (${t.header(DwgText.listContinued)})';
+        columns.last.add((cont, null));
+        y += _headingH(cont);
       }
       columns.last.add((null, it));
       y += noteH(it);
@@ -239,8 +251,11 @@ List<SldSheet> buildGeneralNotesPages({
       var cy = kGeneralNoteBodyTop;
       for (final (head, it) in columns[ci]) {
         if (head != null) {
-          label(x0, cy + 16, head, 14, bold: true);
-          cy += kGeneralNoteHeadingH;
+          final hl = generalNoteHeadingLines(head);
+          for (var l = 0; l < hl.length; l++) {
+            label(x0, cy + 16 + l * 18, hl[l], 14, bold: true);
+          }
+          cy += _headingH(head);
         } else if (it != null) {
           label(x0, cy + 13, '${it.number}.', kGeneralNoteTextSize);
           for (var l = 0; l < it.lines.length; l++) {

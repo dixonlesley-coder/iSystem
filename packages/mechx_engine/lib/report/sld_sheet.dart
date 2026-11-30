@@ -187,6 +187,16 @@ class SldSheet {
   /// intersect on this page. A statistic, never printed.
   final int glyphClashCount;
 
+  /// Round P fix (2026-11-28) — the page is fitted into the WHOLE frame
+  /// (A3 less the 40 pt margins and the 12 pt inset, [kSldA3PlotFullFrameH]
+  /// high) and anchored at its top-left corner, instead of the area above a
+  /// full-width title-block strip. The builder of such a sheet keeps its
+  /// content off the bottom-right title-block corner itself (the typical
+  /// details lay cells beside the block). Both writers fit it into the same
+  /// area, so the PDF and the DXF draw it at one scale. False (the default)
+  /// ⇒ byte-identical.
+  final bool fullFramePlot;
+
   const SldSheet({
     required this.prims,
     required this.minX,
@@ -202,6 +212,7 @@ class SldSheet {
     this.riserJogCount = 0,
     this.riserJogEdgeIds = const [],
     this.glyphClashCount = 0,
+    this.fullFramePlot = false,
   });
 
   /// This sheet flagged as printing at [pt] (below the plotted floor).
@@ -220,6 +231,7 @@ class SldSheet {
         riserJogCount: riserJogCount,
         riserJogEdgeIds: riserJogEdgeIds,
         glyphClashCount: glyphClashCount,
+        fullFramePlot: fullFramePlot,
       );
 
   bool get isEmpty => prims.isEmpty;

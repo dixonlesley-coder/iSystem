@@ -340,6 +340,28 @@ def title_block(text):
 
 
 # ── DXF text ────────────────────────────────────────────────────────────────
+def dxf_strings_off_layers(path, suffixes):
+    """The TEXT strings of [path] whose layer ends with none of
+    [suffixes] (round P fix: the drawing area of an SLD-family DXF, its
+    `*-FRAME` title block left out)."""
+    with open(path, encoding='utf-8', errors='replace') as f:
+        raw = f.read().splitlines()
+    out, ent = [], None
+    for i in range(0, len(raw) - 1, 2):
+        code, val = raw[i].strip(), raw[i + 1]
+        if code == '0':
+            if ent and ent.get('type') == 'TEXT' and 'text' in ent and \
+                    not any(ent.get('layer', '').endswith(x) for x in suffixes):
+                out.append(ent['text'])
+            ent = {'type': val.strip()}
+        elif ent is not None and code == '8':
+            ent['layer'] = val.strip()
+        elif ent is not None and code == '1':
+            ent['text'] = re.sub(r'%%(\d{3})',
+                                 lambda m: chr(int(m.group(1))), val)
+    return out
+
+
 def dxf_strings(path):
     with open(path, encoding='utf-8', errors='replace') as f:
         raw = f.read().splitlines()
@@ -3481,11 +3503,18 @@ def run_building(root, b):
     # DXF twin runs past its cell's right rule (the plan DXF block once
     # printed the PDF-wrapped identity lines in a cell half as wide).
     lines += ['', '## TB3 - DXF title-block text stays inside its cells']
+    # Round P fix (2026-11-28) - the SLD-family DXFs too (risers, single-
+    # lines, the typical details): their model-space title box is drawn on
+    # the `E-` / `M-` / `F-FRAME` layer, its title once printed unwrapped
+    # past the box.
     for dxf in sorted(glob.glob(os.path.join(bdir, '*.dxf'))):
         lab = short(stem_of(dxf), project)
         bad, n = dxf_title_block_overruns(dxf)
+        for fl in ('E-FRAME', 'M-FRAME', 'F-FRAME'):
+            b2, n2 = dxf_title_block_overruns(dxf, layer=fl)
+            bad, n = bad + b2, n + n2
         if not n:
-            emit('TB3', 'N-A', lab, 'no G-ANNO-TTLB text')
+            emit('TB3', 'N-A', lab, 'no title-block text')
         elif bad:
             emit('TB3', 'FAIL', lab, '; '.join(
                 f'"{t}" +{o:.1f} h' for t, o in bad[:4]))
@@ -4305,6 +4334,7 @@ def run_building(root, b):
              ' and issued')
         numbers, bares, stray, offpen, small, nstroke = [], 0, [], Counter(), \
             [], 0
+        pdf_words = Counter()
         with pdfplumber.open(pdf) as doc:
             for n, pgp in enumerate(doc.pages, 1):
                 w, h = pgp.width, pgp.height
@@ -4313,12 +4343,16 @@ def run_building(root, b):
                 counter = [(wd['top'], wd['x0']) for wd in words
                            if wd['text'] in ('LEMBAR', 'SHEET')
                            and wd['top'] < h * 0.25]
-                # The drawing area ends under its lowest caption's TANPA
-                # SKALA / NOT TO SCALE; the title-block strip is below it.
+                # Round P fix - the page fills the frame and its cells sit
+                # beside the title block: the block is what lies in the
+                # block's column below the lowest caption (TANPA SKALA /
+                # NOT TO SCALE) printed IN that column.
                 foot = max((wd['top'] for wd in words
                             if wd['text'] in ('TANPA', 'NOT')
-                            and wd['x0'] < tb_x), default=h * 0.25) + 12
+                            and wd['x0'] >= tb_x), default=h * 0.25) + 12
                 for wd in words:
+                    if not (wd['x0'] >= tb_x and wd['top'] > foot):
+                        pdf_words[wd['text']] += 1  # the drawing area
                     if any(abs(wd['top'] - t) < 2 and wd['x0'] > x
                            for t, x in counter):
                         continue  # the LEMBAR i DARI n counter
@@ -4338,13 +4372,14 @@ def run_building(root, b):
                         continue
                     if max(abs(x2 - x1), abs(y2 - y1)) > 0.9 * min(w, h):
                         continue  # the sheet frame
-                    if min(x1, x2) >= tb_x - 1:
+                    if min(x1, x2) >= tb_x - 1 and min(y1, y2) > foot - 14:
                         continue  # title-block chrome
                     nstroke += 1
                     if not any(abs(lw - q) <= 0.02 for q in LW_LADDER_PT):
                         offpen[round(lw, 2)] += 1
                 for c in pgp.curves:
-                    if min(c['x0'], c['x1']) >= tb_x - 1:
+                    if min(c['x0'], c['x1']) >= tb_x - 1 and \
+                            c['top'] > foot - 14:
                         continue
                     nstroke += 1
                     lw = c.get('linewidth') or 0.0
@@ -4361,13 +4396,24 @@ def run_building(root, b):
         emit('TD1', 'FAIL' if stray else 'PASS', lab,
              '; '.join(stray[:6]) if stray else
              'no figure outside the bubbles, the counter and the title block')
-        if kind == 'mechanical':
-            dxf = pdf[:-4] + '.dxf'
-            pdf_txt = nows(pdftext(pdf, mode='-raw'))
-            miss = [t for t in dxf_strings(dxf) if nows(t) not in pdf_txt]
-            emit('TD1', 'FAIL' if miss else 'PASS', lab + ' (DXF)',
-                 '; '.join(f'"{t}"' for t in miss[:6]) if miss else
-                 'every DXF string prints in the PDF')
+        # Round P fix - PDF strings == DXF strings, BOTH ways and for both
+        # drawings: the words of the drawing area (outside the title block)
+        # against the words of the DXF's non-frame TEXTs, as multisets.
+        dxf = pdf[:-4] + '.dxf'
+        if os.path.exists(dxf):
+            dxf_words = Counter(
+                w for t in dxf_strings_off_layers(dxf, ('-FRAME',))
+                for w in t.split())
+            miss_pdf = dxf_words - pdf_words
+            miss_dxf = pdf_words - dxf_words
+            emit('TD1', 'FAIL' if miss_pdf or miss_dxf else 'PASS',
+                 lab + ' (DXF)',
+                 ('DXF only: ' + ', '.join(sorted(miss_pdf)[:6]) +
+                  '; PDF only: ' + ', '.join(sorted(miss_dxf)[:6]))
+                 if miss_pdf or miss_dxf else
+                 f'{sum(pdf_words.values())} words alike in PDF and DXF')
+        else:
+            emit('TD1', 'FAIL', lab + ' (DXF)', 'no DXF twin')
         emit('TD2', 'FAIL' if offpen else 'PASS', lab,
              'off-ladder widths: ' + ', '.join(
                  f'{k} pt x{v}' for k, v in sorted(offpen.items())[:8])

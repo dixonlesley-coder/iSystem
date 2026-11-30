@@ -437,6 +437,7 @@ enum StringKey {
   typicalDetailModeNever,
   typicalDetailPrints,
   typicalDetailNotDrawn,
+  typicalDetailNoElectricalSet,
   typicalDetailValueHint,
   exportSheetTypicalMech,
   exportSheetTypicalElec,
@@ -1931,6 +1932,8 @@ const Map<StringKey, String> _en = {
   StringKey.typicalDetailModeNever: 'Never',
   StringKey.typicalDetailPrints: 'prints',
   StringKey.typicalDetailNotDrawn: 'nothing drawn',
+  StringKey.typicalDetailNoElectricalSet:
+      'not issued: no electrical set',
   StringKey.typicalDetailValueHint: 'Per specification',
   StringKey.exportSheetTypicalMech: 'Mechanical typical details (M-701)',
   StringKey.exportSheetTypicalElec: 'Electrical typical details (E-701)',
@@ -3745,6 +3748,8 @@ const Map<StringKey, String> _id = {
   StringKey.typicalDetailModeNever: 'Tidak',
   StringKey.typicalDetailPrints: 'dicetak',
   StringKey.typicalDetailNotDrawn: 'tidak ada di gambar',
+  StringKey.typicalDetailNoElectricalSet:
+      'tidak diterbitkan: tanpa gambar listrik',
   StringKey.typicalDetailValueHint: 'Sesuai spesifikasi',
   StringKey.exportSheetTypicalMech: 'Detail tipikal mekanikal (M-701)',
   StringKey.exportSheetTypicalElec: 'Detail tipikal listrik (E-701)',

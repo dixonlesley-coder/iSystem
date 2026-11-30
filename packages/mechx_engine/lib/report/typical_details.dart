@@ -17,14 +17,14 @@
 ///     per detail ([TypicalDetailMode]).
 ///
 /// Page geometry: [kTypicalDetailSheetW] x [kTypicalDetailSheetH] drawing
-/// units, WIDE and SHORT so the SLD writers' fit is governed by WIDTH in
-/// both the PDF (area above the title block) and the DXF (the fixed A3
-/// area): both draw it at [kTypicalDetailScale] points per unit and grow no
-/// label. One row of three cells per page; a cell holds the drawing box, a
-/// callout column (leaders run from the drawing to the column, so text
-/// never crosses linework), the dimension table and a caption band (bubble
-/// with the detail number over the bare sheet number, title, `TANPA
-/// SKALA`).
+/// units filling the whole A3 frame ([SldSheet.fullFramePlot]); width
+/// governs the fit in both the PDF and the DXF, so both draw it at
+/// [kTypicalDetailScale] points per unit and grow no label. A 2 x 3 grid of
+/// cells, less the cells the bottom-right title block would cover
+/// ([typicalDetailCellOrigins]); a cell holds the drawing box, a callout
+/// column (leaders run from the drawing to the column), the dimension table
+/// and a caption band (bubble with the detail number over the bare sheet
+/// number, title, `TANPA SKALA`).
 ///
 /// Every stroke takes one of the five named pens: subject pipe / equipment
 /// on `<ns>-DETL-MAIN` (0.50), structure on `-DETL-MEDM` (0.35), fittings and
@@ -42,16 +42,25 @@ import 'dart:math' as math;
 import '../network/network.dart';
 import 'drawing_chrome.dart'
     show
+        DrawingChrome,
         DrawingSeries,
         drawingSeriesTitle,
         helveticaTextWidth,
-        sheetDrawingNumber;
+        kPdfTitleBlockWidth,
+        kSchematicPaperLabel,
+        pdfTitleBlockHeight,
+        sheetDrawingNumber,
+        titleBlockScaleText;
 import 'drawing_strings.dart';
 import 'general_notes.dart' show wrapGeneralNote;
 import 'lettering.dart';
 import 'line_weights.dart';
 import 'sld_plot_fit.dart'
-    show kSldA3PlotAvailW, kSldLabelAscent, kSldLabelDescent;
+    show
+        kSldA3PlotAvailW,
+        kSldA3PlotFullFrameH,
+        kSldLabelAscent,
+        kSldLabelDescent;
 import 'sld_sheet.dart';
 import 'symbol_library.dart';
 
@@ -198,11 +207,13 @@ class TypicalDetailOptions {
   TypicalDetailMode modeOf(TypicalDetail d) =>
       modes[d] ?? TypicalDetailMode.auto;
 
-  /// The typed value of [letter] on [d], trimmed; null when none.
-  String? valueOf(TypicalDetail d, String letter) {
-    final v = values[typicalDetailValueKey(d, letter)]?.trim();
-    return v == null || v.isEmpty ? null : v;
-  }
+  /// The typed value of [letter] on [d] as stored
+  /// ([normalizeTypicalDetailValue]: trimmed, collapsed, capped at
+  /// [kTypicalDetailValueMaxChars]); null when none. Normalised here too, so
+  /// a caller that builds options directly can never hand the page builder
+  /// a value its dimension table cannot hold.
+  String? valueOf(TypicalDetail d, String letter) =>
+      normalizeTypicalDetailValue(values[typicalDetailValueKey(d, letter)]);
 }
 
 /// The longest value the engineer may type for one letter (characters): two
@@ -341,14 +352,15 @@ List<TypicalDetail> issuedTypicalDetails(Set<TypicalDetail> relevant,
 
 // ── Page geometry ──────────────────────────────────────────────────────────
 
-/// Page width / height (drawing units). Width governs the fit in both
-/// writers (see the library doc): at the width scale the page is 366 x
-/// 0.7244 = 265 pt tall, under the 297.8 pt the PDF leaves above the
-/// TALLEST title block a typical-detail drawing can carry (every identity
-/// row, a three-line address, four two-line revisions and the bilingual
-/// mechanical title, 416.1 pt — held by `consultant_draft_p_test.dart`).
+/// Page width / height (drawing units). The page fills the WHOLE A3 frame
+/// ([SldSheet.fullFramePlot]: both writers fit it into the
+/// 1086.55 x 737.89 pt frame less its inset, top-left anchored) and width
+/// governs: 1500 x 0.7244 = 1086.55 pt wide, 1018 x 0.7244 = 737.4 pt tall
+/// (under 737.89). The title block sits in the bottom-right corner of the
+/// same frame; the cells beside and above it are used, the cells it would
+/// cover are not ([typicalDetailCellOrigins]).
 const double kTypicalDetailSheetW = 1500;
-const double kTypicalDetailSheetH = 366;
+const double kTypicalDetailSheetH = 1018;
 
 /// The points-per-unit scale both SLD writers draw a page at: the A3 plot
 /// width over the page width (0.7244).
@@ -364,14 +376,69 @@ const double kTypicalDetailCaptionSize =
 /// Sheet heading: the title rung (5 mm printed).
 const double kTypicalDetailHeadingSize = kLetterTitlePt / kTypicalDetailScale;
 
-/// Details per page (one row of two cells).
-const int kTypicalDetailsPerPage = 2;
-
-/// Cell x origins, width, top and height (page units).
+/// Cell column x origins, width, the first row's top, the height and the
+/// row pitch (page units): a grid of two columns by three rows.
 const List<double> kTypicalDetailCellX = [20, 760];
 const double kTypicalDetailCellW = 720;
 const double kTypicalDetailCellTop = 56;
 const double kTypicalDetailCellH = 300;
+const double kTypicalDetailRowPitch = 310;
+const int kTypicalDetailRows = 3;
+
+/// The title-block height (points, revision table included) a page keeps
+/// clear when the caller does not give the real one: above the tallest
+/// block a typical-detail drawing can carry (every identity row, a
+/// three-line address, four two-line revisions, the bilingual title:
+/// 416.1 pt, held by `consultant_draft_p_test.dart`).
+const double kTypicalDetailTitleBlockBudgetPt = 420;
+
+/// Clear space (points) kept between a cell and the title block.
+const double kTypicalDetailTitleBlockGapPt = 12;
+
+/// The cell origins (page units, reading order) a page offers beside a
+/// title block [titleBlockHeightPt] tall: every cell of the 2 x 3 grid that
+/// keeps [kTypicalDetailTitleBlockGapPt] off the block. The block's left
+/// edge is the frame's right edge less its 190 pt width, its top the frame
+/// bottom plus its height, both measured from the drawing's top-left corner
+/// (the frame corner plus the writers' 12 pt inset): left
+/// (1086.55 + 12 - 190) / 0.7244 = 1254.3 units, top
+/// (737.89 + 12 - h) / 0.7244 units. The left column never reaches the
+/// block, so every page offers at least three cells.
+List<({double x, double y})> typicalDetailCellOrigins(
+    double titleBlockHeightPt) {
+  const gap = kTypicalDetailTitleBlockGapPt / kTypicalDetailScale;
+  const blockLeft =
+      (kSldA3PlotAvailW + 12 - kPdfTitleBlockWidth) / kTypicalDetailScale;
+  final blockTop =
+      (kSldA3PlotFullFrameH + 12 - titleBlockHeightPt) / kTypicalDetailScale;
+  return [
+    for (var r = 0; r < kTypicalDetailRows; r++)
+      for (final x in kTypicalDetailCellX)
+        if (x + kTypicalDetailCellW <= blockLeft - gap ||
+            kTypicalDetailCellTop +
+                    r * kTypicalDetailRowPitch +
+                    kTypicalDetailCellH <=
+                blockTop - gap)
+          (x: x, y: kTypicalDetailCellTop + r * kTypicalDetailRowPitch),
+  ];
+}
+
+/// The height (points) of the title block the SLD PDF writer stamps on a
+/// typical-detail page of [chrome] (revision table included), for the
+/// widest sheet counter the drawing can carry ([detailCount] of
+/// [detailCount]); 0 with no chrome. Pure.
+double typicalDetailTitleBlockHeightPt(DrawingChrome? chrome,
+    {required String projectName,
+    required String title,
+    required int detailCount}) {
+  if (chrome == null || chrome.isEmpty) return 0;
+  final c = chrome.withSheet(detailCount, detailCount);
+  return pdfTitleBlockHeight(c,
+      projectName: projectName,
+      scaleTextOverride:
+          c.scaleText ?? titleBlockScaleText(null, kSchematicPaperLabel),
+      titleTextOverride: title);
+}
 
 /// The drawing box inside a cell (cell-local): x, y, side.
 const double kTypicalDetailArtX = 8;
@@ -384,6 +451,11 @@ const double kTypicalDetailArtSize = 280;
 const double kTypicalDetailLeaderX = 298;
 const double kTypicalDetailCalloutX = 302;
 const double kTypicalDetailCalloutW = 170;
+
+/// The callout column width of a detail with no dimension table (a pump
+/// set): its panel holds only the caption, so the column takes 90 units of
+/// it and most callouts print on one line.
+const double kTypicalDetailCalloutWideW = 260;
 
 /// Line pitch of wrapped text and the gap between two callouts.
 const double kTypicalDetailLinePitch = 13.5;
@@ -543,29 +615,38 @@ class _Art {
     }
   }
 
-  /// Mirror everything drawn so far left to right about the box centre (a
-  /// pump set drawn with its suction train beside the callout column, so
-  /// the leaders stay short). Labels are not mirrored (none are drawn on a
-  /// mirrored detail; asserted).
-  void mirror() {
-    const w = kTypicalDetailArtSize;
-    for (var i = 0; i < prims.length; i++) {
-      final p = prims[i];
-      prims[i] = switch (p) {
-        SldLine() => SldLine(w - p.x1, p.y1, w - p.x2, p.y2,
-            layer: p.layer,
-            dashed: p.dashed,
-            dashDot: p.dashDot,
-            annotation: p.annotation),
-        SldCircle() => SldCircle(w - p.cx, p.cy, p.r,
-            annotation: p.annotation, layer: p.layer),
-        _ => throw StateError('mirror() on a labelled detail'),
-      };
+  /// A library symbol inline on a pipe through ([cx], [cy]): the symbol
+  /// (turned a quarter when [vertical]) plus the pipe on [pipe] from each
+  /// edge of its [size] box to the symbol's body, so the run reads unbroken
+  /// with only the symbol knocked out of it.
+  void inline(DrawingSymbol s, double cx, double cy, double size,
+      {bool vertical = false, DetailPen pipe = DetailPen.main}) {
+    sym(s, cx, cy, size, rotate: vertical);
+    final e = symbolUnitExtent(s);
+    final a0 = (e.minX - 0.5) * size, a1 = (e.maxX - 0.5) * size;
+    void stub(double u0, double u1) {
+      if (u1 - u0 < 1e-6) return;
+      if (vertical) {
+        line(cx, cy + u0, cx, cy + u1, pipe);
+      } else {
+        line(cx + u0, cy, cx + u1, cy, pipe);
+      }
     }
-    for (var i = 0; i < callouts.length; i++) {
-      final c = callouts[i];
-      callouts[i] = (x: w - c.x, y: c.y, text: c.text);
-    }
+
+    stub(-size / 2, a0);
+    stub(a1, size / 2);
+  }
+
+  /// A dimension LETTER that names a property rather than a length (a rod
+  /// diameter, an earth resistance): the letter at left-baseline ([x], [y])
+  /// with a short leader from it to the element at ([ex], [ey]), dotted
+  /// there.
+  void letterTo(String letter, double x, double y, double ex, double ey) {
+    const size = kTypicalDetailTextSize;
+    tag(x, y, letter);
+    final w = helveticaTextWidth(letter, size);
+    anno(x + w + 2, y - 0.35 * size, ex, ey);
+    prims.add(SldCircle(ex, ey, 1.2, annotation: true));
   }
 
   void callout(double x, double y, DwgText text) =>
@@ -603,7 +684,9 @@ TypicalDetailArt buildTypicalDetailArt(TypicalDetail d) {
 
 /// Pipe hangers: an elevation of a run on two clevis hangers (spacing S,
 /// rod R) beside a section through a trapeze carrying a bare pipe in a
-/// U-bolt and an insulated pipe on a saddle, all hung from one slab.
+/// U-bolt and an insulated pipe on a saddle, all hung from one slab. Every
+/// callout is anchored on the side of its element facing the callout
+/// column.
 void _pipeHanger(_Art a) {
   // Slab across the top.
   a.box(0, 0, 280, 22, DetailPen.medium);
@@ -621,12 +704,12 @@ void _pipeHanger(_Art a) {
   }
   a.line(0, 101, 136, 101, DetailPen.main); // pipe
   a.line(0, 117, 136, 117, DetailPen.main);
-  a.anno(68, 109, 136, 109, dashDot: true); // centre line
-  // Spacing S between the rods, rod R.
+  a.anno(40, 109, 96, 109, dashDot: true); // centre line
+  // Spacing S between the rods; the rod diameter R tagged on the rod.
   a.anno(24, 125, 24, 146);
   a.anno(112, 125, 112, 146);
   a.dim(24, 141, 112, 141, 'S');
-  a.tag(117, 66, 'R');
+  a.letterTo('R', 4, 66, 24, 62);
   // ── Section: trapeze ──
   for (final x in [168.0, 264.0]) {
     a.box(x - 6, 22, x + 6, 28, DetailPen.fine);
@@ -645,111 +728,113 @@ void _pipeHanger(_Art a) {
   a.circle(238, 160, 16, DetailPen.fine);
   a.arc(238, 160, 18, 35, 110, DetailPen.fine);
   a.line(224, 176, 252, 176, DetailPen.fine);
-  a.callout(150, 11, DwgText.tdPipeHangerSlab);
-  a.callout(168, 60, DwgText.tdPipeHangerRod);
-  a.callout(102, 116, DwgText.tdPipeHangerClevis);
-  a.callout(60, 101, DwgText.tdPipeHangerPipe);
+  a.callout(280, 11, DwgText.tdPipeHangerSlab);
+  a.callout(264, 60, DwgText.tdPipeHangerRod);
+  a.callout(124, 109, DwgText.tdPipeHangerPipe);
+  a.callout(112, 121, DwgText.tdPipeHangerClevis);
   a.callout(196, 147, DwgText.tdPipeHangerUBolt);
-  a.callout(250, 172, DwgText.tdPipeHangerSaddle);
-  a.callout(216, 192, DwgText.tdPipeHangerTrapeze);
+  // On the saddle, 35 degrees below the pipe's centre line.
+  a.callout(238 + 18 * math.cos(35 * math.pi / 180),
+      160 + 18 * math.sin(35 * math.pi / 180), DwgText.tdPipeHangerSaddle);
+  a.callout(274, 185, DwgText.tdPipeHangerTrapeze);
 }
 
-/// Sleeve and fire stop: a riser through a slab in a projecting sleeve
+/// Sleeve and fire stop: a run through a fire-rated wall in a flush sleeve
+/// (top) and, below it, a riser through a slab in a projecting sleeve
 /// (clearance A, projection B) with fire stop in the annulus and a riser
-/// clamp bearing on the slab, beside a run through a fire-rated wall.
+/// clamp bearing on the sleeve. The wall and the slab stop short of the
+/// callout column, so no leader crosses either.
 void _sleeveFireStop(_Art a) {
-  // Slab (left part) and wall (right).
-  a.box(0, 150, 170, 190, DetailPen.medium);
-  a.hatch(0, 150, 64, 190);
-  a.hatch(116, 150, 170, 190);
-  a.box(214, 0, 250, 280, DetailPen.medium);
-  a.hatch(214, 0, 250, 94);
-  a.hatch(214, 124, 250, 280);
-  // Riser pipe x 82..98, sleeve x 70..110 (clearance A) projecting B.
-  a.line(82, 0, 82, 280, DetailPen.main);
-  a.line(98, 0, 98, 280, DetailPen.main);
-  a.anno(90, 0, 90, 60, dashDot: true);
-  a.box(70, 124, 76, 190, DetailPen.fine);
-  a.box(104, 124, 110, 190, DetailPen.fine);
-  // Fire stop in the annulus (fill hatch) between sleeve and pipe.
-  a.hatch(76, 140, 82, 190, pitch: 4);
-  a.hatch(98, 140, 104, 190, pitch: 4);
-  a.line(76, 140, 82, 140, DetailPen.fine);
-  a.line(98, 140, 104, 140, DetailPen.fine);
-  // Riser clamp: its arms bear on the slab either side of the sleeve.
-  a.box(56, 112, 124, 120, DetailPen.fine);
-  a.line(58, 120, 58, 150, DetailPen.fine);
-  a.line(122, 120, 122, 150, DetailPen.fine);
-  // Wall run (y 100..118) through a flush sleeve.
-  a.line(170, 100, 280, 100, DetailPen.main);
-  a.line(170, 118, 280, 118, DetailPen.main);
-  a.box(214, 94, 250, 97, DetailPen.fine);
-  a.box(214, 121, 250, 124, DetailPen.fine);
-  a.hatch(214, 97, 250, 100, pitch: 4);
-  a.hatch(214, 118, 250, 121, pitch: 4);
-  // Clearance A (sleeve bore to pipe) and projection B above the slab.
-  a.anno(110, 224, 110, 200);
-  a.anno(98, 224, 98, 200);
-  a.dim(98, 216, 110, 216, 'A', at: (117, 220));
-  a.anno(48, 124, 66, 124);
-  a.anno(48, 150, 66, 150);
-  a.dim(52, 124, 52, 150, 'B');
-  a.callout(150, 170, DwgText.tdSleeveSlab);
-  a.callout(107, 134, DwgText.tdSleeveSleeve);
-  a.callout(79, 175, DwgText.tdSleeveFireStop);
-  a.callout(122, 135, DwgText.tdSleeveClamp);
-  a.callout(98, 40, DwgText.tdSleeveRiser);
-  a.callout(232, 50, DwgText.tdSleeveWall);
+  // ── Wall penetration (top) ──
+  a.box(160, 0, 196, 112, DetailPen.medium); // wall section
+  a.hatch(160, 0, 196, 40);
+  a.hatch(160, 70, 196, 112);
+  a.line(110, 46, 250, 46, DetailPen.main); // run through the wall
+  a.line(110, 64, 250, 64, DetailPen.main);
+  a.box(160, 40, 196, 43, DetailPen.fine); // flush sleeve
+  a.box(160, 67, 196, 70, DetailPen.fine);
+  a.hatch(160, 43, 196, 46, pitch: 4); // fire stop
+  a.hatch(160, 64, 196, 67, pitch: 4);
+  // ── Slab penetration (bottom) ──
+  // Riser x 60..76 in a sleeve x 48..88 projecting B above the slab.
+  a.line(60, 120, 60, 280, DetailPen.main);
+  a.line(76, 120, 76, 280, DetailPen.main);
+  a.anno(68, 120, 68, 150, dashDot: true);
+  a.box(0, 190, 140, 230, DetailPen.medium); // slab
+  a.hatch(0, 190, 48, 230);
+  a.hatch(88, 190, 140, 230);
+  a.box(48, 166, 54, 230, DetailPen.fine); // sleeve walls
+  a.box(82, 166, 88, 230, DetailPen.fine);
+  a.hatch(54, 176, 60, 230, pitch: 4); // fire stop in the annulus
+  a.hatch(76, 176, 82, 230, pitch: 4);
+  a.line(54, 176, 60, 176, DetailPen.fine);
+  a.line(76, 176, 82, 176, DetailPen.fine);
+  // Riser clamp bearing on the sleeve.
+  a.box(40, 158, 96, 166, DetailPen.fine);
+  // Projection B (slab top to sleeve top) and clearance A (pipe to sleeve).
+  a.anno(12, 166, 38, 166);
+  a.dim(20, 166, 20, 190, 'B');
+  a.anno(82, 234, 82, 256);
+  a.dim(76, 250, 82, 250, 'A', at: (90, 255));
+  a.callout(196, 20, DwgText.tdSleeveWall);
+  a.callout(76, 135, DwgText.tdSleeveRiser);
+  a.callout(96, 162, DwgText.tdSleeveClamp);
+  a.callout(88, 170, DwgText.tdSleeveSleeve);
+  a.callout(79, 177, DwgText.tdSleeveFireStop);
+  a.callout(140, 215, DwgText.tdSleeveSlab);
 }
 
 /// Floor drain: a section through the floor build-up — slab, membrane
-/// clamped by the drain's flange, screed with its fall to the drain — and
-/// the drain's P-trap (seal T) with a cleanout below the slab.
+/// clamped by the drain's flange, screed falling to the drain — and the
+/// drain's P-trap (seal T) with a cleanout below. The section is cut short
+/// on the right (slab, screed and outlet), so the leaders reach the callout
+/// column clear of the construction.
 void _floorDrainTrap(_Art a) {
   // Slab (split round the drain opening), membrane, screed top.
-  a.box(0, 130, 104, 170, DetailPen.medium);
-  a.box(176, 130, 280, 170, DetailPen.medium);
-  a.hatch(0, 130, 104, 170);
-  a.hatch(176, 130, 280, 170);
-  a.line(0, 126, 104, 126, DetailPen.fine, dashed: true); // membrane
-  a.line(176, 126, 280, 126, DetailPen.fine, dashed: true);
-  a.line(0, 112, 112, 112, DetailPen.medium); // screed / finish top
-  a.line(168, 112, 280, 112, DetailPen.medium);
+  a.box(0, 110, 104, 150, DetailPen.medium);
+  a.box(176, 110, 226, 150, DetailPen.medium);
+  a.hatch(0, 110, 104, 150);
+  a.hatch(176, 110, 226, 150);
+  a.line(0, 106, 104, 106, DetailPen.fine, dashed: true); // membrane
+  a.line(176, 106, 226, 106, DetailPen.fine, dashed: true);
+  a.line(0, 80, 112, 92, DetailPen.medium); // screed falling to the drain
+  a.line(168, 92, 226, 92, DetailPen.medium);
   // Drain body, grating and the membrane clamp flange.
-  a.line(112, 112, 112, 138, DetailPen.fine);
-  a.line(168, 112, 168, 138, DetailPen.fine);
-  a.line(112, 138, 130, 152, DetailPen.fine);
-  a.line(168, 138, 150, 152, DetailPen.fine);
+  a.line(112, 92, 112, 118, DetailPen.fine);
+  a.line(168, 92, 168, 118, DetailPen.fine);
+  a.line(112, 118, 130, 132, DetailPen.fine);
+  a.line(168, 118, 150, 132, DetailPen.fine);
   for (var x = 118.0; x <= 162; x += 8) {
-    a.line(x, 112, x, 118, DetailPen.fine);
+    a.line(x, 92, x, 98, DetailPen.fine);
   }
-  a.line(112, 118, 168, 118, DetailPen.fine);
-  a.box(100, 124, 112, 128, DetailPen.fine);
-  a.box(168, 124, 180, 128, DetailPen.fine);
-  // Outlet down into the P-trap and out to the branch.
-  a.line(130, 152, 130, 210, DetailPen.main);
-  a.line(150, 152, 150, 210, DetailPen.main);
-  a.arc(170, 210, 40, 0, 180, DetailPen.main);
-  a.arc(170, 210, 20, 0, 180, DetailPen.main);
-  a.line(190, 210, 190, 190, DetailPen.main);
-  a.line(190, 190, 280, 190, DetailPen.main);
-  a.line(210, 210, 280, 210, DetailPen.main);
-  a.line(130, 210, 150, 210, DetailPen.fine, dashed: true); // water level
-  a.box(164, 250, 176, 256, DetailPen.fine); // cleanout plug
-  // Fall arrow on the screed, toward the drain.
-  a.anno(24, 104, 92, 104);
-  a.anno(92, 104, 86, 101);
-  a.anno(92, 104, 86, 107);
+  a.line(112, 98, 168, 98, DetailPen.fine);
+  a.box(100, 104, 112, 108, DetailPen.fine);
+  a.box(168, 104, 180, 108, DetailPen.fine);
+  // Outlet down into the P-trap and out to the branch (cut at x 244).
+  a.line(130, 132, 130, 190, DetailPen.main);
+  a.line(150, 132, 150, 190, DetailPen.main);
+  a.arc(170, 190, 40, 0, 180, DetailPen.main);
+  a.arc(170, 190, 20, 0, 180, DetailPen.main);
+  a.line(190, 190, 190, 170, DetailPen.main);
+  a.line(190, 170, 244, 170, DetailPen.main);
+  a.line(210, 190, 244, 190, DetailPen.main);
+  a.line(130, 190, 150, 190, DetailPen.fine, dashed: true); // water level
+  a.box(164, 230, 176, 236, DetailPen.fine); // cleanout plug
+  // Fall arrow over the screed, parallel to it, toward the drain.
+  a.anno(14, 62, 84, 70);
+  a.anno(84, 70, 78.4, 66.3);
+  a.anno(84, 70, 77.7, 72.3);
   // Trap seal T: weir (outlet invert) to the dip.
-  a.anno(174, 230, 244, 230);
-  a.dim(240, 210, 240, 230, 'T', above: false);
-  a.callout(140, 115, DwgText.tdDrainGrate);
-  a.callout(50, 104, DwgText.tdDrainFall);
-  a.callout(106, 126, DwgText.tdDrainMembrane);
-  a.callout(60, 150, DwgText.tdDrainSlab);
-  a.callout(150, 230, DwgText.tdDrainTrap);
-  a.callout(170, 256, DwgText.tdDrainCleanout);
-  a.callout(250, 200, DwgText.tdDrainPipe);
+  a.anno(174, 210, 236, 210);
+  a.dim(232, 190, 232, 210, 'T', above: false);
+  a.callout(40, 80 + 12 * 40 / 112, DwgText.tdDrainFall);
+  a.callout(168, 100, DwgText.tdDrainGrate);
+  a.callout(226, 106, DwgText.tdDrainMembrane);
+  a.callout(226, 130, DwgText.tdDrainSlab);
+  a.callout(244, 180, DwgText.tdDrainPipe);
+  a.callout(170 + 40 * math.cos(math.pi / 4), 190 + 40 * math.sin(math.pi / 4),
+      DwgText.tdDrainTrap);
+  a.callout(176, 233, DwgText.tdDrainCleanout);
 }
 
 /// A flexible connector on a horizontal (or [vertical]) pipe at ([cx], [cy]):
@@ -772,9 +857,9 @@ void _flex(_Art a, double cx, double cy, {bool vertical = false}) {
   }
 }
 
-/// A reducer on a horizontal (or [vertical]) pipe: a trapezium from the
-/// small end ([u] = -[len] / 2) to the large end, flat on one side when
-/// [eccentric].
+/// A reducer on a horizontal (or [vertical]) pipe centred on ([cx], [cy]),
+/// [len] long: the small end at u = -[len] / 2 (left, or top when
+/// [vertical]) unless [flip]; flat on the top side when [eccentric].
 void _reducer(_Art a, double cx, double cy, double len,
     {bool vertical = false, bool eccentric = false, bool flip = false}) {
   (double, double) p(double u, double v) =>
@@ -796,131 +881,160 @@ void _reducer(_Art a, double cx, double cy, double len,
   a.poly(pts, DetailPen.fine, close: true);
 }
 
-/// A pressure gauge on a stem from ([x], [y]) rising [h] with a cock.
+/// A pressure gauge on a horizontal stem from the pipe at ([x], [y]), [dx]
+/// long (negative: to the left), with its cock: the dial beyond the stem.
 void _gauge(_Art a, double x, double y, double dx) {
+  final sx = dx.sign;
   a.line(x, y, x + dx, y, DetailPen.fine);
-  a.circle(x + dx + 8, y, 8, DetailPen.fine);
-  a.line(x + dx + 8, y, x + dx + 12, y - 5, DetailPen.fine);
+  a.line(x + dx * 0.5, y - 3, x + dx * 0.5, y + 3, DetailPen.fine); // cock
+  final cx = x + dx + sx * 8;
+  a.circle(cx, y, 8, DetailPen.fine);
+  a.line(cx, y, cx + 4, y - 5, DetailPen.fine); // needle
 }
 
-/// The floor under a pump base: a slab top line with hatch beneath.
-void _floor(_Art a, double y) {
-  a.line(0, y, 280, y, DetailPen.medium);
-  a.hatch(0, y, 280, math.min(280, y + 14));
+/// A pressure gauge rising on a vertical stem from the pipe at ([x], [y]).
+void _gaugeUp(_Art a, double x, double y) {
+  a.line(x, y, x, y - 10, DetailPen.fine);
+  a.line(x - 3, y - 5, x + 3, y - 5, DetailPen.fine); // cock
+  a.circle(x, y - 18, 8, DetailPen.fine);
+  a.line(x, y - 18, x + 4, y - 23, DetailPen.fine); // needle
+}
+
+/// The floor under a pump base: a slab top line with hatch beneath, from
+/// [x0] to [x1].
+void _floor(_Art a, double y, {double x0 = 0, double x1 = 280}) {
+  a.line(x0, y, x1, y, DetailPen.medium);
+  a.hatch(x0, y, x1, math.min(280, y + 14));
 }
 
 /// Domestic pump set: an end-suction pump and motor on an inertia base with
-/// isolators; suction through a gate valve, strainer, flexible connector
-/// and eccentric reducer; discharge up through a concentric reducer,
-/// flexible connector, check valve, gate valve and pressure gauge.
+/// spring isolators. Suction from the right (the callout side) through a
+/// gate valve, a Y-strainer, a flexible connector and an eccentric reducer
+/// (flat side up); discharge up through a concentric reducer, flexible
+/// connector, check valve, gate valve and a pressure gauge to the header,
+/// which leaves to the left. The pipe runs unbroken between the fittings.
 void _pumpSet(_Art a) {
-  _floor(a, 262);
-  a.box(36, 228, 244, 248, DetailPen.medium); // inertia base
-  for (final x in [52.0, 228.0]) {
-    a.poly([(x - 8, 248), (x - 4, 262), (x, 248), (x + 4, 262), (x + 8, 248)],
+  _floor(a, 266);
+  a.box(30, 230, 176, 248, DetailPen.medium); // inertia base
+  for (final x in [46.0, 160.0]) {
+    // Spring isolator under the base.
+    a.poly([(x - 8, 248), (x - 4, 266), (x, 248), (x + 4, 266), (x + 8, 248)],
         DetailPen.fine);
   }
-  a.circle(150, 196, 26, DetailPen.main); // pump casing
-  a.box(138, 222, 162, 228, DetailPen.fine); // pump foot
-  a.box(184, 180, 236, 212, DetailPen.main); // motor
-  a.line(176, 196, 184, 196, DetailPen.fine); // coupling
-  a.box(196, 212, 224, 228, DetailPen.fine); // motor foot
-  // Suction (left) into the pump eye.
-  a.line(0, 196, 12, 196, DetailPen.main);
-  a.sym(componentSymbol(NodeComponent.gateValve), 22, 196, 20);
-  a.line(32, 196, 42, 196, DetailPen.main);
-  a.sym(componentSymbol(NodeComponent.strainer), 52, 196, 20);
-  a.line(62, 196, 72, 196, DetailPen.main);
-  _flex(a, 80, 196);
-  a.line(88, 196, 96, 196, DetailPen.main);
-  _reducer(a, 106, 196, 20, eccentric: true);
-  a.line(116, 196, 124, 196, DetailPen.main);
-  // Discharge up from the casing top, then right.
-  _reducer(a, 150, 160, 20, vertical: true, flip: true);
-  a.line(150, 150, 150, 140, DetailPen.main);
-  _flex(a, 150, 132, vertical: true);
-  a.line(150, 124, 150, 112, DetailPen.main);
-  a.sym(componentSymbol(NodeComponent.checkValve), 150, 102, 20, rotate: true);
-  a.line(150, 92, 150, 80, DetailPen.main);
-  a.sym(componentSymbol(NodeComponent.gateValve), 150, 70, 20, rotate: true);
-  a.line(150, 60, 150, 30, DetailPen.main);
-  _gauge(a, 150, 46, 12);
-  a.line(150, 30, 280, 30, DetailPen.main);
-  a.callout(22, 196, DwgText.tdPumpGateValve);
-  a.callout(52, 190, DwgText.tdPumpStrainer);
-  a.callout(80, 203, DwgText.tdPumpFlex);
-  a.callout(110, 205, DwgText.tdPumpReducer);
-  a.callout(156, 102, DwgText.tdPumpCheckValve);
-  a.callout(178, 46, DwgText.tdPumpGauge);
-  a.callout(150, 170, DwgText.tdPumpPump);
-  a.callout(200, 238, DwgText.tdPumpBase);
-  a.mirror();
+  a.circle(130, 196, 26, DetailPen.main); // pump casing
+  a.box(118, 222, 142, 230, DetailPen.fine); // pump foot
+  a.box(44, 180, 96, 212, DetailPen.main); // motor
+  a.line(96, 196, 104, 196, DetailPen.fine); // coupling
+  a.box(56, 212, 84, 230, DetailPen.fine); // motor foot
+  // Suction from the right into the pump eye (casing edge x 156).
+  a.line(156, 196, 160, 196, DetailPen.main);
+  _reducer(a, 170, 196, 20, eccentric: true); // small end at the pump
+  a.line(180, 196, 184, 196, DetailPen.main);
+  _flex(a, 192, 196);
+  a.line(200, 196, 246, 196, DetailPen.main); // through the strainer
+  a.sym(componentSymbol(NodeComponent.strainer), 220, 196, 28);
+  a.inline(componentSymbol(NodeComponent.gateValve), 256, 196, 20);
+  a.line(266, 196, 270, 196, DetailPen.main); // cut short of the column
+  // Discharge up from the casing top, then left to the header.
+  _reducer(a, 130, 160, 20, vertical: true, flip: true);
+  a.line(130, 150, 130, 146, DetailPen.main);
+  _flex(a, 130, 138, vertical: true);
+  a.line(130, 130, 130, 118, DetailPen.main);
+  a.inline(componentSymbol(NodeComponent.checkValve), 130, 108, 20,
+      vertical: true);
+  a.line(130, 98, 130, 90, DetailPen.main);
+  a.inline(componentSymbol(NodeComponent.gateValve), 130, 80, 20,
+      vertical: true);
+  a.line(130, 70, 130, 30, DetailPen.main);
+  _gauge(a, 130, 50, 12);
+  a.line(130, 30, 0, 30, DetailPen.main);
+  a.callout(158, 50, DwgText.tdPumpGauge);
+  a.callout(135, 108, DwgText.tdPumpCheckValve);
+  // On the casing, 60 degrees above its centre line.
+  a.callout(130 + 26 * math.cos(math.pi / 3), 196 - 26 * math.sin(math.pi / 3),
+      DwgText.tdPumpPump);
+  a.callout(192, 189, DwgText.tdPumpFlex);
+  a.callout(262, 200.4, DwgText.tdPumpGateValve);
+  // At the foot of the strainer's screen leg.
+  a.callout(220 + 0.24 * 28, 196 + 0.32 * 28, DwgText.tdPumpStrainer);
+  a.callout(176, 205, DwgText.tdPumpReducer);
+  a.callout(176, 239, DwgText.tdPumpBase);
 }
 
-/// Fire pump set: suction through an OS&Y gate valve and an eccentric
-/// reducer (no strainer) into the fire pump; discharge through a check
-/// valve and an OS&Y valve to the header, the relief valve and test header
-/// shown as items on it, and the jockey pump beside.
+/// Fire pump set: suction from the right through an OS&Y gate valve (no
+/// strainer) and an eccentric reducer, with a suction gauge; discharge up
+/// through a concentric reducer, a discharge gauge, a check valve and an
+/// OS&Y valve to the header; a pressure relief valve on a tee off the
+/// header, its outlet broken over a drain funnel; a test header with hose
+/// valves at the header end; and the jockey pump's discharge joining the
+/// header (the jockey itself is not drawn: it is scheduled where provided).
 void _firePumpSet(_Art a) {
-  _floor(a, 262);
-  a.box(20, 228, 196, 248, DetailPen.medium); // base
-  a.circle(110, 196, 26, DetailPen.main); // fire pump
-  a.box(98, 222, 122, 228, DetailPen.fine);
-  a.box(144, 180, 192, 212, DetailPen.main); // driver
-  a.line(136, 196, 144, 196, DetailPen.fine);
-  a.box(154, 212, 182, 228, DetailPen.fine);
-  // Suction: OS&Y valve (stem + handwheel) and eccentric reducer.
-  a.line(0, 196, 22, 196, DetailPen.main);
-  a.sym(componentSymbol(NodeComponent.gateValve), 32, 196, 20);
-  a.line(32, 196, 32, 176, DetailPen.fine);
-  a.line(25, 176, 39, 176, DetailPen.fine);
-  a.line(42, 196, 56, 196, DetailPen.main);
-  _reducer(a, 66, 196, 20, eccentric: true);
-  a.line(76, 196, 84, 196, DetailPen.main);
-  // Discharge: check valve, OS&Y valve, up to the header.
-  a.line(110, 170, 110, 150, DetailPen.main);
-  a.sym(componentSymbol(NodeComponent.checkValve), 110, 140, 20, rotate: true);
-  a.line(110, 130, 110, 120, DetailPen.main);
-  a.sym(componentSymbol(NodeComponent.gateValve), 110, 110, 20, rotate: true);
-  a.line(110, 110, 90, 110, DetailPen.fine);
-  a.line(90, 103, 90, 117, DetailPen.fine);
-  a.line(110, 100, 110, 40, DetailPen.main);
-  a.line(110, 40, 280, 40, DetailPen.main);
-  // Relief valve on a tee off the discharge, to waste.
-  a.line(110, 70, 132, 70, DetailPen.main);
-  a.sym(componentSymbol(NodeComponent.checkValve), 142, 70, 20);
-  a.poly([(146, 62), (150, 56), (154, 62), (158, 56)], DetailPen.fine);
-  a.line(152, 70, 164, 70, DetailPen.main);
-  a.line(164, 70, 164, 92, DetailPen.main);
-  // Test header off the header end: a manifold with hose valves.
-  a.line(250, 40, 250, 70, DetailPen.main);
-  a.box(236, 70, 264, 80, DetailPen.fine);
-  for (final x in [242.0, 250.0, 258.0]) {
-    a.circle(x, 86, 4, DetailPen.fine);
-    a.line(x, 80, x, 82, DetailPen.fine);
+  _floor(a, 248);
+  a.box(30, 230, 176, 248, DetailPen.medium); // base, on the floor
+  a.circle(130, 196, 26, DetailPen.main); // fire pump
+  a.box(118, 222, 142, 230, DetailPen.fine);
+  a.box(44, 180, 96, 212, DetailPen.main); // driver
+  a.line(96, 196, 104, 196, DetailPen.fine);
+  a.box(56, 212, 84, 230, DetailPen.fine);
+  // Suction from the right: reducer, gauge, OS&Y valve (stem + handwheel).
+  a.line(156, 196, 166, 196, DetailPen.main);
+  _reducer(a, 176, 196, 20, eccentric: true);
+  a.line(186, 196, 240, 196, DetailPen.main);
+  _gaugeUp(a, 212, 196);
+  a.inline(componentSymbol(NodeComponent.gateValve), 250, 196, 20);
+  a.line(250, 191.6, 250, 176, DetailPen.fine);
+  a.line(243, 176, 257, 176, DetailPen.fine);
+  a.line(260, 196, 266, 196, DetailPen.main); // cut short of the column
+  // Discharge: reducer, gauge, check valve, OS&Y valve, up to the header.
+  _reducer(a, 130, 160, 20, vertical: true, flip: true);
+  a.line(130, 150, 130, 118, DetailPen.main);
+  _gauge(a, 130, 140, 12);
+  a.inline(componentSymbol(NodeComponent.checkValve), 130, 108, 20,
+      vertical: true);
+  a.line(130, 98, 130, 90, DetailPen.main);
+  a.inline(componentSymbol(NodeComponent.gateValve), 130, 80, 20,
+      vertical: true);
+  a.line(125.6, 80, 112, 80, DetailPen.fine); // OS&Y stem, handwheel
+  a.line(112, 73, 112, 87, DetailPen.fine);
+  a.line(130, 70, 130, 40, DetailPen.main);
+  // Header, to the system on the left; the test header rising at its right
+  // end, a manifold with three hose valves.
+  a.line(0, 40, 220, 40, DetailPen.main);
+  a.line(220, 40, 220, 30, DetailPen.main);
+  a.box(204, 24, 236, 30, DetailPen.fine);
+  for (final x in [210.0, 220.0, 230.0]) {
+    a.line(x, 24, x, 20, DetailPen.fine);
+    a.circle(x, 16, 4, DetailPen.fine);
   }
-  // Jockey pump beside, discharging to the header.
-  a.circle(236, 216, 12, DetailPen.main);
-  a.box(212, 236, 260, 248, DetailPen.medium);
-  a.line(236, 204, 236, 160, DetailPen.main);
-  a.sym(componentSymbol(NodeComponent.checkValve), 236, 150, 16, rotate: true);
-  a.line(236, 142, 236, 112, DetailPen.main);
-  a.line(236, 112, 210, 112, DetailPen.main);
-  a.line(210, 112, 210, 40, DetailPen.main);
-  a.callout(32, 176, DwgText.tdFireOsyValve);
-  a.callout(66, 205, DwgText.tdFireReducer);
-  a.callout(110, 170, DwgText.tdFirePump);
-  a.callout(116, 140, DwgText.tdFireCheckValve);
-  a.callout(150, 60, DwgText.tdFireReliefValve);
-  a.callout(258, 90, DwgText.tdFireTestHeader);
-  a.callout(248, 216, DwgText.tdFireJockey);
-  a.mirror();
+  // Relief valve on a tee off the header, spring beside it, its outlet
+  // dropping into a drain funnel (an air break).
+  a.line(170, 40, 170, 46, DetailPen.main);
+  a.inline(componentSymbol(NodeComponent.gateValve), 170, 56, 20,
+      vertical: true);
+  a.line(174.4, 56, 178, 56, DetailPen.fine);
+  a.poly([(178, 51), (184, 53.5), (178, 56), (184, 58.5), (178, 61)],
+      DetailPen.fine);
+  a.line(170, 66, 170, 80, DetailPen.main);
+  a.poly([(162, 84), (168, 92), (168, 98)], DetailPen.fine);
+  a.poly([(178, 84), (172, 92), (172, 98)], DetailPen.fine);
+  // The jockey pump's discharge joining the header, broken off above.
+  a.line(60, 40, 60, 4, DetailPen.main);
+  a.line(54, 8, 66, 0, DetailPen.fine); // break mark
+  a.callout(60, 10, DwgText.tdFireJockey);
+  a.callout(236, 27, DwgText.tdFireTestHeader);
+  a.callout(184, 56, DwgText.tdFireReliefValve);
+  a.callout(135, 108, DwgText.tdFireCheckValve);
+  a.callout(257, 176, DwgText.tdFireOsyValve);
+  a.callout(184, 204.6, DwgText.tdFireReducer);
+  // On the casing, 30 degrees below its centre line.
+  a.callout(130 + 26 * math.cos(math.pi / 6), 196 + 26 * math.sin(math.pi / 6),
+      DwgText.tdFirePump);
 }
 
 /// Storage tank connections: a section with the float-valve inlet (air gap
-/// G over the overflow level), the overflow with its insect screen, the
-/// vent, manhole, level switch, the outlet (height O over the floor), the
-/// drain and the plinth.
+/// G over the overflow level), the screened overflow, the outlet (height O
+/// over the floor) and the drain, all on the side facing the callout
+/// column; the vent, manhole and level switch from the roof; the plinth.
 void _storageTank(_Art a) {
   a.box(30, 60, 230, 240, DetailPen.medium); // tank shell
   a.box(20, 240, 240, 256, DetailPen.medium); // plinth
@@ -934,45 +1048,46 @@ void _storageTank(_Art a) {
   a.circle(170, 118, 8, DetailPen.fine);
   // Air gap G: the float valve's outlet to the overflow level.
   a.anno(200, 90, 218, 90);
-  a.dim(214, 90, 214, 104, 'G', at: (199, 101));
-  // Overflow out through the left wall, screened end.
-  a.line(0, 104, 30, 104, DetailPen.main);
-  a.line(30, 104, 56, 104, DetailPen.main);
-  a.box(0, 98, 8, 110, DetailPen.fine);
-  a.hatch(0, 98, 8, 110, pitch: 3);
+  a.dim(214, 90, 214, 104, 'G', at: (219, 101));
+  // Overflow out through the right wall, screened end.
+  a.line(206, 104, 272, 104, DetailPen.main);
+  a.box(272, 98, 280, 110, DetailPen.fine);
+  a.hatch(272, 98, 280, 110, pitch: 3);
   // Vent with a goose neck and the manhole.
   a.line(70, 60, 70, 34, DetailPen.main);
   a.arc(78, 34, 8, 180, 180, DetailPen.main);
   a.line(86, 34, 86, 42, DetailPen.main);
-  a.box(130, 50, 170, 60, DetailPen.fine);
-  a.line(126, 50, 174, 50, DetailPen.fine);
+  a.box(190, 50, 226, 60, DetailPen.fine);
+  a.line(186, 50, 230, 50, DetailPen.fine);
   // Level switch hanging from the roof.
   a.line(104, 60, 104, 150, DetailPen.fine);
   a.box(100, 150, 108, 160, DetailPen.fine);
-  // Outlet through the right wall, valved; drain low on the left.
-  a.line(230, 200, 280, 200, DetailPen.main);
-  a.sym(componentSymbol(NodeComponent.gateValve), 256, 200, 18);
-  a.line(0, 232, 30, 232, DetailPen.main);
-  a.sym(componentSymbol(NodeComponent.gateValve), 14, 232, 14);
+  // Outlet and drain through the right wall, each valved.
+  a.line(230, 200, 246, 200, DetailPen.main);
+  a.inline(componentSymbol(NodeComponent.gateValve), 256, 200, 20);
+  a.line(266, 200, 280, 200, DetailPen.main);
+  a.line(230, 232, 248, 232, DetailPen.main);
+  a.inline(componentSymbol(NodeComponent.gateValve), 256, 232, 16);
+  a.line(264, 232, 280, 232, DetailPen.main);
   // Outlet height O above the tank floor.
-  a.anno(210, 200, 230, 200);
-  a.dim(214, 200, 214, 240, 'O');
-  a.callout(240, 76, DwgText.tdTankInlet);
-  a.callout(4, 110, DwgText.tdTankOverflow);
-  a.callout(86, 40, DwgText.tdTankVent);
-  a.callout(150, 50, DwgText.tdTankManhole);
+  a.anno(206, 200, 226, 200);
+  a.dim(210, 200, 210, 240, 'O');
+  a.callout(86, 38, DwgText.tdTankVent);
+  a.callout(226, 55, DwgText.tdTankManhole);
+  a.callout(280, 76, DwgText.tdTankInlet);
+  a.callout(280, 104, DwgText.tdTankOverflow);
   a.callout(108, 155, DwgText.tdTankLevelSwitch);
-  a.callout(264, 200, DwgText.tdTankOutlet);
-  a.callout(14, 232, DwgText.tdTankDrain);
-  a.callout(130, 248, DwgText.tdTankPlinth);
+  a.callout(280, 200, DwgText.tdTankOutlet);
+  a.callout(280, 232, DwgText.tdTankDrain);
+  a.callout(240, 248, DwgText.tdTankPlinth);
 }
 
 /// Hydrant box: an elevation of the cabinet on the wall — landing valve
 /// at height H over the finished floor, hose rack / reel and nozzle — fed by
 /// the hydrant pipe from below.
 void _hydrantBox(_Art a) {
-  a.line(0, 252, 280, 252, DetailPen.medium); // finished floor
-  a.hatch(0, 252, 280, 266);
+  a.line(0, 252, 252, 252, DetailPen.medium); // finished floor
+  a.hatch(0, 252, 252, 266);
   a.box(70, 40, 240, 220, DetailPen.medium); // cabinet
   a.box(78, 48, 232, 212, DetailPen.fine); // door glazing
   // Hose reel / rack.
@@ -987,26 +1102,30 @@ void _hydrantBox(_Art a) {
   a.line(104, 140, 116, 140, DetailPen.fine);
   a.line(119, 160, 130, 160, DetailPen.fine);
   a.line(110, 169, 110, 280, DetailPen.main);
-  // H: valve centre to the finished floor.
-  a.anno(40, 160, 100, 160);
+  // H: valve centre to the finished floor (the extension line stops short
+  // of the valve).
+  a.anno(40, 160, 98, 160);
   a.dim(46, 160, 46, 252, 'H');
-  a.callout(150, 40, DwgText.tdHydrantCabinet);
-  a.callout(200, 82, DwgText.tdHydrantReel);
+  a.callout(240, 44, DwgText.tdHydrantCabinet);
+  a.callout(212, 110, DwgText.tdHydrantReel);
+  // On the valve body, 45 degrees above its centre line.
+  a.callout(110 + 9 * math.cos(math.pi / 4), 160 - 9 * math.sin(math.pi / 4),
+      DwgText.tdHydrantValve);
   a.callout(220, 180, DwgText.tdHydrantNozzle);
-  a.callout(119, 160, DwgText.tdHydrantValve);
   a.callout(110, 236, DwgText.tdHydrantPipe);
-  a.callout(200, 252, DwgText.tdHydrantFloor);
+  a.callout(252, 252, DwgText.tdHydrantFloor);
 }
 
 /// Sprinkler branch: a section under the slab — an upright head (deflector
-/// D below the slab) and a hanger on the branch, a pendent drop through the
-/// ceiling with its escutcheon, the branch end E beyond the last head.
+/// D below the slab) and a hanger on the branch, a pendent drop near the
+/// branch end through the ceiling with its escutcheon, the branch end E
+/// beyond the drop.
 void _sprinklerHead(_Art a) {
   a.box(0, 0, 280, 24, DetailPen.medium); // slab
   a.hatch(0, 0, 280, 24);
-  a.line(0, 70, 250, 70, DetailPen.main); // branch
-  a.line(0, 80, 250, 80, DetailPen.main);
-  a.line(250, 68, 250, 82, DetailPen.main); // end cap
+  a.line(0, 70, 262, 70, DetailPen.main); // branch
+  a.line(0, 80, 262, 80, DetailPen.main);
+  a.line(262, 68, 262, 82, DetailPen.main); // end cap
   // Upright head.
   a.line(70, 70, 70, 50, DetailPen.fine);
   a.line(64, 50, 76, 50, DetailPen.fine);
@@ -1020,35 +1139,34 @@ void _sprinklerHead(_Art a) {
   a.line(122, 66, 138, 66, DetailPen.fine);
   a.arc(130, 75, 10, 0, 180, DetailPen.fine);
   // Ceiling and the pendent drop.
-  a.line(110, 170, 280, 170, DetailPen.medium);
-  a.line(110, 176, 280, 176, DetailPen.medium);
-  a.line(196, 80, 196, 186, DetailPen.main);
-  a.line(204, 80, 204, 186, DetailPen.main);
-  a.line(186, 176, 214, 176, DetailPen.fine); // escutcheon
-  a.line(188, 180, 212, 180, DetailPen.fine);
-  a.poly([(200, 186), (195, 194), (205, 194)], DetailPen.fine, close: true);
-  a.line(190, 196, 210, 196, DetailPen.fine); // deflector
-  // E: last head to the branch end.
-  a.anno(200, 84, 200, 104);
-  a.anno(250, 84, 250, 104);
-  a.dim(200, 100, 250, 100, 'E', above: false);
+  a.line(150, 170, 280, 170, DetailPen.medium);
+  a.line(150, 176, 280, 176, DetailPen.medium);
+  a.line(236, 80, 236, 186, DetailPen.main);
+  a.line(244, 80, 244, 186, DetailPen.main);
+  a.line(226, 176, 254, 176, DetailPen.fine); // escutcheon
+  a.line(228, 180, 252, 180, DetailPen.fine);
+  a.poly([(240, 186), (235, 194), (245, 194)], DetailPen.fine, close: true);
+  a.line(230, 196, 250, 196, DetailPen.fine); // deflector
+  // E: the drop's centre line to the branch end.
+  a.anno(240, 84, 240, 104, dashDot: true);
+  a.anno(262, 84, 262, 104);
+  a.dim(240, 100, 262, 100, 'E', above: false);
   a.callout(78, 42, DwgText.tdSprinklerUpright);
-  a.callout(130, 40, DwgText.tdSprinklerHanger);
-  a.callout(30, 80, DwgText.tdSprinklerBranch);
-  a.callout(196, 140, DwgText.tdSprinklerDrop);
-  a.callout(214, 178, DwgText.tdSprinklerEscutcheon);
-  a.callout(206, 196, DwgText.tdSprinklerPendent);
-  a.callout(250, 173, DwgText.tdSprinklerCeiling);
+  a.callout(130, 56, DwgText.tdSprinklerHanger);
+  a.callout(262, 75, DwgText.tdSprinklerBranch);
+  a.callout(244, 130, DwgText.tdSprinklerDrop);
+  a.callout(280, 173, DwgText.tdSprinklerCeiling);
+  a.callout(254, 177, DwgText.tdSprinklerEscutcheon);
+  a.callout(250, 196, DwgText.tdSprinklerPendent);
 }
 
 /// Panel mounting and earthing: a wall panel (bottom at H over the floor)
 /// with its gland plate and PE bar, the earth conductor to the main earthing
-/// terminal and down to the earth pit and rod (length L, earth resistance
-/// R).
+/// terminal and down to the earth pit and rod (length L), the maximum earth
+/// resistance R tagged on the rod.
 void _panelEarthing(_Art a) {
-  a.line(0, 150, 280, 150, DetailPen.medium); // finished floor
-  a.hatch(0, 150, 200, 164);
-  a.hatch(256, 150, 280, 164);
+  a.line(0, 150, 252, 150, DetailPen.medium); // finished floor
+  a.hatch(0, 150, 204, 164);
   a.box(70, 16, 170, 120, DetailPen.main); // panel
   a.line(160, 60, 160, 76, DetailPen.fine); // handle
   a.box(80, 98, 156, 106, DetailPen.fine); // PE bar
@@ -1069,20 +1187,21 @@ void _panelEarthing(_Art a) {
   a.line(228, 176, 228, 270, DetailPen.main); // rod
   a.line(224, 270, 228, 276, DetailPen.main);
   a.line(232, 270, 228, 276, DetailPen.main);
-  // H: panel bottom over the floor; L: rod length; R at the rod.
+  // H: panel bottom over the floor; L: rod length, on the rod's left; R
+  // tagged on the rod.
   a.anno(36, 126, 66, 126);
   a.dim(42, 126, 42, 150, 'H');
-  a.anno(232, 176, 266, 176);
-  a.anno(232, 270, 266, 270);
-  a.dim(260, 176, 260, 270, 'L', above: false);
-  a.tag(206, 236, 'R');
-  a.callout(120, 40, DwgText.tdEarthPanel);
-  a.callout(84, 102, DwgText.tdEarthPeBar);
-  a.callout(110, 123, DwgText.tdEarthGland);
-  a.callout(180, 138, DwgText.tdEarthConductor);
+  a.anno(190, 176, 202, 176); // to the pit's foot
+  a.anno(190, 270, 224, 270);
+  a.dim(196, 176, 196, 270, 'L');
+  a.letterTo('R', 204, 252, 228, 248);
+  a.callout(170, 40, DwgText.tdEarthPanel);
+  a.callout(156, 102, DwgText.tdEarthPeBar);
+  a.callout(170, 123, DwgText.tdEarthGland);
+  a.callout(150, 132, DwgText.tdEarthConductor);
   a.callout(240, 137, DwgText.tdEarthMet);
-  a.callout(210, 164, DwgText.tdEarthPit);
-  a.callout(228, 220, DwgText.tdEarthRod);
+  a.callout(252, 163, DwgText.tdEarthPit);
+  a.callout(228, 214, DwgText.tdEarthRod);
 }
 
 /// [text] wrapped to [width] at [size] like `wrapGeneralNote`, a word wider
@@ -1115,36 +1234,73 @@ double _calloutHeight(int lines) => lines * kTypicalDetailLinePitch;
 /// Stacks [callouts] in the column (cell-local y range [top]..[bottom]),
 /// each as near its anchor height as the stack allows, in anchor order so
 /// leaders run in the order of their text.
-List<_PlacedCallout> _stackCallouts(List<DetailCallout> callouts,
-    DrawingStrings t, double top, double bottom, double artY, String schedule) {
+List<_PlacedCallout> _stackCallouts(
+    List<DetailCallout> callouts,
+    DrawingStrings t,
+    double top,
+    double bottom,
+    double artY,
+    String schedule,
+    double width) {
   final order = [...callouts]..sort((p, q) {
       final c = p.y.compareTo(q.y);
       return c != 0 ? c : p.x.compareTo(q.x);
     });
   final text = {
     for (final c in callouts)
-      c: wrapGeneralNote(
-          t.callout(c.text, {'schedule': schedule}), kTypicalDetailCalloutW,
+      c: wrapGeneralNote(t.callout(c.text, {'schedule': schedule}), width,
           size: kTypicalDetailTextSize),
   };
+  // Balanced stacking: each callout wants its first line level with its
+  // anchor; callouts that would overlap are pooled into a block placed at
+  // the mean of its members' wishes (least squares), clamped into the
+  // column — so a crowded group spreads up AND down from its anchors
+  // instead of drifting down the column.
   List<double> stack() {
     final h = [for (final c in order) _calloutHeight(text[c]!.length)];
-    final tops = <double>[];
-    var y = top;
+    const gap = kTypicalDetailCalloutGap;
+    final firsts = <int>[]; // first member of each block
+    final sums = <double>[]; // sum over members of (wish - offset in block)
+    final counts = <int>[];
+    final heights = <double>[]; // block height
+    final starts = <double>[]; // block top
+    double clampTop(double s, double height) {
+      final lo = top, hi = bottom - height;
+      if (hi < lo - 1e-9) {
+        throw StateError('typical detail callouts overrun their column');
+      }
+      return s.clamp(lo, hi);
+    }
+
     for (var i = 0; i < order.length; i++) {
       final want = artY + order[i].y - kTypicalDetailLinePitch / 2;
-      final at = math.max(y, want);
-      tops.add(at);
-      y = at + h[i] + kTypicalDetailCalloutGap;
+      firsts.add(i);
+      sums.add(want);
+      counts.add(1);
+      heights.add(h[i]);
+      starts.add(clampTop(want, h[i]));
+      while (starts.length > 1 &&
+          starts[starts.length - 2] + heights[heights.length - 2] + gap >
+              starts.last + 1e-9) {
+        final k = starts.length - 1;
+        final shift = heights[k - 1] + gap;
+        sums[k - 1] += sums[k] - counts[k] * shift;
+        counts[k - 1] += counts[k];
+        heights[k - 1] += gap + heights[k];
+        starts[k - 1] = clampTop(sums[k - 1] / counts[k - 1], heights[k - 1]);
+        for (final l in [firsts, sums, counts, heights, starts]) {
+          l.removeLast();
+        }
+      }
     }
-    // Pull back up from the foot when the stack overruns it.
-    var limit = bottom;
-    for (var i = order.length - 1; i >= 0; i--) {
-      if (tops[i] + h[i] > limit) tops[i] = limit - h[i];
-      limit = tops[i] - kTypicalDetailCalloutGap;
-    }
-    if (tops.isNotEmpty && tops.first < top - 1e-9) {
-      throw StateError('typical detail callouts overrun their column');
+    final tops = <double>[];
+    for (var b = 0; b < starts.length; b++) {
+      final end = b + 1 < firsts.length ? firsts[b + 1] : order.length;
+      var y = starts[b];
+      for (var i = firsts[b]; i < end; i++) {
+        tops.add(y);
+        y += h[i] + gap;
+      }
     }
     return tops;
   }
@@ -1194,9 +1350,11 @@ bool _segmentsCross(
 }
 
 /// The pages of the typical-detail drawing issuing [details] (in order,
-/// numbered 1..n across the pages, three per page), every word in
-/// [language]. [bareSheetNumber] is the drawing number each bubble prints
-/// under its detail number (`M-701`, never the project-prefixed number).
+/// numbered 1..n across the pages, as many per page as
+/// [typicalDetailCellOrigins] offers beside a title block
+/// [titleBlockHeightPt] tall), every word in [language]. [bareSheetNumber]
+/// is the drawing number each bubble prints under its detail number
+/// (`M-701`, never the project-prefixed number).
 List<SldSheet> buildTypicalDetailPages({
   required List<TypicalDetail> details,
   TypicalDetailOptions options = const TypicalDetailOptions(),
@@ -1204,13 +1362,16 @@ List<SldSheet> buildTypicalDetailPages({
   required TypicalDetailSheet sheet,
   DrawingLanguage language = kDefaultDrawingLanguage,
   String? scheduleNumber,
+  double titleBlockHeightPt = kTypicalDetailTitleBlockBudgetPt,
 }) {
   // A pump callout refers to the equipment schedule by its BARE number,
   // as the bubble prints the bare sheet number.
   final scheduleNo = scheduleNumber ??
       sheetDrawingNumber(series: DrawingSeries.equipmentSchedule);
   final t = DrawingStrings(language);
-  final pageCount = (details.length / kTypicalDetailsPerPage).ceil();
+  final slots = typicalDetailCellOrigins(titleBlockHeightPt);
+  final perPage = slots.length;
+  final pageCount = (details.length / perPage).ceil();
   final pages = <SldSheet>[];
   const ts = kTypicalDetailTextSize;
   for (var p = 0; p < pageCount; p++) {
@@ -1218,7 +1379,8 @@ List<SldSheet> buildTypicalDetailPages({
     void label(double x, double y, String s, double size,
             {bool bold = false}) =>
         prims.add(SldLabel(x, y, s, size: size, bold: bold));
-    // Heading, the sheet line and (several pages) LEMBAR i DARI n.
+    // Heading, the sheet line and (several pages) LEMBAR i DARI n, at the
+    // top of the frame.
     label(20, 30, drawingSeriesTitle(sheet.series, language: language),
         kTypicalDetailHeadingSize,
         bold: true);
@@ -1228,11 +1390,11 @@ List<SldSheet> buildTypicalDetailPages({
           t.header(DwgText.notesSheetOf, {'i': '${p + 1}', 'n': '$pageCount'});
       label(1480 - helveticaTextWidth(sub, ts), 30, sub, ts);
     }
-    for (var k = 0; k < kTypicalDetailsPerPage; k++) {
-      final i = p * kTypicalDetailsPerPage + k;
+    for (var k = 0; k < perPage; k++) {
+      final i = p * perPage + k;
       if (i >= details.length) break;
       prims.addAll(_cell(details[i], i + 1, options, bareSheetNumber,
-          scheduleNo, t, kTypicalDetailCellX[k], kTypicalDetailCellTop));
+          scheduleNo, t, slots[k].x, slots[k].y));
     }
     pages.add(SldSheet(
       prims: prims,
@@ -1242,6 +1404,7 @@ List<SldSheet> buildTypicalDetailPages({
       maxY: kTypicalDetailSheetH,
       legend: const [],
       supplyNote: '',
+      fullFramePlot: true,
     ));
   }
   return pages;
@@ -1289,13 +1452,16 @@ List<SldPrim> _cell(TypicalDetail d, int number, TypicalDetailOptions options,
   }
   // Callouts: stacked in the column, a leader from each anchor (a dot on
   // it) to its text's first line.
+  // A detail with no dimension table lends the column part of its panel.
+  final hasTable = def.dimensions.isNotEmpty;
   final placed = _stackCallouts(
       art.callouts,
       t,
       kTypicalDetailArtY,
       kTypicalDetailArtY + kTypicalDetailArtSize,
       kTypicalDetailArtY,
-      scheduleNo);
+      scheduleNo,
+      hasTable ? kTypicalDetailCalloutW : kTypicalDetailCalloutWideW);
   for (final pc in placed) {
     final ax = kTypicalDetailArtX + pc.c.x, ay = kTypicalDetailArtY + pc.c.y;
     final base = pc.top + kSldLabelAscent * ts;
@@ -1311,7 +1477,10 @@ List<SldPrim> _cell(TypicalDetail d, int number, TypicalDetailOptions options,
   // number), the title wrapped beside it, TANPA SKALA under the title.
   const capSize = kTypicalDetailCaptionSize;
   const capPitch = capSize * 1.2;
-  const px = kTypicalDetailPanelX, pr = kTypicalDetailPanelR;
+  final px = hasTable
+      ? kTypicalDetailPanelX
+      : kTypicalDetailCalloutX + kTypicalDetailCalloutWideW + 12;
+  const pr = kTypicalDetailPanelR;
   const foot = kTypicalDetailArtY + kTypicalDetailArtSize;
   final noText = '$number';
   final r = math.max(22.0, helveticaTextWidth(sheetNo, ts) / 2 + 8);
@@ -1337,8 +1506,8 @@ List<SldPrim> _cell(TypicalDetail d, int number, TypicalDetailOptions options,
   // Dimension table at the panel top: per letter its description and, under
   // it, the engineer's value or SESUAI SPESIFIKASI.
   if (def.dimensions.isNotEmpty) {
-    const colText = px + 24;
-    const wrapW = pr - colText - 8;
+    final colText = px + 24;
+    final wrapW = pr - colText - 8;
     var y = kTypicalDetailArtY;
     anno(px, y, pr, y);
     label(px + 4, y + 12, t.header(DwgText.tdDimensions), ts, bold: true);

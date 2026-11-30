@@ -112,3 +112,7 @@ judgement about engineering content (the fixtures cover that).
     refer to the plans, diagrams and M-601); each detail captioned with its
     bubble (detail number over the bare sheet number) and 'TANPA SKALA';
     strokes on the five pens, text at 7 pt or more (pre-check TD1 / TD2).
+    Round P fix: the page fills the frame beside the title block; no
+    leader crosses the detail's pipework, structure or dimension lines;
+    PDF and DXF carry the same words (TD1, both ways); the DXF title box
+    holds its title (TB3).

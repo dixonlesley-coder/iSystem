@@ -2139,7 +2139,30 @@ String electricalPlanToDxf({
   final scaleText =
       world && plotN != null ? titleBlockScaleText(plotN, 'A3') : null;
   final rows = _dxfChromeRows(chrome, scaleOverride: scaleText);
-  final frameH = rows.isEmpty ? a(96) : a(60.0 + rows.length * 18);
+  // Round P fix (2026-11-28) — the TITLE is word-wrapped to the 360-wide box
+  // (Helvetica metrics at the em whose cap height is the written a(10)),
+  // each extra line growing the block by a(14); a title that fits on one
+  // line writes the bytes it always wrote (pre-check TB3 now reads the
+  // `E-FRAME` block too).
+  final titleText = chrome?.drawingTitle ??
+      drawingSeriesTitle(DrawingSeries.electricalLayout,
+          sheetName: sheetName, language: lang);
+  final titleEm = a(10) / kHelveticaCapHeightEm;
+  final titleWrap = wrapTitleLines(titleText, a(360) - a(16),
+          maxSize: titleEm, minSize: titleEm)
+      .lines;
+  // A dash separator stays at the end of its line ('… LAYOUT -' /
+  // 'LANTAI 1'), never leading the next one like a list item.
+  for (var i = 1; i < titleWrap.length; i++) {
+    if (titleWrap[i].startsWith('- ')) {
+      titleWrap[i - 1] = '${titleWrap[i - 1]} -';
+      titleWrap[i] = titleWrap[i].substring(2);
+    }
+  }
+  final titleLines = titleWrap.length > 1 ? titleWrap : <String>[titleText];
+  final titleExtra = (titleLines.length - 1) * a(14);
+  final frameH =
+      (rows.isEmpty ? a(96) : a(60.0 + rows.length * 18)) + titleExtra;
   final frameTop = noteY - a(24) - frameH;
   final pname = projectName.isNotEmpty
       ? projectName
@@ -2154,18 +2177,14 @@ String electricalPlanToDxf({
   text(layers.frame, a(8), frameTop + a(22), pname, size: a(16));
   // Consultant-draft round G — the PDF title block's own TITLE (the chrome's
   // register title), else the series title in the drawing language.
-  text(
-      layers.frame,
-      a(8),
-      frameTop + a(44),
-      chrome?.drawingTitle ??
-          drawingSeriesTitle(DrawingSeries.electricalLayout,
-              sheetName: sheetName, language: lang),
-      size: a(10));
+  for (var i = 0; i < titleLines.length; i++) {
+    text(layers.frame, a(8), frameTop + a(44) + i * a(14), titleLines[i],
+        size: a(10));
+  }
   if (rows.isNotEmpty) {
     final rowH = a(18.0);
     final labelW = a(88.0);
-    final bandTop = frameTop + a(56);
+    final bandTop = frameTop + a(56) + titleExtra;
     for (var i = 0; i < rows.length; i++) {
       final (l, v) = rows[i];
       final rowTop = bandTop + i * rowH;

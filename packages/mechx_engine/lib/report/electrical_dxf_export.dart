@@ -502,8 +502,11 @@ SldSheet _emitSldPage(
   // drafting-6: the SAME plot fit the PDF applies — labels grown in place to
   // the minimum plotted size for an A3 fit-to-sheet plot, bounds covering each
   // label's text — so the DXF and the PDF print the same label sizes.
+  // Round P fix — a full-frame sheet fits the same whole-frame area the PDF
+  // gives it, so both draw it at one scale.
   final sheetResolved = fitSldSheetForPlot(built,
-          availW: kSldA3PlotAvailW, availH: kSldA3PlotAvailH)
+          availW: kSldA3PlotAvailW,
+          availH: built.fullFramePlot ? kSldA3PlotFullFrameH : kSldA3PlotAvailH)
       .sheet;
 
   // Essential prims are drawn ACI red (1); source MV-chain blue (5); normal
@@ -607,8 +610,24 @@ SldSheet _emitSldPage(
       .lines;
   final noteLines = wrapped.isEmpty ? [sheetResolved.supplyNote] : wrapped;
   final noteExtra = (noteLines.length - 1) * noteLineH;
-  final tbH =
-      (rows.isEmpty ? 96.0 : 84.0 + rows.length * rowH + 6.0) + noteExtra;
+  // Round P fix (2026-11-28) — the drawing TITLE is word-wrapped to the box
+  // the same way (Helvetica metrics at the em whose cap height is the
+  // written size 12), each extra line growing the block by [titleLineH]; a
+  // title that fits on one line writes the bytes it always wrote. A long
+  // title (the typical-detail sheets, a long riser title) no longer runs
+  // out through the frame.
+  const titleSize = 12.0;
+  const titleLineH = 16.0;
+  const titleEm = titleSize / kHelveticaCapHeightEm;
+  final titleWrap = wrapTitleLines(diagramTitle, tbW - 16,
+          maxSize: titleEm, minSize: titleEm)
+      .lines;
+  final titleLines =
+      titleWrap.length > 1 ? titleWrap : <String>[diagramTitle];
+  final titleExtra = (titleLines.length - 1) * titleLineH;
+  final tbH = (rows.isEmpty ? 96.0 : 84.0 + rows.length * rowH + 6.0) +
+      noteExtra +
+      titleExtra;
   final frameTop = sheetResolved.maxY + 60;
   d.box(layers.frame, sheetResolved.minX, frameTop, tbW, tbH);
   // Drawing-review D6 — the PROJECT / TITLE cell labels the PDF title block
@@ -621,20 +640,24 @@ SldSheet _emitSldPage(
   d.text(layers.frame, sheetResolved.minX + 8, frameTop + 32,
       titleBlockLabelText('TITLE', lang),
       size: 5);
-  d.text(layers.frame, sheetResolved.minX + 8, frameTop + 44, diagramTitle,
-      size: 12);
+  for (var i = 0; i < titleLines.length; i++) {
+    d.text(layers.frame, sheetResolved.minX + 8,
+        frameTop + 44 + i * titleLineH, titleLines[i],
+        size: titleSize);
+  }
   for (var i = 0; i < noteLines.length; i++) {
     // Consultant-draft round M — a sheet with no supply note (every system
     // riser but the clean-water one) writes no empty TEXT entity; the block
     // keeps its height.
     if (noteLines[i].isEmpty) continue;
-    d.text(layers.frame, sheetResolved.minX + 8, frameTop + 66 + i * noteLineH,
-        noteLines[i],
+    d.text(layers.frame, sheetResolved.minX + 8,
+        frameTop + 66 + titleExtra + i * noteLineH, noteLines[i],
         size: noteSize);
   }
   if (rows.isNotEmpty) {
     final x0 = sheetResolved.minX;
-    final bandPad = 84.0 + noteExtra; // band top, below the supply note
+    // Band top, below the (wrapped) title and the supply note.
+    final bandPad = 84.0 + noteExtra + titleExtra;
     final bandTop = frameTop + bandPad;
     final bandBot = bandTop + rows.length * rowH;
     // Band top rule + full-height label|value divider (the box bottom closes

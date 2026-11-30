@@ -20,6 +20,8 @@
 /// engine never reads the clock — dates/numbers are caller-supplied strings.
 library;
 
+import 'dart:math' as math;
+
 import '../network/network.dart';
 import '../sizing/fire_zones.dart' show kFireBreakTankLabel;
 import 'drawing_chrome.dart'
@@ -653,6 +655,7 @@ SldSheet buildDrawingListSheet(
   int firstNo = 1,
   bool continued = false,
   DrawingLanguage language = kDefaultDrawingLanguage,
+  double? minMaxY,
 }) {
   final prims = <SldPrim>[];
   final t = DrawingStrings(language);
@@ -708,7 +711,9 @@ SldSheet buildDrawingListSheet(
     }
     label(cRev, yMid, d.revision.isEmpty ? '-' : d.revision, 11);
     label(cDate, yMid, d.date.isEmpty ? '-' : d.date, 11);
-    yTop += rowH * drawingListRowUnits(d);
+    // Round P fix — a row is as tall as its title's lines, in half-row
+    // steps (a two-line title takes 1.5 rows, not 2).
+    yTop += rowH / 2 * drawingListRowHalves(d);
     rowRule(yTop);
   }
 
@@ -724,7 +729,9 @@ SldSheet buildDrawingListSheet(
     minX: 0,
     minY: 0,
     maxX: _sheetW,
-    maxY: (bottom + 60).clamp(_sheetH, double.infinity).toDouble(),
+    maxY: (bottom + 60)
+        .clamp(math.max(_sheetH, minMaxY ?? 0), double.infinity)
+        .toDouble(),
     legend: const [],
     supplyNote: '',
   );
@@ -777,6 +784,36 @@ List<String> drawingListTitleLines(DrawingListEntry d) {
 int drawingListRowUnits(DrawingListEntry d) =>
     ((21 + 17 * (drawingListTitleLines(d).length - 1) + 6) / 34).ceil();
 
+/// Round P fix (2026-11-28) — [drawings] in register order: grouped by the
+/// discipline letter of their number (`…G-nnn`, then `M`, then `E`, then
+/// anything else), each group keeping its given (issue) order. Pure.
+List<DrawingListEntry> registerByDiscipline(List<DrawingListEntry> drawings) {
+  int group(DrawingListEntry d) =>
+      switch (RegExp(r'([A-Z])-\d+$').firstMatch(d.number)?.group(1)) {
+        'G' => 0,
+        'M' => 1,
+        'E' => 2,
+        _ => 3,
+      };
+  return [
+    for (var g = 0; g < 4; g++)
+      for (final d in drawings)
+        if (group(d) == g) d,
+  ];
+}
+
+/// Round P fix (2026-11-28) — the HALF-row heights (17 units) [d] takes:
+/// the same 21 + 17 (n - 1) + 6 rounded up to half rows, so a one-line
+/// title is one row (2 halves) and a two-line title 1.5 rows (3 halves:
+/// 44 / 17 = 2.6), never two rows with a blank third line.
+int drawingListRowHalves(DrawingListEntry d) =>
+    ((21 + 17 * (drawingListTitleLines(d).length - 1) + 6) / 17).ceil();
+
+/// Round P fix — the fewest drawings a continuation page of the register
+/// carries (taken from the end of the page before): a page of three rows
+/// printed as a near-empty sheet.
+const int kDrawingListMinCarryRows = 5;
+
 /// The number of Daftar Gambar pages [drawings] take ([drawingListPages]).
 int drawingListPageCountOf(List<DrawingListEntry> drawings) =>
     drawingListPages(drawings).length;
@@ -787,8 +824,8 @@ List<List<DrawingListEntry>> drawingListPages(List<DrawingListEntry> drawings) {
   final pages = <List<DrawingListEntry>>[[]];
   var used = 0;
   for (final d in drawings) {
-    final u = drawingListRowUnits(d);
-    if (used + u > kDrawingListRowsPerPage && pages.last.isNotEmpty) {
+    final u = drawingListRowHalves(d);
+    if (used + u > 2 * kDrawingListRowsPerPage && pages.last.isNotEmpty) {
       pages.add([]);
       used = 0;
     }
@@ -801,8 +838,8 @@ List<List<DrawingListEntry>> drawingListPages(List<DrawingListEntry> drawings) {
   // least as many), never a page holding one or two rows.
   if (pages.length > 1) {
     final last = pages.last, prev = pages[pages.length - 2];
-    while (last.length < kReportTableMinCarryRows &&
-        prev.length > kReportTableMinCarryRows) {
+    while (last.length < kDrawingListMinCarryRows &&
+        prev.length > kDrawingListMinCarryRows) {
       last.insert(0, prev.removeLast());
     }
   }
@@ -818,17 +855,28 @@ List<SldSheet> buildDrawingListSheets(
 }) =>
     () {
       final pages = drawingListPages(drawings);
-      var first = 1;
-      return [
-        for (var p = 0; p < pages.length; p++)
-          buildDrawingListSheet(
-            pages[p],
-            projectName: projectName,
-            firstNo: (first += p == 0 ? 0 : pages[p - 1].length),
-            continued: p > 0,
-            language: language,
-          ),
-      ];
+      List<SldSheet> build(double? minMaxY) {
+        var first = 1;
+        return [
+          for (var p = 0; p < pages.length; p++)
+            buildDrawingListSheet(
+              pages[p],
+              projectName: projectName,
+              firstNo: (first += p == 0 ? 0 : pages[p - 1].length),
+              continued: p > 0,
+              language: language,
+              minMaxY: minMaxY,
+            ),
+        ];
+      }
+
+      // Round P fix — every page of a several-page register is drawn on
+      // the same sheet height (its fullest page's), so the plot fit prints
+      // one text size across the register (a short continuation page
+      // printed larger).
+      final sheets = build(null);
+      if (sheets.length < 2) return sheets;
+      return build(sheets.map((s) => s.maxY).reduce(math.max));
     }();
 
 /// The GENERAL NOTES + MASTER LEGEND sheet (N21 + N24): numbered general notes
