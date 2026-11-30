@@ -179,6 +179,16 @@ TOK_DEFAULTS = {
     'gensetBasis': 'basis genset',
     'branches': 'CABANG',
     'roof': 'ATAP',
+    # Round N-3 - the mechanical riser's words (bilingual: Indonesian).
+    'plantSuffix': ' - RUANG MESIN',
+    'transferPump': 'POMPA TRANSFER',
+    'boosterPump': 'POMPA BOOSTER',
+    'pumpWord': 'Pompa',
+    'tankNames': ['Tangki atap', 'Tangki bawah', 'Tangki ekspansi',
+                  'Tangki antara'],
+    'breakTankRiser': 'Tangki antara',
+    'breakTankLegend': 'Tangki antara / Fire break tank',
+    'autoMarkMeaning': 'Dihitung aplikasi dari kebutuhan harian; tidak diisi',
     'pipeKeyTitle': 'KETERANGAN PIPA / PIPE KEY',
     'pipeKeyRule': 'tag sama = kunci sama',
     'pipeKeyColKey': 'NO / KEY',
@@ -1863,17 +1873,21 @@ def round6_checks(bdir, project, pages, emit, lines):
     sched = glob.glob(os.path.join(bdir, '*-equipment-schedule.pdf'))
     stext = pdftext(sched[0]) if sched else ''
     for f in risers:
-        caps = re.findall(r'(TRANSFER|BOOSTER) PUMP Q (\S+) L/s · H (\S+) m',
-                          pdftext(f))
+        caps = re.findall('(' + re.escape(TOK['transferPump']) + '|'
+                          + re.escape(TOK['boosterPump'])
+                          + r') Q (\S+) L/s · H (\S+) m', pdftext(f))
         bad = []
         for (q, h) in sorted({(q, h) for _, q, h in caps}):
             rows = [l for l in stext.splitlines()
                     if f'{q} L/s @ {h} m' in l]
             if not rows:
                 continue
-            want = sum(1 for l in rows if 'Transfer pump' in l)
+            # M-601 names the mover in its own language (Transfer pump /
+            # Pompa transfer).
+            want = sum(1 for l in rows
+                       if re.search(r'(?i)transfer pump|pompa transfer', l))
             got = sum(1 for n, qq, hh in caps
-                      if (qq, hh) == (q, h) and n == 'TRANSFER')
+                      if (qq, hh) == (q, h) and n == TOK['transferPump'])
             if want != got:
                 bad.append(f'{q} L/s @ {h} m: {got} TRANSFER caption(s), '
                            f'{want} transfer row(s) on M-601')
@@ -1988,13 +2002,15 @@ def round6_checks(bdir, project, pages, emit, lines):
         with pdfplumber.open(f) as doc:
             for i, pg in enumerate(doc.pages, 1):
                 t = pg.extract_text() or ''
-                if '(auto)' in t and 'Sized by the app from daily demand' \
-                        not in t and '(auto) = sized' not in t:
+                # Round N-3 - the riser defines the mark in its language.
+                if '(auto)' in t and nows(TOK['autoMarkMeaning']) \
+                        not in nows(t) and '(auto) = sized' not in t:
                     autos.append(f'p{i}')
     any_auto = any('(auto)' in pdftext(f) for f in risers)
     cov = one('*-00-cover-sheets.pdf')
     if any_auto and cov and 'Sized by the app from daily demand' not in \
-            pdftext(cov):
+            pdftext(cov) and nows(TOK['autoMarkMeaning']) not in \
+            nows(pdftext(cov)):
         defined = False
     bad5 = ([f'riser {",".join(autos)} prints (auto) undefined'] if autos
             else []) + ([] if defined else ['G-003 does not define (auto)'])
@@ -2145,15 +2161,21 @@ def round6_checks(bdir, project, pages, emit, lines):
     bad4 = []
     bt = set()
     for f in risers:
-        bt |= set(re.findall(r'\b(TK-\d+) Fire break tank', pdftext(f)))
+        bt |= set(re.findall(r'\b(TK-\d+) ' + re.escape(TOK['breakTankRiser']),
+                             pdftext(f)))
     for f in glob.glob(os.path.join(bdir, '*-plan-*.pdf')):
         if '-elec-plan-' in f:
             continue
         t = pdftext(f)
         for tag in bt:
             if re.search(r'\b' + re.escape(tag) + r'\b', t) and \
-                    'Fire break tank' not in t:
+                    nows(TOK['breakTankLegend']) not in nows(t):
                 bad4.append(f'{short(stem_of(f), project)} ({tag})')
+    # Round N-3 - zero-candidate rule: a building with a fire zone break
+    # tank must name it on a riser.
+    if feature('breakTank') and not bt:
+        bad4.append(f'the building has a fire break tank but no riser '
+                    f'names one "{TOK["breakTankRiser"]}"')
     emit('T4', 'FAIL' if bad4 else 'PASS', 'plan legend break tank',
          '; '.join(sorted(bad4)[:6]) if bad4 else
          f'{len(bt)} break tank(s) keyed by name')
@@ -2910,19 +2932,24 @@ def run_building(root, b):
     # names the pipe it continues.
     lines += ['', '## Item 18 - PLANT pages: plant duty + continuation tags']
     for pg in pages:
-        if not pg['stem'].endswith('-riser-sld') or ' - PLANT' not in \
-                pg['text']:
+        if not pg['stem'].endswith('-riser-sld') or \
+                TOK['plantSuffix'] not in pg['text']:
             continue
         lab = f'{short(pg["stem"], project)} p{pg["page"]}'
         tl = [l.strip() for l in pg['text'].splitlines()]
         bad = []
         for l in tl:
-            for m in re.finditer(r'\b((?:P|HWP)-\d+) Pump · ([^P]*?)'
+            for m in re.finditer(r'\b((?:P|HWP)-\d+) '
+                                 + re.escape(TOK['pumpWord'])
+                                 + r' · ([^P]*?)'
                                  r'(?=(?:\s(?:P|HWP|TK)-\d+ )|$)', l):
                 d = m.group(2)
                 if not re.search(r'Q [\d.]+ L/s · H [\d.]+ m · [\d.]+ kW', d):
                     bad.append(f'{m.group(1)} "{d.strip()[:30]}"')
-            for m in re.finditer(r'\b(TK-\d+) [A-Za-z ]*tank(?: · (\S+))?', l):
+            tanks = '|'.join(re.escape(n) for n in
+                             sorted(TOK['tankNames'], key=len, reverse=True))
+            for m in re.finditer(r'\b(TK-\d+) (?:' + tanks
+                                 + r')(?: · (\S+))?', l):
                 if not m.group(2):
                     bad.append(f'{m.group(1)} no capacity')
             if l.startswith('LANJUTAN DARI') and \

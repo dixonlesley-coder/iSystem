@@ -3,6 +3,14 @@
 Moved out of `CLAUDE.md` (2026-11-09) so agents do not load it on every turn. Read the part you need; `CLAUDE.md` keeps the guardrails and conventions.
 
 
+- **Consultant-draft round N-3 — mechanical riser language (2026-11-28) — recorded residuals**:
+  the Indonesian riser terms (RUANG MESIN for PLANT, Bak cuci for the kitchen sink, Sambungan union,
+  Pelepas udara otomatis, Ven tembus atap, DETAIL SET POMPA, Titik alat ...) are proposals for owner
+  review. Indonesian words are wider than the English ones, so a riser's plant-row / plant-split choice
+  can differ between languages (the shophouse clean-water riser issues a `Lantai 1 - RUANG MESIN` page on
+  a bilingual set); page counts are unchanged. The formerly Indonesian glossary / drain words now print
+  real English on an English set (`TO DRAIN`, `ROOF`, `PPR pipe ...`). The mechanical schematic canvas
+  (`schematic_view.dart`) keeps its own English captions.
 - **Consultant-draft round N-2 — electrical single-line language (2026-11-28) — recorded residuals**:
   (1) the tower's LVMDP schedule prints its 'GRUP' column head at 6.26 pt on one page (as it did
   before round N), so it splits over two pages on a bilingual / Indonesian E-201 while the English

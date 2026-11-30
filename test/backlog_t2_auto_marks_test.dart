@@ -62,7 +62,7 @@ void main() {
   final cases = <String, ({Map<String, String> schedule, Set<String> riser})>{
     'house': (
       schedule: {'TK-01': '650 L (auto)'},
-      riser: {'TK-01 Roof tank · 650 L (auto)', 'Tangki atap: 650 L (auto)'},
+      riser: {'TK-01 Tangki atap · 650 L (auto)', 'Tangki atap: 650 L (auto)'},
     ),
     'shophouse': (
       schedule: {
@@ -71,13 +71,13 @@ void main() {
         'TK-05': '500 L (auto)', 'TK-06': '250 L (auto)',
       },
       riser: {
-        'TK-01 Ground tank · 500 L (auto)',
-        'TK-02 Roof tank · 250 L (auto)',
+        'TK-01 Tangki bawah · 500 L (auto)',
+        'TK-02 Tangki atap · 250 L (auto)',
       },
     ),
     'office': (
       schedule: {'TK-01': '10 m3 (auto)', 'TK-02': 'capacity not set'},
-      riser: {'TK-01 Ground tank · 10 m3 (auto)', 'Tangki bawah: 10 m3 (auto)'},
+      riser: {'TK-01 Tangki bawah · 10 m3 (auto)', 'Tangki bawah: 10 m3 (auto)'},
     ),
   };
   for (final MapEntry(:key, :value) in cases.entries) {

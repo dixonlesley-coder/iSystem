@@ -9,6 +9,7 @@ library;
 import 'dart:typed_data';
 
 import 'drawing_chrome.dart' show DrawingChrome;
+import 'drawing_strings.dart';
 import 'electrical_dxf_export.dart'
     show SldDxfLayers, electricalSldToDxf, sldSheetsToDxfSet;
 import 'electrical_pdf_export.dart'
@@ -25,17 +26,21 @@ export 'electrical_dxf_export.dart' show SldDxfLayers, sldSheetsToDxfSet;
 /// [projectName] stamps the title-block PROJECT row — pass the live project name
 /// so a mechanical riser sheet isn't titled `Untitled project` (N2); null ⇒ the
 /// placeholder (byte-identical).
+///
+/// Round N-3 — a null [diagramTitle] / [projectName] prints the drawing
+/// language's placeholder (the [chrome]'s; English without one: the old
+/// `SINGLE-LINE DIAGRAM` / `Untitled project`, byte-identical).
 Uint8List sldSheetToPdf({
   required SldSheet sheet,
   String title = 'iSystem single-line',
-  String diagramTitle = 'SINGLE-LINE DIAGRAM',
+  String? diagramTitle,
   DrawingChrome? chrome,
   String? projectName,
 }) =>
     electricalSldToPdf(
       sheet: sheet,
       title: title,
-      diagramTitle: diagramTitle,
+      diagramTitle: diagramTitle ?? _fallbackTitle(chrome),
       chrome: chrome,
       projectName: projectName,
     );
@@ -51,7 +56,7 @@ Uint8List sldSheetToPdf({
 Uint8List sldSheetsToPdf(
   List<SldSheet> sheets, {
   String title = 'iSystem single-line',
-  String diagramTitle = 'SINGLE-LINE DIAGRAM',
+  String? diagramTitle,
   List<String>? diagramTitles,
   DrawingChrome? chrome,
   String? projectName,
@@ -61,10 +66,11 @@ Uint8List sldSheetsToPdf(
       drawingNumbers: drawingNumbers,
       sheets: sheets,
       title: title,
-      diagramTitle: diagramTitle,
+      diagramTitle: diagramTitle ?? _fallbackTitle(chrome),
       diagramTitles: diagramTitles,
       chrome: chrome,
-      projectName: projectName ?? 'Untitled project',
+      projectName: projectName ??
+          _fallbackStrings(chrome).note(DwgText.untitledProject),
     );
 
 /// Render a prebuilt [sheet] to a model-space DXF (R12). The optional [chrome]
@@ -81,14 +87,14 @@ Uint8List sldSheetsToPdf(
 /// wrapper (e.g. a power one-line).
 String sldSheetToDxf({
   required SldSheet sheet,
-  String diagramTitle = 'SINGLE-LINE DIAGRAM',
+  String? diagramTitle,
   DrawingChrome? chrome,
   String? projectName,
   SldDxfLayers layers = SldDxfLayers.mechanical,
 }) =>
     electricalSldToDxf(
       sheet: sheet,
-      diagramTitle: diagramTitle,
+      diagramTitle: diagramTitle ?? _fallbackTitle(chrome),
       chrome: chrome,
       projectName: projectName,
       layers: layers,
@@ -100,13 +106,21 @@ String sldSheetToDxf({
 /// default (the riser set).
 String sldSheetsToDxf(
   List<SldSheet> sheets, {
-  String diagramTitle = 'SINGLE-LINE DIAGRAM',
+  String? diagramTitle,
   DrawingChrome? chrome,
   String? projectName,
   SldDxfLayers layers = SldDxfLayers.mechanical,
 }) =>
     sldSheetsToDxfSet(sheets,
-        diagramTitle: diagramTitle,
+        diagramTitle: diagramTitle ?? _fallbackTitle(chrome),
         chrome: chrome,
         projectName: projectName,
         layers: layers);
+
+/// Round N-3 — the placeholders of a sheet with no title / project name:
+/// the [chrome]'s drawing language, English without one.
+DrawingStrings _fallbackStrings(DrawingChrome? chrome) =>
+    DrawingStrings(chrome?.language ?? DrawingLanguage.english);
+
+String _fallbackTitle(DrawingChrome? chrome) =>
+    _fallbackStrings(chrome).header(DwgText.titleSingleLine);

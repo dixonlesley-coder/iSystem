@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:mechx_engine/geometry/building.dart';
 import 'package:mechx_engine/network/network.dart';
 import 'package:mechx_engine/report/drawing_chrome.dart' show dxfLayerNameFor;
+import 'package:mechx_engine/report/drawing_strings.dart';
 import 'package:mechx_engine/report/line_weights.dart';
 import 'package:mechx_engine/report/mechanical_sld_drawing.dart';
 import 'package:mechx_engine/report/sld_export.dart';
@@ -307,6 +308,7 @@ void main() {
 
     test('FFL gutter + fixture fan-out + tank label render', () {
       final s = buildMechanicalRiserSld(
+        language: DrawingLanguage.english,
         network: _riserNet(),
         building: _levels,
         downfeed: true,
@@ -346,8 +348,11 @@ void main() {
       expect(pdf, contains('LEGENDA / LEGEND'));
       // drafting-8: the legend keys the tag's own codes — the riser prints
       // 50-CW-PPR-GRAVITASI, so its material + function codes are explained.
-      expect(pdf, contains('Gravity feed from the roof tank'));
+      // Round N-3 — a bilingual sheet prints the meaning in Indonesian (the
+      // note rule); the English side is 'Gravity feed from the roof tank'.
+      expect(pdf, contains('Suplai gravitasi dari tangki atap'));
       expect(pdf, isNot(contains('Water meter'))); // no meter is drawn
+      expect(pdf, isNot(contains('Meter air')));
     });
 
     test('the riser sheet exports to a DXF carrying the legend + mech title',
@@ -553,6 +558,7 @@ void main() {
 
     test('B5: every expected tag survives the collision pass', () {
       final s = buildMechanicalRiserSld(
+        language: DrawingLanguage.english,
         network: _denseTwoRiserNet(),
         sizing: _denseSizing(),
         building: _levels,
@@ -691,7 +697,7 @@ void main() {
         ],
         edges: [_e('r', 'm', 'wc0', ServiceType.coldWater)],
       );
-      final text = _labels(buildMechanicalRiserSld(network: net, building: _levels));
+      final text = _labels(buildMechanicalRiserSld(language: DrawingLanguage.english, network: net, building: _levels));
       expect(text, contains('WC x3'));
       expect(text, contains('Lavatory x2'));
       expect(text, contains('Shower')); // count 1 stays bare (no " x1")
@@ -742,6 +748,7 @@ void main() {
 
     test('B1: an equipment detail suffix is appended to the node label', () {
       final s = buildMechanicalRiserSld(
+        language: DrawingLanguage.english,
         network: _riserNet(),
         building: _levels,
         downfeed: true,
@@ -750,6 +757,7 @@ void main() {
       expect(_labels(s), contains('Roof tank · 5 m3'));
       // No supplied detail => the plain name (nothing fabricated).
       final plain = buildMechanicalRiserSld(
+          language: DrawingLanguage.english,
           network: _riserNet(), building: _levels, downfeed: true);
       expect(_labels(plain), contains('Roof tank'));
       expect(_labels(plain), isNot(contains('· 5 m3')));
@@ -831,6 +839,7 @@ void main() {
       // A cold-water riser that ALSO carries a water meter + PRV inline — the
       // detail callouts key off those components existing (G7).
       final s = buildMechanicalRiserSld(
+        language: DrawingLanguage.english,
         network: _riserNetWithValves(),
         building: _levels,
         downfeed: true,
@@ -848,6 +857,7 @@ void main() {
       expect(text, contains('GRAVITASI'));
       // Honesty: no supplied capacity => the row stays plain.
       final noCap = buildMechanicalRiserSld(
+          language: DrawingLanguage.english,
           network: _riserNetWithValves(),
           building: _levels,
           downfeed: true,
@@ -857,10 +867,12 @@ void main() {
       // No plant nodes at all => the plant detail is omitted entirely (the
       // valve references are also omitted — the stack net carries no meter/PRV).
       final noPlant = buildMechanicalRiserSld(
+          language: DrawingLanguage.english,
           network: _stackNet(), building: _levels, detailCallouts: true);
       expect(_labels(noPlant), isNot(contains('PUMP-SET DETAIL')));
       // A non-water focus omits the clean-water details entirely.
       final drain = buildMechanicalRiserSld(
+          language: DrawingLanguage.english,
           network: _riserNetWithValves(),
           building: _levels,
           focus: ServiceType.drainage,
@@ -873,6 +885,7 @@ void main() {
       // A plain cold-water riser with NO meter and NO PRV: neither box draws,
       // even with Details on (was drawn unconditionally — the finding).
       final none = _labels(buildMechanicalRiserSld(
+          language: DrawingLanguage.english,
           network: _riserNet(),
           building: _levels,
           downfeed: true,
@@ -881,6 +894,7 @@ void main() {
       expect(none, isNot(contains('DETAIL PRV SET')));
       // Water meter only => only the meter box (independent gating).
       final meterOnly = _labels(buildMechanicalRiserSld(
+          language: DrawingLanguage.english,
           network: _riserNetWithComponent(NodeComponent.waterMeter),
           building: _levels,
           detailCallouts: true));
@@ -888,6 +902,7 @@ void main() {
       expect(meterOnly, isNot(contains('DETAIL PRV SET')));
       // PRV only => only the PRV box.
       final prvOnly = _labels(buildMechanicalRiserSld(
+          language: DrawingLanguage.english,
           network: _riserNetWithComponent(NodeComponent.prv),
           building: _levels,
           detailCallouts: true));
@@ -951,6 +966,7 @@ void main() {
     // ── G3: the pump-set detail draws the suction/discharge valve train ───────
     test('G3: the PUMP-SET DETAIL draws the suction/discharge valve train', () {
       final s = buildMechanicalRiserSld(
+        language: DrawingLanguage.english,
         network: _riserNetWithPump(),
         building: _levels,
         detailCallouts: true,
@@ -966,6 +982,7 @@ void main() {
       expect(text, contains('BOOSTER PUMP 2.2 kW'));
       // A tank-only plant (no pump) draws NO valve train — nothing fabricated.
       final noPump = _labels(buildMechanicalRiserSld(
+          language: DrawingLanguage.english,
           network: _riserNet(),
           building: _levels,
           downfeed: true,
@@ -1083,6 +1100,7 @@ void main() {
     test('G2: hotWaterRecirc draws the HWR return leg + recirc pump; off ⇒ '
         'byte-identical', () {
       final withR = buildMechanicalRiserSld(
+        language: DrawingLanguage.english,
         network: _hwRiserNet(),
         building: _levels,
         hotWaterRecirc: true,
@@ -1100,13 +1118,15 @@ void main() {
           isTrue);
       // Off (or default) draws NOTHING — byte-identical through a full render.
       final off = buildMechanicalRiserSld(
+          language: DrawingLanguage.english,
           network: _hwRiserNet(), building: _levels, hotWaterRecirc: false);
       final def =
-          buildMechanicalRiserSld(network: _hwRiserNet(), building: _levels);
+          buildMechanicalRiserSld(language: DrawingLanguage.english, network: _hwRiserNet(), building: _levels);
       expect(sldSheetToDxf(sheet: off), sldSheetToDxf(sheet: def));
       expect(_labels(off), isNot(contains('HWR')));
       // No hot-water riser ⇒ nothing drawn even with the flag on.
       final noHw = _labels(buildMechanicalRiserSld(
+          language: DrawingLanguage.english,
           network: _riserNet(),
           building: _levels,
           downfeed: true,

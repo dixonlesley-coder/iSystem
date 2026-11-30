@@ -268,10 +268,15 @@ void main() {
       final fx = Fx('tower', tower.buildTower());
       var found = 0;
       for (final p in fx.pages(RiserSystem.cleanWater, MechRiserStyle.schematic)) {
-        for (final l in _labels(p)) {
-          if (l.x == 8 && l.bold && l.text.endsWith(' - PLANT')) {
+        // Round N-3 — the bilingual set's plant-page suffix is Indonesian
+        // ('<floor> - RUANG MESIN'); the left tag may wrap it upward, so the
+        // page is found by its one-line right-hand level tag.
+        for (final f in fx.b.building.floors) {
+          final name = '${f.name} - RUANG MESIN';
+          if (_labels(p).any((l) =>
+              l.x > 600 && l.bold && l.size == 8 && l.text.startsWith(name))) {
             found++;
-            expect(_hasBothSides(p, l.text, null), isTrue, reason: l.text);
+            expect(_hasBothSides(p, name, null), isTrue, reason: name);
           }
         }
       }
@@ -288,7 +293,7 @@ void main() {
           floorRange: (lo: lo, hi: lo),
           columnPart: 2,
           plant: MechRiserPlant.split);
-      final name = '${fx.b.building.floors[lo].name} - PLANT';
+      final name = '${fx.b.building.floors[lo].name} - RUANG MESIN';
       expect(
           _hasBothSides(
               forced, name, fflLabel(fx.b.building.elevationOf(lo).meters)),

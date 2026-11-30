@@ -65,8 +65,11 @@ void main() {
         for (final x in p.prims)
           if (x is SldLabel) x.text,
     ];
-    expect(texts.where((t) => t.startsWith('$tag Fire break tank')),
+    // Round N-3 — a bilingual riser prints the plan's Indonesian name
+    // ('Tangki antara'; 'Fire break tank' on an English set).
+    expect(texts.where((t) => t.startsWith('$tag Tangki antara')),
         isNotEmpty);
+    expect(texts.where((t) => t.startsWith('$tag Tangki atap')), isEmpty);
     expect(texts.where((t) => t.startsWith('$tag Roof tank')), isEmpty);
 
     // No roof-tank-below-top for the break tank.

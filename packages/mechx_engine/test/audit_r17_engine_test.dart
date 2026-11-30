@@ -633,6 +633,7 @@ void main() {
           }),
           ['BOOSTER PUMP 0.37 kW', 'TRANSFER PUMP 0.37 kW']);
       final sheet = buildMechanicalRiserSld(
+        language: DrawingLanguage.english,
         network: net,
         detailCallouts: true,
         equipmentDetailByNodeId: const {'TP': '0.37 kW', 'BS': '0.37 kW'},

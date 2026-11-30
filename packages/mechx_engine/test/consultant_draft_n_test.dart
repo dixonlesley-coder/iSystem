@@ -10,15 +10,30 @@
 // drawing language: no residual word of the other language, the same
 // primitives and labels in every language (only the words differ), the same
 // legend rows, the same page counts, and the power one-line MODEL untouched.
+//
+// N-3: the mechanical riser (M-201..M-205 schematics, the classic overview)
+// prints its captions, node / fixture words and glossary meanings in the
+// drawing language; the riser function words stay tokens; page counts and
+// the printed legibility do not depend on the language; the pump-set
+// captions name movers and tanks as M-601 does.
+import 'dart:math' as math;
+
 import 'package:mechx_engine/electrical/advanced_study.dart';
 import 'package:mechx_engine/electrical/cable_family.dart';
 import 'package:mechx_engine/electrical/compute.dart';
 import 'package:mechx_engine/electrical/fault.dart';
 import 'package:mechx_engine/electrical/panel_results.dart';
+import 'package:mechx_engine/network/network.dart';
 import 'package:mechx_engine/report/drawing_chrome.dart';
 import 'package:mechx_engine/report/electrical_pagination.dart';
 import 'package:mechx_engine/report/electrical_pdf_export.dart';
 import 'package:mechx_engine/report/electrical_sld_drawing.dart';
+import 'package:mechx_engine/report/mechanical_sld_drawing.dart';
+import 'package:mechx_engine/report/plan_symbols.dart' show equipmentNodeTags;
+import 'package:mechx_engine/report/report_strings.dart';
+import 'package:mechx_engine/report/riser_pagination.dart';
+import 'package:mechx_engine/report/riser_tags.dart';
+import 'package:mechx_engine/sizing/network_sizing.dart';
 import 'package:mechx_engine/standards/puil.dart';
 import 'package:mechx_engine/units.dart';
 import 'package:test/test.dart';
@@ -331,5 +346,307 @@ void main() {
             reason: '$l');
       }
     });
+  });
+
+  group('N-3 mechanical riser', () {
+    test('the English side of each moved literal is the old literal', () {
+      const en = {
+        DwgText.rsGroundTank: 'GROUND TANK',
+        DwgText.rsRoofTank: 'ROOF TANK',
+        DwgText.rsBoosterPump: 'BOOSTER PUMP',
+        DwgText.rsTransferPump: 'TRANSFER PUMP',
+        DwgText.rsHwrPump: 'HWR PUMP',
+        DwgText.rsPumpSetDetail: 'PUMP-SET DETAIL',
+        DwgText.rsDetailWaterMeter: 'DETAIL WATER METER',
+        DwgText.rsDetailPrvSet: 'DETAIL PRV SET',
+        DwgText.rsMoreTypes: '+{n} types',
+        DwgText.rsFixture: 'Fixture',
+        DwgText.rsFxLavatory: 'Lavatory',
+        DwgText.rsFxSink: 'Sink',
+        DwgText.rsLgGravity: 'Gravity feed from the roof tank',
+        DwgText.rsLgGateValve: 'Gate valve',
+        DwgText.rsLgVtr: 'Vent through roof',
+        DwgText.rsLgRiserTag: 'Riser tag: service code + riser no.',
+        DwgText.autoMarkMeaning:
+            'Sized by the app from daily demand; not entered',
+        DwgText.levelPlantSuffix: '{name} - PLANT',
+        DwgText.levelFallback: 'Level {n}',
+        DwgText.plantBand: 'PLANT',
+        DwgText.branchesHeader: 'BRANCHES',
+      };
+      en.forEach((k, v) => expect(kDrawingText[k]!.$2, v, reason: '$k'));
+      // The formerly Indonesian literals keep their Indonesian side (a
+      // bilingual sheet prints them as before).
+      const id = {
+        DwgText.rsToDrain: 'KE SALURAN PEMBUANGAN',
+        DwgText.levelRoof: 'ATAP',
+        DwgText.rsLgPpr: 'Pipa PPR (polypropylene random)',
+        DwgText.rsLgPvc: 'Pipa PVC',
+        DwgText.rsLgGi: 'Pipa baja galvanis (galvanised iron)',
+      };
+      id.forEach((k, v) => expect(kDrawingText[k]!.$1, v, reason: '$k'));
+      // A component glossary row's Indonesian is the plan legend's name.
+      kRiserGlossaryComponents.forEach((k, c) =>
+          expect(kDrawingText[k]!.$1, kDrawingComponentNamesId[c],
+              reason: '$k'));
+    });
+
+    test('the riser function words stay tokens on every glossary', () {
+      for (final w in ['GRAVITASI', 'BOOSTER', 'TRANSFER']) {
+        expect(kRiserTagGlossaryCodes, contains(w));
+        expect(kDrawingUntranslatedTokens, contains(w));
+      }
+    });
+
+    test('the pump-set captions name movers and tanks as M-601 does', () {
+      // M-601's service name up to its explanation in brackets, upper-case,
+      // is the riser caption, in both languages.
+      for (final l in [DrawingLanguage.english, DrawingLanguage.indonesian]) {
+        final t = DrawingStrings(l);
+        final rs = ReportStrings.forDrawing(l);
+        String head(RptStringKey k) =>
+            drawingUpper(rs(k).split(' (').first);
+        expect(t.callout(DwgText.rsTransferPump),
+            head(RptStringKey.esSvcTransferPump),
+            reason: '$l');
+        expect(t.callout(DwgText.rsGroundTank),
+            head(RptStringKey.esGroundTankService),
+            reason: '$l');
+        expect(t.callout(DwgText.rsRoofTank),
+            head(RptStringKey.esRoofTankService),
+            reason: '$l');
+      }
+      // The pump-set caption itself (the canvas helper keeps English).
+      const net = Network(nodes: [
+        NetNode(
+            id: 'TP',
+            sheetId: 's',
+            x: 0,
+            y: 0,
+            floorIndex: 0,
+            role: NodeRole.plant,
+            component: NodeComponent.pump),
+        NetNode(
+            id: 'F',
+            sheetId: 's',
+            x: 10,
+            y: 0,
+            floorIndex: 0,
+            role: NodeRole.fixture),
+      ], edges: [
+        NetEdge(id: 'e', fromId: 'TP', toId: 'F', service: ServiceType.coldWater),
+      ]);
+      expect(
+          plantMoverCaptions(net,
+              detailByNodeId: const {'TP': '1 kW'},
+              transferPumpNodeIds: const {'TP'}),
+          ['TRANSFER PUMP 1 kW']);
+      expect(
+          plantMoverCaptions(net,
+              detailByNodeId: const {'TP': '1 kW'},
+              transferPumpNodeIds: const {'TP'},
+              language: DrawingLanguage.bilingual),
+          ['POMPA TRANSFER 1 kW']);
+    });
+
+    // English words the riser composed before N-3; none may print on an
+    // Indonesian sheet (the reference floor names are 'Lantai n').
+    const enResidue = [
+      'GROUND TANK', 'ROOF TANK', 'BOOSTER PUMP', 'TRANSFER PUMP',
+      'HWR PUMP', 'PUMP-SET', 'BRANCHES', 'PLANT', 'TO DRAIN', ' types',
+      'Fixture', 'Lavatory', 'Shower', 'Bathtub', 'Hose bibb', 'Pump',
+      'Ground tank', 'Roof tank', 'Gate valve', 'Check valve', 'Strainer',
+      'Water meter', 'Flexible joint', 'Vent through', 'Riser tag',
+      'Sized by the app', ' pipe', 'Hot water return', 'Sprinkler head',
+      'Booster set', 'Fire break tank', 'Level ', 'ROOF',
+    ];
+    // Indonesian words the N-3 table prints; none on an English sheet.
+    const idResidue = [
+      'TANGKI', 'POMPA', 'CABANG', 'RUANG MESIN', 'SALURAN', ' jenis',
+      'Titik alat', 'Wastafel', 'Pancuran', 'Bak ', 'Kran ', 'Katup',
+      'Saringan', 'Meter air', 'Sambungan', 'Pipa ', 'Suplai', 'Dihitung',
+      'Tag riser', 'ATAP', 'BAGIAN', 'LANJUT', 'Air panas', 'Pompa',
+      'Tangki', 'Kepala sprinkler',
+    ];
+
+    final buildings = <String, ReferenceBuilding Function()>{
+      'house': house.buildHouse,
+      'shophouse': shophouse.buildShophouse,
+      'office': office.buildOffice,
+      'apartment': apt.buildApartment,
+      'tower': tower.buildTower,
+    };
+    for (final MapEntry(key: name, value: build) in buildings.entries) {
+      group(name, () {
+        final b = build();
+        final sizing = autoSizeNetwork(b.network, const SizingContext(),
+            leafDemand: const {},
+            calibrationBySheet: b.calibrations,
+            building: b.building);
+        final lengths = {
+          for (final e in b.network.edges)
+            e.id: edgeLength(e, b.network,
+                calibrationBySheet: b.calibrations, building: b.building),
+        };
+        // Every plant item carries a detail, so every caption prints.
+        final detail = {
+          for (final n in b.network.nodes)
+            if (n.component == NodeComponent.roofTank ||
+                n.component == NodeComponent.groundTank)
+              n.id: '10 m3'
+            else if (n.component == NodeComponent.pump ||
+                n.component == NodeComponent.boosterSet)
+              n.id: '2.2 kW',
+        };
+        SldSheet sheet(RiserSystem? system, DrawingLanguage l,
+                {({int lo, int hi})? floorRange,
+                MechRiserExtras extras = MechRiserExtras.auto,
+                int? columnPart,
+                MechRiserPlant plant = MechRiserPlant.auto}) =>
+            buildMechanicalRiserSld(
+              network: b.network,
+              sizing: sizing,
+              building: b.building,
+              edgeLengths: lengths,
+              detailCallouts: true,
+              hotWaterRecirc: true,
+              equipmentDetailByNodeId: detail,
+              nodeTags: equipmentNodeTags(b.network),
+              services: system?.services,
+              style: system == null
+                  ? MechRiserStyle.classic
+                  : MechRiserStyle.schematic,
+              floorRange: floorRange,
+              extras: extras,
+              columnPart: columnPart,
+              plant: plant,
+              language: l,
+            );
+        List<SldSheet> pages(RiserSystem system, DrawingLanguage l) {
+          final span = riserSheetFloorSpan(
+              riserSystemNetwork(b.network, system.services), b.building);
+          final first = span?.lo ?? 0;
+          return paginatedRiserSheets(
+            build: (r) => sheet(system, l, floorRange: r),
+            buildWithoutExtras: (r) => sheet(system, l,
+                floorRange: r, extras: MechRiserExtras.none),
+            buildExtrasOnly: () => sheet(system, l,
+                floorRange: (lo: first, hi: first),
+                extras: MechRiserExtras.only),
+            buildColumnPart: (r, part, bare) => sheet(system, l,
+                floorRange: r,
+                columnPart: part,
+                extras: bare ? MechRiserExtras.none : MechRiserExtras.auto),
+            buildPlantRow: (r, bare) => sheet(system, l,
+                floorRange: r,
+                plant: MechRiserPlant.row,
+                extras: bare ? MechRiserExtras.none : MechRiserExtras.auto),
+            buildPlantPart: (r, part, bare) => sheet(system, l,
+                floorRange: r,
+                columnPart: part,
+                plant: MechRiserPlant.split,
+                extras: bare ? MechRiserExtras.none : MechRiserExtras.auto),
+            levelCount: span == null ? b.building.levelCount : span.hi + 1,
+            firstLevel: first,
+            chrome: DrawingChrome(language: l),
+          );
+        }
+
+        final systems = [
+          for (final s in RiserSystem.values)
+            if (riserSystemNetwork(b.network, s.services).edges.isNotEmpty) s,
+        ];
+        final perLanguage = {
+          for (final l in DrawingLanguage.values)
+            l: {for (final s in systems) s: pages(s, l)},
+        };
+
+        test('no residual word of the other language', () {
+          for (final s in systems) {
+            for (final p in perLanguage[DrawingLanguage.indonesian]![s]!) {
+              expect(_residue(p, enResidue), isEmpty, reason: '$s');
+            }
+            for (final p in perLanguage[DrawingLanguage.english]![s]!) {
+              expect(_residue(p, idResidue), isEmpty, reason: '$s');
+            }
+          }
+          // The classic overview too.
+          expect(_residue(sheet(null, DrawingLanguage.indonesian), enResidue),
+              isEmpty);
+          expect(_residue(sheet(null, DrawingLanguage.english), idResidue),
+              isEmpty);
+        });
+
+        test('page counts, legibility and legend rows per language', () {
+          for (final s in systems) {
+            List<Object?> shape(DrawingLanguage l) => [
+                  for (final p in perLanguage[l]![s]!)
+                    (p.belowMinLabelPt, p.legend.length),
+                ];
+            final id = shape(DrawingLanguage.indonesian);
+            expect(shape(DrawingLanguage.bilingual), id, reason: '$s');
+            expect(shape(DrawingLanguage.english), id, reason: '$s');
+          }
+        });
+
+        test('a split part-2 page never overprints two vertical run legs', () {
+          // Round N-3 fix — the phantoms of a column-split part 2 each get
+          // their own x (three transfer runs into the shophouse's plant page
+          // used to share one vertical stroke).
+          for (final sys in systems) {
+            final span = riserSheetFloorSpan(
+                riserSystemNetwork(b.network, sys.services), b.building);
+            final f = span?.lo ?? 0;
+            for (final l in DrawingLanguage.values) {
+              for (final plant in [MechRiserPlant.split, MechRiserPlant.auto]) {
+                final p = sheet(sys, l,
+                    floorRange: (lo: f, hi: f), columnPart: 2, plant: plant);
+                final v = [
+                  for (final x in p.prims)
+                    if (x is SldLine &&
+                        x.layer != null &&
+                        x.weight != SldWeight.thin &&
+                        (x.x1 - x.x2).abs() < 1e-6 &&
+                        (x.y1 - x.y2).abs() > 0.5 &&
+                        // The phantom column: the band's left edge (gutter
+                        // 132 + 6) and the pitches of several phantoms.
+                        x.x1 >= 137 &&
+                        x.x1 < 200)
+                      (x.x1, math.min(x.y1, x.y2), math.max(x.y1, x.y2)),
+                ];
+                for (var i = 0; i < v.length; i++) {
+                  for (var j = i + 1; j < v.length; j++) {
+                    if ((v[i].$1 - v[j].$1).abs() > 0.3) continue;
+                    // Two runs out of ONE phantom share its first leg (a
+                    // header and its tee), starting at the same point.
+                    if ((v[i].$2 - v[j].$2).abs() < 1e-6) continue;
+                    final overlap = math.min(v[i].$3, v[j].$3) -
+                        math.max(v[i].$2, v[j].$2);
+                    expect(overlap, lessThanOrEqualTo(0.5),
+                        reason: "$sys $l $plant ${v[i]} ${v[j]}");
+                  }
+                }
+              }
+            }
+          }
+        });
+
+        test('bilingual body text is the Indonesian', () {
+          for (final s in systems) {
+            final bi = perLanguage[DrawingLanguage.bilingual]![s]!;
+            final id = perLanguage[DrawingLanguage.indonesian]![s]!;
+            for (var i = 0; i < bi.length; i++) {
+              expect(
+                  _texts(bi[i])
+                      .where((t) => !t.contains(' / '))
+                      .toSet()
+                      .difference(_texts(id[i]).toSet()),
+                  isEmpty,
+                  reason: '$s p$i');
+            }
+          }
+        });
+      });
+    }
   });
 }

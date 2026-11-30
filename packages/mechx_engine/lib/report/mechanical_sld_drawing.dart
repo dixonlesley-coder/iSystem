@@ -26,7 +26,7 @@ import '../standards/sni.dart' show PlumbingFixture;
 import '../units.dart' show Length;
 import 'drawing_chrome.dart' show helveticaTextWidth;
 import 'drawing_strings.dart';
-import 'number_format.dart' show kAutoMark, kAutoMarkMeaning;
+import 'number_format.dart' show kAutoMark;
 import 'plan_symbols.dart'
     show
         pipeKeyTableTitle,
@@ -1132,9 +1132,7 @@ SldSheet _buildMechanicalRiserSld({
         };
   String floorNameOf(int f) => (building != null && f < building.levelCount)
       ? building.floors[f].name
-      : schematic
-          ? strings.note(DwgText.levelFallback, {'n': '${f + 1}'})
-          : 'Level ${f + 1}';
+      : strings.note(DwgText.levelFallback, {'n': '${f + 1}'});
 
   // Drawing backlog I-2 — the plant row's height (set below, before any
   // node is placed; 0 ⇒ no plant row).
@@ -1172,7 +1170,10 @@ SldSheet _buildMechanicalRiserSld({
     final tagged = nodeTags[n.id];
     // Backlog Z-4 — a fire zone break tank is named so, never 'Roof tank'.
     final word =
-        fireBreakTankIds.contains(n.id) ? kFireBreakTankLabel : _nodeLabel(n);
+        fireBreakTankIds.contains(n.id)
+            ? strings.componentNote(n.component ?? NodeComponent.roofTank,
+                en: kFireBreakTankLabel)
+            : _nodeLabel(n, strings);
     final base = (tagged != null && tagged.isNotEmpty)
         ? (word == null ? tagged : '$tagged $word')
         : word;
@@ -1337,12 +1338,30 @@ SldSheet _buildMechanicalRiserSld({
   // a 'LANJUTAN DARI' mark), so the moved branches still read from it.
   final phantoms = <String>{};
   if (split != null && columnPart == 2) {
+    // Round N-3 fix — several phantoms each get their OWN x (a
+    // [kRiserPhantomPitch] step right of the band's left edge), the one whose
+    // run reaches deepest leftmost, so their runs' vertical legs never share
+    // a line (three transfer runs used to print as one stroke) and no run's
+    // horizontal leg crosses another's vertical. One phantom keeps the edge.
+    final reach = <String, double>{};
     for (final e in network.edges) {
       if (!crossing.contains(e.id)) continue;
       final id = onPart.contains(e.fromId) ? e.toId : e.fromId;
+      final far = onPart.contains(e.fromId) ? e.fromId : e.toId;
+      final y = posById[far]?.dy ?? double.negativeInfinity;
+      reach[id] = math.max(reach[id] ?? double.negativeInfinity, y);
       if (!phantoms.add(id)) continue;
       final n = pageNodes.firstWhere((m) => m.id == id);
       posById[id] = Offset(_gutterW + 6, posOf(n).dy);
+    }
+    final order = phantoms.toList()
+      ..sort((a, b) {
+        final c = reach[b]!.compareTo(reach[a]!);
+        return c != 0 ? c : a.compareTo(b);
+      });
+    for (var k = 0; k < order.length; k++) {
+      final p = posById[order[k]]!;
+      posById[order[k]] = Offset(_gutterW + 6 + k * kRiserPhantomPitch, p.dy);
     }
   }
   // An edge drawn on THIS sheet: both ends drawn, and a phantom only through
@@ -1466,7 +1485,7 @@ SldSheet _buildMechanicalRiserSld({
       final rel = y - (_topPad + roofH);
       if (rel < 0) {
         return roofBand
-            ? (schematic ? strings.callout(DwgText.levelRoof) : 'ATAP')
+            ? strings.callout(DwgText.levelRoof)
             : null;
       }
       final i = (rel / bandH).floor();
@@ -1474,9 +1493,7 @@ SldSheet _buildMechanicalRiserSld({
       final f = hiFloor - i;
       return (building != null && f < building.levelCount)
           ? building.floors[f].name
-          : schematic
-              ? strings.note(DwgText.levelFallback, {'n': '${f + 1}'})
-              : 'Level ${f + 1}';
+          : strings.note(DwgText.levelFallback, {'n': '${f + 1}'});
     };
 
   // ── Floor bands: a baseline hairline + the FFL gutter label ─────────────────
@@ -1518,7 +1535,9 @@ SldSheet _buildMechanicalRiserSld({
       prims.add(SldLine(_gutterW, roofLineY, _gutterW + _drawW, roofLineY,
           weight: SldWeight.thin, dashed: true));
       placer.reserveLine(_gutterW, roofLineY, _gutterW + _drawW, roofLineY);
-      placer.reserve(SldLabel(8, roofLineY - 10, 'ATAP', size: 10, bold: true));
+      placer.reserve(SldLabel(
+          8, roofLineY - 10, strings.callout(DwgText.levelRoof),
+          size: 10, bold: true));
       placer.reserve(SldLabel(
           8, roofLineY + 4, fflLabel(building.roofElevation.meters),
           size: 8, role: SldRole.source));
@@ -1535,12 +1554,16 @@ SldSheet _buildMechanicalRiserSld({
       // band pointing at a node in another reads as the wrong floor's).
       placer.reserveHardBox(
           _gutterW, yBase - 0.25, _gutterW + _drawW, yBase + 0.25);
-      final name = (building != null && f < building.levelCount)
-          ? building.floors[f].name
-          : 'Level ${f + 1}';
+      final name = floorNameOf(f);
       // Drawing backlog I-2 — the plant split's own page is '<floor> - PLANT'.
-      placer.reserve(SldLabel(8, top + 18, plantPage ? '$name - PLANT' : name,
-          size: 10, bold: true));
+      placer.reserve(SldLabel(
+          8,
+          top + 18,
+          plantPage
+              ? strings.note(DwgText.levelPlantSuffix, {'name': name})
+              : name,
+          size: 10,
+          bold: true));
       if (building != null && f < building.levelCount) {
         final ffl = building.elevationOf(f).meters;
         placer.reserve(SldLabel(8, top + 32, fflLabel(ffl),
@@ -1548,7 +1571,9 @@ SldSheet _buildMechanicalRiserSld({
       }
       if (split != null && !plantSplit) {
         placer.reserve(
-            SldLabel(8, top + 46, 'BAGIAN $columnPart/2', size: 8, bold: true));
+            SldLabel(8, top + 46,
+                strings.callout(DwgText.partOf, {'n': '$columnPart', 'm': '2'}),
+                size: 8, bold: true));
       }
     }
     // Drawing backlog I-2 — the plant row's own band: a thin dashed divider
@@ -1557,8 +1582,9 @@ SldSheet _buildMechanicalRiserSld({
       prims.add(SldLine(_gutterW, plantRowTop, _gutterW + _drawW, plantRowTop,
           weight: SldWeight.thin, dashed: true));
       placer.reserveLine(_gutterW, plantRowTop, _gutterW + _drawW, plantRowTop);
-      placer
-          .reserve(SldLabel(8, plantRowTop + 16, 'PLANT', size: 8, bold: true));
+      placer.reserve(SldLabel(
+          8, plantRowTop + 16, strings.callout(DwgText.plantBand),
+          size: 8, bold: true));
     }
   }
 
@@ -1567,7 +1593,7 @@ SldSheet _buildMechanicalRiserSld({
   // Round 34 — counted over the FULL network: collapsed terminals still
   // appear here (the one place they are stated).
   final fanOuts = floorFanOuts(fullNetwork,
-      visibleNodeIds: fullVisible, labelOf: (n) => _nodeLabel(n) ?? 'Fixture');
+      visibleNodeIds: fullVisible, labelOf: (n) => _nodeLabel(n, strings) ?? strings.note(DwgText.rsFixture));
   const fanX = _gutterW + _drawW + 12;
   // Fix round 6 (T3) — a kind is listed only where the page DRAWS one (a
   // collapsed group keeps its representative terminal; a column-split part
@@ -1575,7 +1601,7 @@ SldSheet _buildMechanicalRiserSld({
   final drawnKinds = <(int, String)>{
     for (final n in nodes)
       if (n.role == NodeRole.fixture)
-        (n.floorIndex, _nodeLabel(n) ?? 'Fixture'),
+        (n.floorIndex, _nodeLabel(n, strings) ?? strings.note(DwgText.rsFixture)),
   };
   for (final fo in fanOuts) {
     if (fo.floorIndex < loFloor || fo.floorIndex > hiFloor) continue;
@@ -1592,8 +1618,7 @@ SldSheet _buildMechanicalRiserSld({
     final colTop = y - 7;
     // Consultant-draft round M (S1) — the schematic header from the drawing
     // string table; classic keeps its literal.
-    final header =
-        schematic ? strings.callout(DwgText.branchesHeader) : 'BRANCHES';
+    final header = strings.callout(DwgText.branchesHeader);
     var colRight = fanX + _labelWidth(header, 7);
     placer.reserve(SldLabel(fanX, y, header, size: 7, bold: true));
     // Consultant-draft round M (S1) — on a schematic sheet the column ends
@@ -1623,7 +1648,7 @@ SldSheet _buildMechanicalRiserSld({
     }
     if (overflow > 0) {
       y += 12;
-      final more = '+$overflow types';
+      final more = strings.note(DwgText.rsMoreTypes, {'n': '$overflow'});
       placer
           .reserve(SldLabel(fanX + 6, y, more, size: 7, role: SldRole.source));
       colRight = math.max(colRight, fanX + 6 + _labelWidth(more, 7));
@@ -1692,7 +1717,7 @@ SldSheet _buildMechanicalRiserSld({
       : <(String, List<(NodeComponent?, String)>)>[
           if (waterFocus && hasComponent(NodeComponent.waterMeter))
             (
-              'DETAIL WATER METER',
+              strings.callout(DwgText.rsDetailWaterMeter),
               const [
                 (NodeComponent.gateValve, 'GV'),
                 (NodeComponent.waterMeter, 'WM'),
@@ -1704,7 +1729,7 @@ SldSheet _buildMechanicalRiserSld({
             ),
           if (waterFocus && hasComponent(NodeComponent.prv))
             (
-              'DETAIL PRV SET',
+              strings.callout(DwgText.rsDetailPrvSet),
               const [
                 (NodeComponent.gateValve, 'GV'),
                 (NodeComponent.strainer, 'STR'),
@@ -1715,7 +1740,7 @@ SldSheet _buildMechanicalRiserSld({
           // G4: DETAIL FLOOR DRAIN (FD trap + CO) — only when one is drawn.
           if (drainageFocus && hasComponent(NodeComponent.floorDrain))
             (
-              'DETAIL FLOOR DRAIN',
+              strings.callout(DwgText.rsDetailFloorDrain),
               const [
                 (NodeComponent.floorDrain, 'FD'),
                 (NodeComponent.cleanout, 'CO'),
@@ -1726,7 +1751,7 @@ SldSheet _buildMechanicalRiserSld({
               ventTopTerminalIds(network, topFloor: topFloor)
                   .any((id) => visible == null || visible.contains(id)))
             (
-              'DETAIL VTR',
+              strings.callout(DwgText.rsDetailVtr),
               const [
                 (NodeComponent.airVent, 'VTR'),
               ]
@@ -1912,7 +1937,7 @@ SldSheet _buildMechanicalRiserSld({
       // line, and reserved before the pipe tags, which then avoid it.
       // Drawing-review D4 — 8 units like the tags, so it still plots at
       // >= 7 pt on a page fitted below 1:1.
-      const note = 'KE SALURAN PEMBUANGAN';
+      final note = strings.callout(DwgText.rsToDrain);
       lateNotes.add(() => placer.place(p.dx + _symbolSize / 2 + 4, gy + 3, note,
           size: 8,
           bold: true,
@@ -1929,6 +1954,7 @@ SldSheet _buildMechanicalRiserSld({
   // water riser ⇒ nothing drawn (byte-identical).
   if (hotWaterRecirc) {
     _emitHotWaterReturn(prims, network, posById, placer, focus,
+        strings: strings,
         page: floorRange == null
             ? null
             : (
@@ -2201,7 +2227,7 @@ SldSheet _buildMechanicalRiserSld({
             : ' (${pipeTag(sizing[e.id], e, function: riserFunctionFor(network, e, downfeed: downfeed, flowFrom: flowFromByEdge))})';
         final text = plantSplit
             ? '${strings.callout(DwgText.continuedTo, {'to': floor})} - '
-                'PLANT$via'
+                '${strings.callout(DwgText.plantBand)}$via'
             : '${strings.callout(DwgText.continuedTo, {'to': floor})} - '
                 '${strings.callout(DwgText.part, {'n': '2'})}$via';
         placer.place(xEdge - _labelWidth(text, 8), y - 6, text,
@@ -2444,7 +2470,8 @@ SldSheet _buildMechanicalRiserSld({
             moverVisible: nodeVisible,
             equipmentDetailByNodeId: equipmentDetailByNodeId,
             downfeed: downfeed,
-            transferPumpNodeIds: transferPumpNodeIds)) {
+            transferPumpNodeIds: transferPumpNodeIds,
+            strings: strings)) {
       extrasBottom = math.max(extrasBottom, extrasTop + plantH);
     }
     // Reference detail callouts, bottom-centre of the band — each drawn ONLY
@@ -2595,6 +2622,10 @@ const String kLegendSymbolCode = '     ';
 /// Consultant-draft round M (S2) — the take-off dot's box (drawing units):
 /// a 0.6-wide solid dot in it is 6 units across (the reserved ±3).
 const double kRiserTakeOffSize = 10;
+
+/// Round N-3 fix — the x step between the phantoms of a column-split part 2
+/// (drawing units): wider than a run's stroke plus the tag clearance.
+const double kRiserPhantomPitch = 10;
 
 /// Consultant-draft round M (S1) — a schematic level tag's offsets above its
 /// floor line (drawing units): the left name's baseline, the FFL's baseline
@@ -3299,26 +3330,29 @@ String _pipeMaterialCode(PipeProduct? p, ServiceType s) {
   };
 }
 
-String? _nodeLabel(NetNode node) {
+/// A node's word on the riser: its component's name or its fixture's
+/// (round N-3: in [strings]' language, the note rule).
+String? _nodeLabel(NetNode node, DrawingStrings strings) {
   final c = node.component;
-  if (c != null) return c.label;
+  if (c != null) return strings.componentNote(c);
   final f = node.fixture;
-  if (f != null) return _fixtureLabel(f);
+  if (f != null) return _fixtureLabel(f, strings);
   return null;
 }
 
-String _fixtureLabel(PlumbingFixture f) => switch (f) {
+String _fixtureLabel(PlumbingFixture f, DrawingStrings strings) =>
+    switch (f) {
       PlumbingFixture.waterClosetFlushValve ||
       PlumbingFixture.waterClosetFlushTank =>
         'WC',
       PlumbingFixture.urinalFlushTank ||
       PlumbingFixture.urinalFlushValve =>
-        'Urinal',
-      PlumbingFixture.lavatory => 'Lavatory',
-      PlumbingFixture.shower => 'Shower',
-      PlumbingFixture.bathtub => 'Bathtub',
-      PlumbingFixture.kitchenSink => 'Sink',
-      PlumbingFixture.hoseBibb => 'Hose bibb',
+        strings.note(DwgText.rsFxUrinal),
+      PlumbingFixture.lavatory => strings.note(DwgText.rsFxLavatory),
+      PlumbingFixture.shower => strings.note(DwgText.rsFxShower),
+      PlumbingFixture.bathtub => strings.note(DwgText.rsFxBathtub),
+      PlumbingFixture.kitchenSink => strings.note(DwgText.rsFxSink),
+      PlumbingFixture.hoseBibb => strings.note(DwgText.rsFxHoseBibb),
     };
 
 /// Plant / supply head (tanks, pumps) reads as the `source` role colour; an
@@ -3359,33 +3393,38 @@ SldRole _edgeRole(Network net, NetEdge e) {
 /// The riser drawing's own ABBREVIATIONS, keyed only when a label on the sheet
 /// actually uses them (drafting-8). Drafting-office vocabulary, not engineering
 /// values, so no `// VERIFY`. Listed in the order the legend prints them.
-const List<(String, String)> _kRiserTagGlossary = [
+const List<(String, DwgText)> _kRiserTagGlossary = [
   // Line codes beyond the service codes.
-  ('HWR', 'Hot water return (sirkulasi), dashed'),
+  ('HWR', DwgText.rsLgHwr),
   // Pipe MATERIAL codes (the third token of a SIZE-SERVICE-MATERIAL tag).
-  ('PPR', 'Pipa PPR (polypropylene random)'),
-  ('PVC', 'Pipa PVC'),
-  ('CI', 'Pipa besi tuang (cast iron)'),
-  ('HDPE', 'Pipa HDPE'),
-  ('BS', 'Pipa baja hitam (black steel)'),
-  ('GI', 'Pipa baja galvanis (galvanised iron)'),
-  // Riser FUNCTION codes (the tag suffix).
-  ('GRAVITASI', 'Gravity feed from the roof tank'),
-  ('BOOSTER', 'Booster-pumped supply'),
-  ('TRANSFER', 'Transfer pumping, ground tank to roof tank'),
+  ('PPR', DwgText.rsLgPpr),
+  ('PVC', DwgText.rsLgPvc),
+  ('CI', DwgText.rsLgCi),
+  ('HDPE', DwgText.rsLgHdpe),
+  ('BS', DwgText.rsLgBs),
+  ('GI', DwgText.rsLgGi),
+  // Riser FUNCTION codes (the tag suffix; the code itself stays a token).
+  ('GRAVITASI', DwgText.rsLgGravity),
+  ('BOOSTER', DwgText.rsLgBooster),
+  ('TRANSFER', DwgText.rsLgTransfer),
   // Fittings, valves and terminals drawn with a code.
-  ('GV', 'Gate valve'),
-  ('U', 'Union'),
-  ('CV', 'Check valve'),
-  ('STR', 'Strainer'),
-  ('PRV', 'Pressure reducing valve'),
-  ('WM', 'Water meter'),
-  ('AAV', 'Auto air vent'),
-  ('FJ', 'Flexible joint'),
-  ('FD', 'Floor drain'),
-  ('CO', 'Cleanout'),
-  ('VTR', 'Vent through roof'),
+  ('GV', DwgText.rsLgGateValve),
+  ('U', DwgText.rsLgUnion),
+  ('CV', DwgText.rsLgCheckValve),
+  ('STR', DwgText.rsLgStrainer),
+  ('PRV', DwgText.rsLgPrv),
+  ('WM', DwgText.rsLgWaterMeter),
+  ('AAV', DwgText.rsLgAirVent),
+  ('FJ', DwgText.rsLgFlexJoint),
+  ('FD', DwgText.rsLgFloorDrain),
+  ('CO', DwgText.rsLgCleanout),
+  ('VTR', DwgText.rsLgVtr),
 ];
+
+/// Round N-3 — the riser glossary's codes in print order (the codes stay
+/// tokens in every language; only the meanings are keyed).
+List<String> get kRiserTagGlossaryCodes =>
+    [for (final (c, _) in _kRiserTagGlossary) c];
 
 /// The KETERANGAN device legend, built from what the sheet DRAWS (drafting-8):
 /// the service codes present on the (focused) network, then each abbreviation
@@ -3397,6 +3436,7 @@ const List<(String, String)> _kRiserTagGlossary = [
 List<SldLegendEntry> _fittingLegend(Network network, ServiceType? focus,
     List<SldPrim> prims, DrawingLanguage language) {
   final out = <SldLegendEntry>[];
+  final strings = DrawingStrings(language);
   // Service codes present (the focus, or every service that has an edge).
   final services = <ServiceType>{
     for (final e in network.edges)
@@ -3414,26 +3454,26 @@ List<SldLegendEntry> _fittingLegend(Network network, ServiceType? focus,
   for (final s in ServiceType.values) {
     if (services.contains(s) && tokens.contains(riserServiceCode(s))) {
       out.add(SldLegendEntry(
-          riserServiceCode(s), DrawingStrings(language).serviceName(s)));
+          riserServiceCode(s), strings.serviceName(s)));
     }
   }
   final keyed = {for (final e in out) e.code};
   for (final (code, meaning) in _kRiserTagGlossary) {
     if (tokens.contains(code) && keyed.add(code)) {
-      out.add(SldLegendEntry(code, meaning));
+      out.add(SldLegendEntry(code, strings.note(meaning)));
     }
   }
   // Fix round 6 (C5) — the '(auto)' capacity mark is defined on EVERY page
   // that prints it (it used to be explained only in the notes of the
   // extras page, while the tag rode another page).
   if (prims.any((p) => p is SldLabel && p.text.contains(kAutoMark))) {
-    out.add(const SldLegendEntry(kAutoMark, kAutoMarkMeaning));
+    out.add(SldLegendEntry(kAutoMark, strings.note(DwgText.autoMarkMeaning)));
   }
   // A riser id (`CW-R1`) keys with the first one the sheet prints.
   final riserId = RegExp(r'^[A-Z]+-R\d+$');
   for (final p in prims) {
     if (p is SldLabel && riserId.hasMatch(p.text)) {
-      out.add(SldLegendEntry(p.text, 'Riser tag: service code + riser no.'));
+      out.add(SldLegendEntry(p.text, strings.note(DwgText.rsLgRiserTag)));
       break;
     }
   }
@@ -3582,6 +3622,7 @@ bool _emitPlantDetail(
   required Map<String, String> equipmentDetailByNodeId,
   required bool downfeed,
   Set<String> transferPumpNodeIds = const {},
+  DrawingStrings strings = const DrawingStrings(),
 }) {
   // Round 32 (riser-drawings-4-2) — only the DOMESTIC plant ([plantNode]).
   bool has(NodeComponent c) =>
@@ -3605,7 +3646,8 @@ bool _emitPlantDetail(
           ground: hasGround, pump: hasPump, include: moverVisible),
       weight: SldWeight.thin));
   prims.add(
-      SldLabel(left + 6, top + 12, 'PUMP-SET DETAIL', size: 7, bold: true));
+      SldLabel(left + 6, top + 12, strings.callout(DwgText.rsPumpSetDetail),
+          size: 7, bold: true));
 
   final cx = left + _plantW / 2;
   const glyph = 20.0;
@@ -3620,7 +3662,7 @@ bool _emitPlantDetail(
         SldRole.source));
     final m3 = detailOf(NodeComponent.roofTank);
     prims.add(SldLabel(cx + glyph / 2 + 8, y + glyph / 2 + 3,
-        m3 != null ? 'ROOF TANK $m3' : 'ROOF TANK',
+        _withValue(strings.callout(DwgText.rsRoofTank), m3),
         size: 7, role: SldRole.source));
     if (downfeed) {
       // Round 21 (riser-drafting-2-3) — GRAVITASI names the tank's gravity
@@ -3651,7 +3693,7 @@ bool _emitPlantDetail(
         SldRole.source));
     final m3 = detailOf(NodeComponent.groundTank);
     prims.add(SldLabel(gx + glyph / 2 + 8, gy + glyph / 2 + 3,
-        m3 != null ? 'GROUND TANK $m3' : 'GROUND TANK',
+        _withValue(strings.callout(DwgText.rsGroundTank), m3),
         size: 7, role: SldRole.source));
   }
 
@@ -3700,7 +3742,8 @@ bool _emitPlantDetail(
     for (final cap in plantMoverCaptions(network,
         detailByNodeId: equipmentDetailByNodeId,
         transferPumpNodeIds: transferPumpNodeIds,
-        include: moverVisible)) {
+        include: moverVisible,
+        language: strings.language)) {
       prims.add(SldLabel(cx - _labelWidth(cap, 7) / 2, capY, cap,
           size: 7, role: SldRole.source));
       capY += 12;
@@ -3730,6 +3773,10 @@ bool _emitPlantDetail(
   }
   return true;
 }
+
+/// Round N-3 — a caption with its value (`TANGKI ATAP 10 m3`), or bare.
+String _withValue(String caption, String? value) =>
+    value != null ? '$caption $value' : caption;
 
 /// The drawn domestic-water MOVERS (pump / booster set nodes on a cold-water
 /// edge — never the fire pump or the HW circulator) the plant detail captions,
@@ -3763,7 +3810,9 @@ List<String> plantMoverCaptions(
   required Map<String, String> detailByNodeId,
   Set<String> transferPumpNodeIds = const {},
   bool Function(NetNode)? include,
+  DrawingLanguage language = DrawingLanguage.english,
 }) {
+  final strings = DrawingStrings(language);
   final movers = [
     for (final m in _plantMovers(network))
       if (include == null || include(m)) m,
@@ -3772,9 +3821,9 @@ List<String> plantMoverCaptions(
     for (final m in movers)
       () {
         final kw = detailByNodeId[m.id];
-        final noun = transferPumpNodeIds.contains(m.id)
-            ? 'TRANSFER PUMP'
-            : 'BOOSTER PUMP';
+        final noun = strings.callout(transferPumpNodeIds.contains(m.id)
+            ? DwgText.rsTransferPump
+            : DwgText.rsBoosterPump);
         return kw != null ? '$noun $kw' : noun;
       }(),
   ];
@@ -3867,7 +3916,8 @@ void _emitHotWaterReturn(List<SldPrim> prims, Network network,
       double bottomY,
       Map<String, NetNode> byId,
       double Function(String) placeX,
-    })? page}) {
+    })? page,
+    DrawingStrings strings = const DrawingStrings()}) {
   if (!(focus == null || focus == ServiceType.hotWater)) return;
   final layer = riserServiceCode(ServiceType.hotWater); // 'HW'
   const off = 12.0;
@@ -4000,11 +4050,12 @@ void _emitHotWaterReturn(List<SldPrim> prims, Network network,
         cx: px, cy: lp.dy, size: _nodeBox + 4));
     const half = (_nodeBox + 4) / 2;
     placer.reserveGlyph(px - half, lp.dy - half, px + half, lp.dy + half);
-    placer.place(px + (_nodeBox + 4) / 2 + 4, lp.dy + 3, 'HWR PUMP',
+    final hwrPump = strings.callout(DwgText.rsHwrPump);
+    placer.place(px + (_nodeBox + 4) / 2 + 4, lp.dy + 3, hwrPump,
         size: 8,
         anchorX: px,
         anchorY: lp.dy,
-        candidates: _nodeLadder('HWR PUMP'));
+        candidates: _nodeLadder(hwrPump));
   }
 }
 

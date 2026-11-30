@@ -172,14 +172,17 @@ void main() {
     test('part 1 hands its plant runs to the PLANT page, which names it', () {
       final p1 = _texts(part(1)), p2 = _texts(part(2));
       // Fix round 6 (T8) — several cut marks each name their pipe.
-      expect(p1.where((t) => t.startsWith('LANJUT KE LANTAI 1 - PLANT')),
+      // Round N-3 — a bilingual set names the plant page in Indonesian
+      // ('<floor> - RUANG MESIN'; English: '<floor> - PLANT').
+      expect(p1.where((t) => t.startsWith('LANJUT KE LANTAI 1 - RUANG MESIN')),
           isNotEmpty);
       for (final m
-          in p1.where((t) => t.startsWith('LANJUT KE LANTAI 1 - PLANT'))) {
-        expect(m, matches(RegExp(r'^LANJUT KE LANTAI 1 - PLANT( \(.+\))?$')));
+          in p1.where((t) => t.startsWith('LANJUT KE LANTAI 1 - RUANG MESIN'))) {
+        expect(m,
+            matches(RegExp(r'^LANJUT KE LANTAI 1 - RUANG MESIN( \(.+\))?$')));
       }
-      expect(p1, isNot(contains('Lantai 1 - PLANT')));
-      expect(p2, contains('Lantai 1 - PLANT'));
+      expect(p1, isNot(contains('Lantai 1 - RUANG MESIN')));
+      expect(p2, contains('Lantai 1 - RUANG MESIN'));
       // Fix round 3 (O2) — each 'LANJUTAN DARI' mark names its pipe tag.
       final marks = p2.where((t) => t.startsWith('LANJUTAN DARI LANTAI 1'));
       expect(marks, isNotEmpty);

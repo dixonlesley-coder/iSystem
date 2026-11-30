@@ -453,15 +453,16 @@ void main() {
     // by the SAME stable tag the plan + schedule print (drafting-7).
     expect(
       labels,
-      contains('${equipmentNodeTags(net)['rt']!} Roof tank · 5 m3'),
+      // Round N-3 — a bilingual set's node words are Indonesian.
+      contains('${equipmentNodeTags(net)['rt']!} Tangki atap · 5 m3'),
     );
     // The KETERANGAN system-notes block echoes the live feed strategy.
     expect(labels, contains('KETERANGAN'));
     expect(labels, contains('Suplai:'));
     // The G7-gated H101 detail callouts ride the export when the devices exist.
-    expect(labels, contains('DETAIL WATER METER'));
-    expect(labels, contains('DETAIL PRV SET'));
-    expect(labels, contains('ROOF TANK 5 m3'));
+    expect(labels, contains('DETAIL METER AIR'));
+    expect(labels, contains('DETAIL SET PRV'));
+    expect(labels, contains('TANGKI ATAP 5 m3'));
   });
 
   testWidgets(

@@ -325,6 +325,49 @@ enum DwgText {
   p1PhCharge,
   p1PhHvFuse,
   p1PhMvCbRelay,
+  // ── Round N-3: the mechanical riser family ────────────────────────────────
+  rsGroundTank,
+  rsRoofTank,
+  rsBoosterPump,
+  rsTransferPump,
+  rsHwrPump,
+  rsPumpSetDetail,
+  rsDetailWaterMeter,
+  rsDetailPrvSet,
+  rsDetailFloorDrain,
+  rsDetailVtr,
+  rsToDrain,
+  rsMoreTypes, // {n}
+  rsFixture,
+  rsFxUrinal,
+  rsFxLavatory,
+  rsFxShower,
+  rsFxBathtub,
+  rsFxSink,
+  rsFxHoseBibb,
+  rsLgHwr,
+  rsLgPpr,
+  rsLgPvc,
+  rsLgCi,
+  rsLgHdpe,
+  rsLgBs,
+  rsLgGi,
+  rsLgGravity,
+  rsLgBooster,
+  rsLgTransfer,
+  rsLgGateValve,
+  rsLgUnion,
+  rsLgCheckValve,
+  rsLgStrainer,
+  rsLgPrv,
+  rsLgWaterMeter,
+  rsLgAirVent,
+  rsLgFlexJoint,
+  rsLgFloorDrain,
+  rsLgCleanout,
+  rsLgVtr,
+  rsLgRiserTag,
+  autoMarkMeaning,
 }
 
 /// The (Indonesian, English) pair of every [DwgText]. Placeholders `{name}`
@@ -389,10 +432,10 @@ const Map<DwgText, (String, String)> _kCoreDrawingText = {
   DwgText.statusOverviewNotIssued: ('IKHTISAR - TIDAK DITERBITKAN',
       'OVERVIEW - NOT ISSUED'),
   DwgText.levelRoof: ('ATAP', 'ROOF'),
-  DwgText.levelPlantSuffix: ('{name} - PLANT', '{name} - PLANT'),
-  DwgText.levelFallback: ('Level {n}', 'Level {n}'),
+  DwgText.levelPlantSuffix: ('{name} - RUANG MESIN', '{name} - PLANT'),
+  DwgText.levelFallback: ('Lantai {n}', 'Level {n}'),
   DwgText.partOf: ('BAGIAN {n}/{m}', 'PART {n}/{m}'),
-  DwgText.plantBand: ('PLANT', 'PLANT'),
+  DwgText.plantBand: ('RUANG MESIN', 'PLANT'),
   DwgText.branchesHeader: ('CABANG', 'BRANCHES'),
   DwgText.legendTakeOff: ('Titik cabang', 'Take-off'),
   DwgText.legendLevelDatum: ('Elevasi lantai', 'Floor level'),
@@ -736,6 +779,16 @@ class DrawingStrings {
   String titleBlockLabel(DwgText k) {
     final (id, en) = pair(k);
     return language == DrawingLanguage.indonesian ? id : en;
+  }
+
+  /// Round N-3 — a plan component's word in riser BODY text (a node tag,
+  /// the note rule: Indonesian when bilingual). [en] is a derived English
+  /// name (`Fire break tank`); its Indonesian side is the plan legend's.
+  String componentNote(NodeComponent c, {String? en}) {
+    final english = en ?? c.label;
+    if (language == DrawingLanguage.english) return english;
+    return kDrawingDerivedNamesId[english] ??
+        (en != null && en != c.label ? english : kDrawingComponentNamesId[c]!);
   }
 
   /// The legend name of [s].

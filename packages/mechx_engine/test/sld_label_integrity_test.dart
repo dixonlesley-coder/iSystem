@@ -18,6 +18,7 @@ import 'package:mechx_engine/electrical/panel_results.dart'
     show ElectricalCircuitResult;
 import 'package:mechx_engine/geometry/building.dart';
 import 'package:mechx_engine/network/network.dart';
+import 'package:mechx_engine/report/drawing_strings.dart';
 import 'package:mechx_engine/report/electrical_dxf_export.dart'
     show electricalSldToDxf;
 import 'package:mechx_engine/report/electrical_sld_drawing.dart';
@@ -284,6 +285,7 @@ Network _plantNet() => Network(
     );
 
 SldSheet _plantSheet() => buildMechanicalRiserSld(
+      language: DrawingLanguage.english,
       network: _plantNet(),
       sizing: {
         's1': _sz('s1', 32),

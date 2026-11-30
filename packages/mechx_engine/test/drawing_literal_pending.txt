@@ -173,59 +173,6 @@ general_notes | Ukuran kabel dan proteksi sesuai diagram satu garis dan jadwal p
 general_notes | Ukuran pipa buangan tidak boleh mengecil searah aliran.
 general_notes | Values marked unverified in the calculation report shall be confirmed before construction.
 general_notes | {legend}
-mechanical_sld_drawing | +{} types
-mechanical_sld_drawing | ATAP
-mechanical_sld_drawing | Auto air vent
-mechanical_sld_drawing | BAGIAN {}/2
-mechanical_sld_drawing | BOOSTER PUMP
-mechanical_sld_drawing | BRANCHES
-mechanical_sld_drawing | Bathtub
-mechanical_sld_drawing | Booster-pumped supply
-mechanical_sld_drawing | Check valve
-mechanical_sld_drawing | Cleanout
-mechanical_sld_drawing | DETAIL FLOOR DRAIN
-mechanical_sld_drawing | DETAIL PRV SET
-mechanical_sld_drawing | DETAIL VTR
-mechanical_sld_drawing | DETAIL WATER METER
-mechanical_sld_drawing | Fixture
-mechanical_sld_drawing | Flexible joint
-mechanical_sld_drawing | Floor drain
-mechanical_sld_drawing | GROUND TANK
-mechanical_sld_drawing | GROUND TANK {}
-mechanical_sld_drawing | Gate valve
-mechanical_sld_drawing | Gravity feed from the roof tank
-mechanical_sld_drawing | HWR PUMP
-mechanical_sld_drawing | Hose bibb
-mechanical_sld_drawing | Hot water return (sirkulasi), dashed
-mechanical_sld_drawing | KE SALURAN PEMBUANGAN
-mechanical_sld_drawing | Lavatory
-mechanical_sld_drawing | Level {}
-mechanical_sld_drawing | PLANT
-mechanical_sld_drawing | PUMP
-mechanical_sld_drawing | PUMP-SET DETAIL
-mechanical_sld_drawing | Pipa HDPE
-mechanical_sld_drawing | Pipa PPR (polypropylene random)
-mechanical_sld_drawing | Pipa PVC
-mechanical_sld_drawing | Pipa baja galvanis (galvanised iron)
-mechanical_sld_drawing | Pipa baja hitam (black steel)
-mechanical_sld_drawing | Pipa besi tuang (cast iron)
-mechanical_sld_drawing | Pressure reducing valve
-mechanical_sld_drawing | ROOF TANK
-mechanical_sld_drawing | ROOF TANK {}
-mechanical_sld_drawing | Riser tag: service code + riser no.
-mechanical_sld_drawing | Shower
-mechanical_sld_drawing | Sink
-mechanical_sld_drawing | Strainer
-mechanical_sld_drawing | TRANSFER PUMP
-mechanical_sld_drawing | Transfer pumping, ground tank to roof tank
-mechanical_sld_drawing | Union
-mechanical_sld_drawing | Urinal
-mechanical_sld_drawing | Vent through roof
-mechanical_sld_drawing | Water meter
-mechanical_sld_drawing | a system sheet (services) is never also a one-service focus
-mechanical_sld_drawing | name
-mechanical_sld_drawing | {} - PLANT
-mechanical_sld_drawing | {} - PLANT{}
 plan_annotation_layout |  drop 
 plan_annotation_layout | PERHATIAN: {} label bertumpuk / labels overlap - cetak skala lebih besar, kertas lebih besar, atau pecah lembar
 plan_detail_sheet | TIPIKAL - Lantai {}
@@ -241,8 +188,4 @@ plan_symbols | lavatory
 plan_symbols | shower
 plan_symbols | urinal
 plan_symbols | water closet
-riser_pagination | SINGLE-LINE DIAGRAM
-riser_pagination | Untitled project
-sld_export | SINGLE-LINE DIAGRAM
-sld_export | Untitled project
 sld_sheet | PERHATIAN: label tercetak {} pt (< {} pt) / labels print below {} pt - gunakan kertas lebih besar atau pecah lembar / use a larger sheet or split

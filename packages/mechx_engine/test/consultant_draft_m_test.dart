@@ -332,7 +332,10 @@ void main() {
       _e('r1', 'rd', 'g', ServiceType.rainwater, kind: EdgeKind.riser),
     ]);
     SldSheet sheet(Set<ServiceType>? services) => buildMechanicalRiserSld(
-        network: net, detailCallouts: true, services: services);
+        language: DrawingLanguage.english,
+        network: net,
+        detailCallouts: true,
+        services: services);
 
     test('a PRV on a fire pipe gives no DETAIL PRV SET on the fire sheet', () {
       expect(_texts(sheet(null)), contains('DETAIL PRV SET'));

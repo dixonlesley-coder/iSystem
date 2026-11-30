@@ -8,6 +8,7 @@
 //   riser-drafting-3-3  the B5 coincident spread is ONE shared pure helper
 import 'package:mechx_engine/geometry/building.dart';
 import 'package:mechx_engine/network/network.dart';
+import 'package:mechx_engine/report/drawing_strings.dart';
 import 'package:mechx_engine/report/mechanical_sld_drawing.dart';
 import 'package:mechx_engine/report/riser_tags.dart';
 import 'package:mechx_engine/report/sld_sheet.dart';
@@ -63,6 +64,7 @@ void main() {
 
   test('one stack of three segments draws ONE HWR leg and one HWR PUMP', () {
     final s = buildMechanicalRiserSld(
+        language: DrawingLanguage.english,
         network: _hw(), building: b, focus: ServiceType.hotWater,
         hotWaterRecirc: true);
     expect(_count(s, 'HWR'), 1);
@@ -72,6 +74,7 @@ void main() {
   test('a recirc pump already drawn on the HW service gets no phantom twin',
       () {
     final s = buildMechanicalRiserSld(
+        language: DrawingLanguage.english,
         network: _hw(pumpDrawn: true), building: b,
         focus: ServiceType.hotWater, hotWaterRecirc: true);
     expect(_count(s, 'HWR PUMP'), 0);
@@ -79,6 +82,7 @@ void main() {
 
   test('a paginated set prints the HWR PUMP on the lowest page only', () {
     SldSheet page(int lo, int hi) => buildMechanicalRiserSld(
+        language: DrawingLanguage.english,
         network: _hw(), building: b, focus: ServiceType.hotWater,
         hotWaterRecirc: true, floorRange: (lo: lo, hi: hi));
     expect(_count(page(2, 3), 'HWR PUMP'), 0, reason: 'upper page');

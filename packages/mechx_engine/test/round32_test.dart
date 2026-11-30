@@ -27,6 +27,7 @@ import 'package:mechx_engine/geometry/building.dart';
 import 'package:mechx_engine/geometry/scale_calibration.dart';
 import 'package:mechx_engine/network/connectivity.dart';
 import 'package:mechx_engine/network/network.dart';
+import 'package:mechx_engine/report/drawing_strings.dart';
 import 'package:mechx_engine/report/mechanical_sld_drawing.dart';
 import 'package:mechx_engine/report/sld_sheet.dart';
 import 'package:mechx_engine/sizing/ejector.dart';
@@ -432,6 +433,7 @@ void main() {
       var turns = 0;
       for (final r in ranges) {
         final s = buildMechanicalRiserSld(
+            language: DrawingLanguage.english,
             network: net,
             building: b,
             focus: ServiceType.hotWater,
@@ -530,6 +532,7 @@ void main() {
       ]);
       const detail = {'P1': '1.5 kW', 'HB': '0.75 kW'};
       final hw = buildMechanicalRiserSld(
+          language: DrawingLanguage.english,
           network: net,
           building: levels(2),
           focus: ServiceType.hotWater,
@@ -541,6 +544,7 @@ void main() {
           ['BOOSTER PUMP 0.75 kW']);
       // The combined sheet still captions both movers.
       final all = buildMechanicalRiserSld(
+          language: DrawingLanguage.english,
           network: net,
           building: levels(2),
           detailCallouts: true,
@@ -575,6 +579,7 @@ void main() {
         re('x', 'H1', 'X1', ServiceType.hotWater),
       ]);
       final s = buildMechanicalRiserSld(
+          language: DrawingLanguage.english,
           network: net,
           building: levels(3),
           focus: ServiceType.hotWater,
@@ -594,6 +599,7 @@ void main() {
       expect(keys.intersection({'GRAVITASI', 'PRV', 'STR'}), isEmpty);
       // The CW sheet keeps its own plant + PRV set.
       final cw = buildMechanicalRiserSld(
+          language: DrawingLanguage.english,
           network: net,
           building: levels(3),
           focus: ServiceType.coldWater,

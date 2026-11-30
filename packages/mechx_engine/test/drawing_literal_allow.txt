@@ -174,3 +174,7 @@ electrical_sld_drawing | transformer | source-spine node kind (data key, not pri
 electrical_sld_drawing | service-capacity-below-demand | warning code the shortfall note gates on (not printed)
 electrical_sld_drawing | \bundiv\b | legend-trigger regex over the untranslated token undiv
 electrical_sld_drawing | TRAFO | equipment tag prefix of a section transformer (TRAFO-n, like TX-n), the same in every language
+mechanical_sld_drawing | PUMP | valve-train glyph token (kPumpSetValveTrain; the pump symbol, never printed)
+mechanical_sld_drawing | a system sheet (services) is never also a one-service focus | error message (throw / assert)
+mechanical_sld_drawing | name | placeholder name of a drawing-string entry (DwgText args map key)
+sld_export | iSystem single-line | PDF /Title metadata (not printed)

@@ -4,6 +4,7 @@
 //     congruent units get congruent windows;
 //   * the riser: a VTR mark never touches a neighbouring pipe, fixture
 //     terminals carry their names (not key circles).
+import 'package:mechx_engine/report/drawing_strings.dart';
 import 'package:mechx_engine/report/mechanical_sld_drawing.dart';
 import 'package:mechx_engine/report/plan_detail.dart';
 import 'package:mechx_engine/report/sld_sheet.dart';
@@ -13,7 +14,8 @@ import 'reference/shophouse.dart';
 
 void main() {
   group('planDetailClusterRects', () {
-    test('a boundary within the run clearance of a parallel run moves '
+    test(
+        'a boundary within the run clearance of a parallel run moves '
         'outward until the run is that far inside', () {
       // One seed at (10, 10), margin 4: the box is 6..14 square.
       // A vertical run at x = 5.5, y 0..20, is 0.5 from the left edge
@@ -50,9 +52,11 @@ void main() {
       expect(r.maxX, closeTo(17, 1e-12));
     });
 
-    test('a run that does not share a span with the edge, a sloped run and '
+    test(
+        'a run that does not share a span with the edge, a sloped run and '
         'a zero clearance change nothing', () {
-      LabelBoxLike box(List<({double x1, double y1, double x2, double y2})> runs,
+      LabelBoxLike box(
+              List<({double x1, double y1, double x2, double y2})> runs,
               double clear) =>
           planDetailClusterRects(
             seeds: const [(x: 10, y: 10)],
@@ -82,7 +86,8 @@ void main() {
       (x: 120.0, y: 10.0, key: 'stack'),
     ];
 
-    test('two boxes of different shape round translated units both take the '
+    test(
+        'two boxes of different shape round translated units both take the '
         'union shape', () {
       // Unit 1 boxed -2..22 x -2..12 (all three nodes); unit 2 boxed
       // 98..112 x -5..2 (tee + WC only, taller at the top).
@@ -96,8 +101,7 @@ void main() {
       expect(out[1], (minX: 98.0, minY: -5.0, maxX: 122.0, maxY: 12.0));
     });
 
-    test('units that are NOT a translation of each other keep their boxes',
-        () {
+    test('units that are NOT a translation of each other keep their boxes', () {
       // Unit 2's stack is a lavatory instead: no offset maps every node.
       final other = [
         ...nodes.take(5),
@@ -108,22 +112,25 @@ void main() {
         (minX: 98.0, minY: -5.0, maxX: 112.0, maxY: 2.0),
       ];
       // (Returned sorted top-to-bottom: the box starting at y = -5 first.)
-      expect(planDetailCongruentRects(rects, nodes: other),
-          [rects[1], rects[0]]);
+      expect(
+          planDetailCongruentRects(rects, nodes: other), [rects[1], rects[0]]);
       // A single box, or no node list, is returned as given.
-      expect(planDetailCongruentRects([rects.first], nodes: nodes),
-          [rects.first]);
+      expect(
+          planDetailCongruentRects([rects.first], nodes: nodes), [rects.first]);
       expect(planDetailCongruentRects(rects, nodes: const []), rects);
     });
   });
 
   group('the reference shophouse riser', () {
     final net = buildShophouseNetwork();
-    SldSheet page(int floor) => buildMechanicalRiserSld(
-        network: net,
-        building: kShopLevels,
-        downfeed: true,
-        floorRange: (lo: floor, hi: floor));
+    SldSheet page(int floor,
+            {DrawingLanguage language = kDefaultDrawingLanguage}) =>
+        buildMechanicalRiserSld(
+            language: language,
+            network: net,
+            building: kShopLevels,
+            downfeed: true,
+            floorRange: (lo: floor, hi: floor));
 
     test('no VTR mark touches a vertical pipe leg', () {
       final top = page(kShopLevels.levelCount - 1);
@@ -149,7 +156,7 @@ void main() {
 
     test('fixture terminals carry their NAME, not a key circle', () {
       // Lantai 2 (floor index 1): one WC and one lavatory per unit.
-      final s = page(1);
+      final s = page(1, language: DrawingLanguage.english);
       int count(String t) =>
           s.prims.whereType<SldLabel>().where((p) => p.text == t).length;
       expect(count('WC'), 3);

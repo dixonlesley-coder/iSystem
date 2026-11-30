@@ -8,6 +8,7 @@ import 'dart:math';
 
 import 'package:mechx_engine/geometry/building.dart';
 import 'package:mechx_engine/network/network.dart';
+import 'package:mechx_engine/report/drawing_strings.dart';
 import 'package:mechx_engine/report/mechanical_sld_drawing.dart';
 import 'package:mechx_engine/report/sld_sheet.dart';
 import 'package:mechx_engine/units.dart';
@@ -84,6 +85,7 @@ void main() {
       for (var f = 0; f < 3; f++) ...['t$f', 'h${f}_0', 's${f}_0_0'],
     });
     final sheet = buildMechanicalRiserSld(
+        language: DrawingLanguage.english,
         network: net, building: _building3, focus: ServiceType.fireSprinkler);
     final heads =
         _labels(sheet).where((t) => t.contains('Sprinkler head x')).toList();
@@ -120,6 +122,7 @@ void main() {
       expect(keptHeads, total > kRiserTerminalCollapseMin ? 3 : 3 * total);
       expect(drawn.edges.where((e) => e.kind == EdgeKind.riser).length, 2);
       final sheet = buildMechanicalRiserSld(
+          language: DrawingLanguage.english,
           network: net,
           building: _building3,
           focus: ServiceType.fireSprinkler);
