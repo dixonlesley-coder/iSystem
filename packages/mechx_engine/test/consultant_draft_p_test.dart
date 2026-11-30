@@ -26,6 +26,7 @@ import 'package:mechx_engine/network/network.dart';
 import 'package:mechx_engine/report/drawing_chrome.dart';
 import 'package:mechx_engine/report/electrical_dxf_export.dart';
 import 'package:mechx_engine/report/electrical_pdf_export.dart';
+import 'package:mechx_engine/report/general_notes.dart';
 import 'package:mechx_engine/report/issued_sld_drawing.dart';
 import 'package:mechx_engine/report/line_weights.dart';
 import 'package:mechx_engine/report/sld_plot_fit.dart';
@@ -741,6 +742,61 @@ void main() {
             expect(layoutDefects(pg), isEmpty, reason: '$sheet $lang');
           }
         }
+      }
+    });
+  });
+
+  group('P6 — the G-004 cross-reference', () {
+    test('no typical drawing: the notes are unchanged', () {
+      List<String> flat(List<(GeneralNoteGroup, List<String>)> g) =>
+          [for (final (k, notes) in g) ...[k.name, ...notes]];
+      for (final lang in DrawingLanguage.values) {
+        expect(
+            flat(generalNoteGroups(
+                disciplines: GeneralNoteGroup.values.toSet(), language: lang)),
+            flat(generalNoteGroups(
+                disciplines: GeneralNoteGroup.values.toSet(),
+                language: lang,
+                typicalDetailNumbers: const [])));
+      }
+    });
+
+    test('an issued drawing adds one GENERAL note naming its numbers', () {
+      final base = generalNoteGroups(disciplines: const {});
+      final g = generalNoteGroups(
+          disciplines: const {}, typicalDetailNumbers: const ['M-701', 'E-701']);
+      expect(g.first.$1, GeneralNoteGroup.general);
+      expect(g.first.$2.length, base.first.$2.length + 1);
+      expect(g.first.$2.last, 'Detail tipikal pemasangan sesuai lembar '
+          'M-701, E-701.');
+      expect(
+          generalNoteGroups(
+                  disciplines: const {},
+                  language: DrawingLanguage.english,
+                  typicalDetailNumbers: const ['P-M-701'])
+              .first
+              .$2
+              .last,
+          'Typical installation details per sheet P-M-701.');
+      // Hidden with the default notes.
+      expect(
+          generalNoteGroups(
+              disciplines: const {},
+              hideDefaults: true,
+              typicalDetailNumbers: const ['M-701']),
+          isEmpty);
+      // Every discipline plus the note still prints on one G-004 page.
+      for (final lang in DrawingLanguage.values) {
+        expect(
+            buildGeneralNotesPages(
+                    groups: generalNoteGroups(
+                        disciplines: GeneralNoteGroup.values.toSet(),
+                        language: lang,
+                        typicalDetailNumbers: const ['M-701', 'E-701']),
+                    language: lang)
+                .length,
+            1,
+            reason: '$lang');
       }
     });
   });

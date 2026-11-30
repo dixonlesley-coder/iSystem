@@ -212,3 +212,4 @@ typical_details | typical detail callouts overrun their column | StateError mess
 typical_details | typical detail table overruns its caption | StateError message (layout defect caught by test, never printed)
 typical_details | mirror() on a labelled detail | StateError message (programming error, never printed)
 typical_details | schedule | drawing-string placeholder name (filled with the equipment schedule number)
+general_notes | sheets | drawing-string placeholder name (filled with the typical-detail sheet numbers)

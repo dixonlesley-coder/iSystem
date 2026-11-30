@@ -406,6 +406,7 @@ enum DwgText {
   titleTypicalDetailsMech,
   titleTypicalDetailsElec,
   tdSheetNote,
+  gnTypicalDetails, // {sheets}
   tdNotToScale,
   tdPerSpec,
   tdDimensions,

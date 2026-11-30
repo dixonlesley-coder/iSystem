@@ -210,6 +210,8 @@ void main() {
       expect(has('mechanical-typical.pdf'), isTrue);
       expect(has('mechanical-typical.dxf'), isTrue);
       expect(cover(), contains('M-701'));
+      // P-6 — G-004 points to the issued typical-detail drawings.
+      expect(cover(), contains('Detail tipikal pemasangan sesuai lembar M-701'));
       // E-701 travels with the rest of the electrical set.
       expect(has('electrical-typical.pdf'), hasElectrical);
       expect(has('electrical-sld.pdf'), hasElectrical);
@@ -229,6 +231,7 @@ void main() {
       expect(has('electrical-typical.pdf'), isFalse);
       expect(cover(), isNot(contains('M-701')));
       expect(cover(), isNot(contains('E-701')));
+      expect(cover(), isNot(contains('Detail tipikal pemasangan')));
       expect(
         removed.where((p) => p.contains('-typical.')).length,
         hasElectrical ? 4 : 2,

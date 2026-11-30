@@ -17,6 +17,12 @@ const Map<DwgText, (String, String)> _kDetailDrawingText = {
     'Typical details. Sizes, materials and levels per the plans, diagrams '
         'and specification.'
   ),
+  // Round P-6 — the G-004 cross-reference (GENERAL group), printed only
+  // when a typical-detail drawing is issued.
+  DwgText.gnTypicalDetails: (
+    'Detail tipikal pemasangan sesuai lembar {sheets}.',
+    'Typical installation details per sheet {sheets}.'
+  ),
   DwgText.tdNotToScale: ('Tanpa skala', 'Not to scale'),
   DwgText.tdPerSpec: ('Sesuai spesifikasi', 'Per specification'),
   DwgText.tdDimensions: ('DIMENSI', 'DIMENSIONS'),

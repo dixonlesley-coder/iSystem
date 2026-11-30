@@ -2995,6 +2995,12 @@ Future<bool> writeSubmittalPackageToDir(
     hideDefaults: doc.hideDefaultGeneralNotes,
     legendNumber: frontMatterNumbers[2],
     language: doc.drawingLanguage,
+    // Round P-6 — G-004 points to the issued typical-detail drawings.
+    typicalDetailNumbers: [
+      for (final t in TypicalDetailSheet.values)
+        if (typicalIssued[t]!)
+          sheetDrawingNumber(base: doc.documentNumber, series: t.series),
+    ],
   );
   final notesPageCount =
       buildGeneralNotesPages(groups: noteGroups, language: doc.drawingLanguage)

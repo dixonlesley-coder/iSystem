@@ -58,13 +58,16 @@ final Map<GeneralNoteGroup, List<(String, String)>> kDefaultGeneralNoteTable = {
 /// [language]. Groups with no note are absent. [disciplines] are the
 /// discipline groups with drawn content; [extraNotes] the engineer's own
 /// (printed as typed, in the PROJECT group); [hideDefaults] drops the default
-/// set (then only the project notes print).
+/// set (then only the project notes print). Round P — [typicalDetailNumbers]
+/// (the issued M-701 / E-701 numbers) adds one GENERAL note pointing to them;
+/// empty (the default) ⇒ the notes are unchanged.
 List<(GeneralNoteGroup, List<String>)> generalNoteGroups({
   required Set<GeneralNoteGroup> disciplines,
   List<String> extraNotes = const [],
   bool hideDefaults = false,
   String legendNumber = 'G-003',
   DrawingLanguage language = kDefaultDrawingLanguage,
+  List<String> typicalDetailNumbers = const [],
 }) {
   final out = <(GeneralNoteGroup, List<String>)>[];
   for (final g in GeneralNoteGroup.values) {
@@ -77,6 +80,13 @@ List<(GeneralNoteGroup, List<String>)> generalNoteGroups({
           in kDefaultGeneralNoteTable[g] ?? const <(String, String)>[]) {
         final t = language == DrawingLanguage.english ? en : id;
         lines.add(t.replaceAll('{legend}', legendNumber));
+      }
+      // Round P — the cross-reference to the typical installation details,
+      // the GENERAL group's last note, only when a typical-detail drawing
+      // is issued ([typicalDetailNumbers] — its register numbers).
+      if (g == GeneralNoteGroup.general && typicalDetailNumbers.isNotEmpty) {
+        lines.add(DrawingStrings(language).note(DwgText.gnTypicalDetails,
+            {'sheets': typicalDetailNumbers.join(', ')}));
       }
     }
     if (lines.isNotEmpty) out.add((g, lines));
