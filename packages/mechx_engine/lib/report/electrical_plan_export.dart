@@ -1586,7 +1586,7 @@ Uint8List _electricalPlanPdf({
   // Round 24 — the overlap warning when labels had to overprint (top-left,
   // below the loose title line). Round E — no unplaced list follows it.
   final overlapNote = planOverlapWarning(ann.overlapCount,
-      language: chrome?.language ?? kDefaultDrawingLanguage);
+      language: chromeStampLanguage(chrome));
   if (overlapNote != null) {
     cs.writeln('BT /F1 8 Tf 0.75 0.10 0.10 rg '
         '${_n(margin + 4)} ${_n(notesTop)} Td (${_pdfText(overlapNote)}) Tj ET');
@@ -2124,7 +2124,7 @@ String electricalPlanToDxf({
   // unplaced list is no longer printed (a typed design issue instead).
   var noteY = a(-40.0);
   final overlapNote = planOverlapWarning(ann.overlapCount,
-      language: chrome?.language ?? kDefaultDrawingLanguage);
+      language: chromeStampLanguage(chrome));
   if (overlapNote != null) {
     text(layers.text, 0, noteY, overlapNote, size: a(10), color: 1);
     noteY -= a(16);

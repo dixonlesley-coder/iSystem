@@ -1167,7 +1167,7 @@ const double kPlanDetailMarginMm = 4;
     cs.writeln('BT /F1 10 Tf 0.25 0.25 0.25 rg '
         '${_n(margin)} ${_n(pageH - margin - 9)} Td '
         '(${_pdfText('$sheetName   -   $dateString'
-            '${counter != null ? '   -   ${DrawingStrings(chrome?.language ?? DrawingLanguage.english).note(DwgText.sheetLine, {'c': counter})}' : ''}')}) Tj ET');
+            '${counter != null ? '   -   ${chromeFrameStrings(chrome).note(DwgText.sheetLine, {'c': counter})}' : ''}')}) Tj ET');
   }
 
   void strokeColor(ServiceType s) {
@@ -1607,7 +1607,7 @@ const double kPlanDetailMarginMm = 4;
   // Round 24 — a sheet whose annotations could not all be placed clear says
   // so (top-left, inside the frame) instead of being issued as if clean.
   final overlapNote = planOverlapWarning(ann.overlapCount,
-      language: chrome?.language ?? kDefaultDrawingLanguage);
+      language: chromeStampLanguage(chrome));
   if (overlapNote != null) {
     cs.writeln('BT /F1 8 Tf 0.75 0.10 0.10 rg '
         '${_n(margin + 6)} ${_n(pageH - margin - (hasChrome ? 12 : 22))} Td '

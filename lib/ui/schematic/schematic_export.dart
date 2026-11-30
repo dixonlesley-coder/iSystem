@@ -16,6 +16,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mechx_engine/geometry/building.dart' show BuildingLevels;
 import 'package:mechx_engine/network/network.dart';
 import 'package:mechx_engine/report/drawing_chrome.dart';
+import 'package:mechx_engine/report/number_format.dart' show kAutoMark;
 import 'package:mechx_engine/report/mechanical_sld_drawing.dart';
 import 'package:mechx_engine/report/plan_symbols.dart' show equipmentNodeTags;
 import 'package:mechx_engine/report/riser_pagination.dart'
@@ -132,10 +133,9 @@ List<String> _systemNotes(WidgetRef ref, Network net) {
   // Backlog T-2 — explain the '(auto)' capacity mark once.
   if (net.nodes.any((node) => node.tankCapacityAuto)) {
     lines.add(
-      n(
-        '(auto) = dihitung aplikasi dari kebutuhan harian; bukan input',
-        '(auto) = sized by the app from daily demand; not entered',
-      ),
+      // Round N fix — the ONE '(auto)' meaning G-003 and the riser legend
+      // print (the drawing string table), not a sheet-local wording.
+      '$kAutoMark = ${DrawingStrings(lang).note(DwgText.autoMarkMeaning)}',
     );
   }
   // Round 29 (ui-journeys-3-occupancy-two-vocabularies) — the Building

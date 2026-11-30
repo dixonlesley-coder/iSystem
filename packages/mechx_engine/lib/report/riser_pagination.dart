@@ -20,7 +20,8 @@ library;
 
 import 'dart:math' as math;
 
-import 'drawing_chrome.dart' show DrawingChrome, kMinPlotLabelPt;
+import 'drawing_chrome.dart'
+    show DrawingChrome, chromeFrameStrings, kMinPlotLabelPt;
 import 'drawing_strings.dart';
 import 'electrical_pdf_export.dart' show sldSinglePageMinLabelPt;
 import 'sld_sheet.dart';
@@ -93,7 +94,7 @@ List<SldSheet> paginatedRiserSheets({
   }
   // Round N-3 — the placeholders the issuing PDF prints for a null title /
   // project name, in the chrome's drawing language (English without one).
-  final fallback = DrawingStrings(chrome?.language ?? DrawingLanguage.english);
+  final fallback = chromeFrameStrings(chrome);
   projectName ??= fallback.note(DwgText.untitledProject);
   diagramTitle ??= fallback.header(DwgText.titleSingleLine);
   final minPtMemo = Map<SldSheet, double>.identity();

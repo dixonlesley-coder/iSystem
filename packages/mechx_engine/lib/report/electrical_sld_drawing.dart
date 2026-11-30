@@ -5485,7 +5485,7 @@ void _polSymLabel(List<SldPrim> out, double x, double cy, PowerNode n,
     {required double maxW}) {
   out.add(
       SldLabel(x, cy - 3, tx.label(n.label), size: 9, bold: true, role: role));
-  final sub = tx.sub(n.sub);
+  final sub = tx.subOf(n);
   if (sub != null && sub.isNotEmpty) {
     final lines = wrapPowerOneLineCaption(sub, 7, maxW);
     for (var k = 0; k < lines.length; k++) {
@@ -5537,6 +5537,23 @@ class _P1Text {
 
   String? sub(String? s) =>
       s == null || _english ? s : phrases(powerOneLineSubText(s, rs));
+
+  /// Round N fix (2026-11-28) — node [n]'s sub in the drawing language with
+  /// its project-data tail ([PowerNode.subData], a user's board name) printed
+  /// verbatim: a board named `EV charge` never reads `EV pengisian`.
+  String? subOf(PowerNode n) {
+    final s = n.sub, data = n.subData;
+    if (s == null || _english || data == null || !s.endsWith(data)) {
+      return sub(s);
+    }
+    final head = s.substring(0, s.length - data.length);
+    if (head.isEmpty) return data;
+    const sep = ' · ';
+    if (head.endsWith(sep)) {
+      return '${sub(head.substring(0, head.length - sep.length))}$sep$data';
+    }
+    return '${sub(head)}$data';
+  }
 }
 
 /// The fixed English phrases the power one-line model composes its labels,
@@ -5686,7 +5703,7 @@ SldSheet buildPowerOneLineSheet(PowerOneLine oneLine,
   // sub-label prints below the node's sub strip (symbol captions wrap inside
   // the node's own height).
   int extraSubLines(PowerNode n) {
-    final sub = tx.sub(n.sub);
+    final sub = tx.subOf(n);
     if (sub == null || sub.isEmpty) return 0;
     final sym = n.kind == PowerNodeKind.utility ||
         n.kind == PowerNodeKind.generator ||
@@ -5942,7 +5959,7 @@ SldSheet buildPowerOneLineSheet(PowerOneLine oneLine,
             maxW: _polSymCaptionW);
       default:
         _emitPanelBox(prims, cx, cy, _polW, _polH, tx.label(n.label), role);
-        final sub = tx.sub(n.sub);
+        final sub = tx.subOf(n);
         if (sub != null && sub.isNotEmpty) {
           final lines = wrapPowerOneLineCaption(sub, 7, _polBoxSubW);
           for (var k = 0; k < lines.length; k++) {

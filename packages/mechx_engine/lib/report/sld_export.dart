@@ -8,7 +8,7 @@ library;
 
 import 'dart:typed_data';
 
-import 'drawing_chrome.dart' show DrawingChrome;
+import 'drawing_chrome.dart' show DrawingChrome, chromeFrameStrings;
 import 'drawing_strings.dart';
 import 'electrical_dxf_export.dart'
     show SldDxfLayers, electricalSldToDxf, sldSheetsToDxfSet;
@@ -120,7 +120,7 @@ String sldSheetsToDxf(
 /// Round N-3 — the placeholders of a sheet with no title / project name:
 /// the [chrome]'s drawing language, English without one.
 DrawingStrings _fallbackStrings(DrawingChrome? chrome) =>
-    DrawingStrings(chrome?.language ?? DrawingLanguage.english);
+    chromeFrameStrings(chrome);
 
 String _fallbackTitle(DrawingChrome? chrome) =>
     _fallbackStrings(chrome).header(DwgText.titleSingleLine);

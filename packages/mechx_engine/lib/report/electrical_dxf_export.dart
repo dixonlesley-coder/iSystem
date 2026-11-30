@@ -28,6 +28,8 @@ import '../network/network.dart' show ServiceType;
 import 'drawing_chrome.dart'
     show
         DrawingChrome,
+        chromeFrameStrings,
+        chromeStampLanguage,
         dxfFrameRevisionLines,
         dxfFrameTitleRows,
         kMinPlotLabelPt,
@@ -566,7 +568,7 @@ SldSheet _emitSldPage(
   // Round 29 (drawings-3-1) — the overlap warning above the drawing when the
   // builder could only place some tags fused into others.
   final overlapNote = planOverlapWarning(sheetResolved.overlapCount,
-      language: chrome?.language ?? kDefaultDrawingLanguage);
+      language: chromeStampLanguage(chrome));
   if (overlapNote != null) {
     d.text(
         layers.frame, sheetResolved.minX, sheetResolved.minY - 16, overlapNote,
@@ -575,7 +577,7 @@ SldSheet _emitSldPage(
   // Round 43 — the page-legibility warning (see [SldSheet.belowMinLabelPt]).
   final legNote = sldLegibilityWarning(sheetResolved.belowMinLabelPt,
       minPt: kMinPlotLabelPt,
-      language: chrome?.language ?? kDefaultDrawingLanguage);
+      language: chromeStampLanguage(chrome));
   if (legNote != null) {
     d.text(layers.frame, sheetResolved.minX,
         sheetResolved.minY - (overlapNote != null ? 28 : 16), legNote,
@@ -874,4 +876,4 @@ String powerOneLineToDxf(PowerOneLine oneLine) {
 /// prints in: the chrome's drawing language; no chrome (a legacy, non-issued
 /// export) ⇒ English, so those exports keep their placeholder.
 DrawingStrings _fallbackStrings(DrawingChrome? chrome) =>
-    DrawingStrings(chrome?.language ?? DrawingLanguage.english);
+    chromeFrameStrings(chrome);

@@ -452,6 +452,16 @@ scale, page count, file and DXF unchanged; the north arrow moved to the
 strip's top left (inside the frame) and the electrical layout legend 2 pt
 right; no legend row wraps and no key table moved on any reference sheet.
 
+Round N review fix (2026-11-28, measured): the office Lantai 2 plan (M-102,
+1 : 150) no longer opens DETAIL B / C round one supply diffuser each — the
+two diffuser tags lead out across their own duct outline and are keyed on the
+plan (key 3, `231 L/s 450x300`); M-502 keeps DETAIL A. The tower Lantai 16
+plan (1 : 250) drops from three detail sheets to one (D / E / F at 1 : 20 are
+gone; two single-diffuser windows B / C remain on the crowded trunk —
+residual). Files / pages: tower 60 -> 58 files, 313 -> 311 PDF pages; house
+14 / 34, shophouse 20 / 62, office 23 / 82, apartment 35 / 154 unchanged.
+No sizing figure moved; pre-check FAIL 0 on every building.
+
 The core (stairs, lifts) is drawn on every sheet but the tower's Lantai 16
 (house 2 / 2, shophouse 3 / 3, office 4 / 4, apartment 12 / 12, tower
 29 / 30 — pinned in `reference_arch_background_test.dart` test 13).

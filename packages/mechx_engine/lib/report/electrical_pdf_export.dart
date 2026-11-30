@@ -524,7 +524,7 @@ String _sldPageContent({
   // tags fused into others says so (top-left, inside the frame), like the
   // plan pipeline, instead of being issued as if clean.
   final overlapNote = planOverlapWarning(sheet.overlapCount,
-      language: chrome?.language ?? kDefaultDrawingLanguage);
+      language: chromeStampLanguage(chrome));
   if (overlapNote != null) {
     cs.writeln('BT /F1 8 Tf 0.75 0.10 0.10 rg '
         '${_n(_margin + 6)} ${_n(_pageH - _margin - 12)} Td '
@@ -534,7 +534,7 @@ String _sldPageContent({
   final legNote =
       sldLegibilityWarning(sheet.belowMinLabelPt,
           minPt: kMinPlotLabelPt,
-          language: chrome?.language ?? kDefaultDrawingLanguage);
+          language: chromeStampLanguage(chrome));
   if (legNote != null) {
     cs.writeln('BT /F1 8 Tf 0.75 0.10 0.10 rg '
         '${_n(_margin + 6)} ${_n(_pageH - _margin - (overlapNote != null ? 24 : 12))} Td '
@@ -851,4 +851,4 @@ Uint8List electricalSldSheetsToPdf({
 /// prints in: the chrome's drawing language; no chrome (a legacy, non-issued
 /// export) ⇒ English, so those exports keep their placeholder.
 DrawingStrings _fallbackStrings(DrawingChrome? chrome) =>
-    DrawingStrings(chrome?.language ?? DrawingLanguage.english);
+    chromeFrameStrings(chrome);

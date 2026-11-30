@@ -3,6 +3,23 @@
 Moved out of `CLAUDE.md` (2026-11-09) so agents do not load it on every turn. Read the part you need; `CLAUDE.md` keeps the guardrails and conventions.
 
 
+- **Consultant-draft round N — review fix round (2026-11-28) — recorded residuals / not done**:
+  (1) tower Lantai 16 (1 : 250) still opens two detail windows round one supply diffuser each on its
+  crowded 1000x700 trunk (the keyed form overprints there), and a detail window draws a duct
+  single-line (no true width at the detail scale); no pre-check class for single-terminal windows
+  yet (it would FAIL that sheet); (2) MEP-synced way names (`Pump P-02`, `FCU FCU-02`, `HW
+  recirculation pump`) and the `MEP Equipment` board are persisted project data minted in English:
+  translating them on a sheet needs a persisted structured twin (kind + tag) on `ElectricalCircuit`,
+  outside round N's no-new-field rule; (3) N-8 (strip-form key table, merged single-row riser key
+  blocks) not built: the key tables still float / split as in N0; (4) M-205 is still issued for a
+  building whose only HVAC items are pipe-less AC units (deliberate since round M; units are named on
+  the sheet), single-line bodies are not centred, house M-101 fills under half its viewport at
+  1 : 100; (5) finding-9 placements (tower E-103 tags past the part-plan cut, leader ends touching a
+  tag, a room label on a grid cross-hair, the E-201 GRUP head close to its rule) not changed; (6) the
+  shophouse M-101 `CW-L1 · DN15 3.5 m` tag is the WM -> GT run's tag in its beyond-the-end slot below
+  the water meter (the run itself runs up to the ground tank), so it reads detached from its pipe;
+  (7) the 'Panel utama' (E-501) and 'PANEL UTAMA TEGANGAN RENDAH' (E-301) name the same board and are
+  kept; device-cell phase tokens `3ph` / `1ph` stay tokens.
 - **Consultant-draft round N-3 — mechanical riser language (2026-11-28) — recorded residuals**:
   the Indonesian riser terms (RUANG MESIN for PLANT, Bak cuci for the kitchen sink, Sambungan union,
   Pelepas udara otomatis, Ven tembus atap, DETAIL SET POMPA, Titik alat ...) are proposals for owner

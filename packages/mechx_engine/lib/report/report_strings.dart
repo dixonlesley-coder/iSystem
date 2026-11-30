@@ -1555,14 +1555,14 @@ const Map<RptStringKey, String> kReportStringsId = {
   RptStringKey.tblQty: 'Jml',
   RptStringKey.esClosingNote:
       '_Model / spesifikasi adalah tempat isian bagi insinyur untuk dilengkapi '
-          'dari lembar data produsen terpilih; iSystem mengukur kapasitas, bukan '
+          'dari lembar data produsen terpilih; iSystem menentukan kapasitas, bukan '
           'model katalog._',
   // Nilai / sel laporan (R3 reports-6).
   RptStringKey.sysThreePhase: '3 fasa',
   RptStringKey.sysSinglePhase: '1 fasa',
   RptStringKey.esPanelService: 'Distribusi {system}',
-  RptStringKey.esPanelDuty: 'Permintaan {kw} kW',
-  RptStringKey.esPanelSize: 'Pemutus masuk {a} A',
+  RptStringKey.esPanelDuty: 'Kebutuhan {kw} kW',
+  RptStringKey.esPanelSize: 'Incoming {a} A',
   RptStringKey.esMotorSize: 'Motor {kw} kW',
   RptStringKey.esRoomEstimateNoDucts: 'estimasi (belum ada ducting)',
   RptStringKey.esRoomEstimateRoomOnly: 'estimasi (ruang saja)',
@@ -1590,7 +1590,7 @@ const Map<RptStringKey, String> kReportStringsId = {
   RptStringKey.esTankCapacityUnsetNote:
       '(*) Kapasitas tangki belum diisi: masukkan volume tangki untuk menyatakan kapasitasnya.',
   RptStringKey.esTankCapacityAutoNote:
-      '(auto) = diukur oleh aplikasi dari kebutuhan harian; tidak diisi.',
+      '(auto) = dihitung aplikasi dari kebutuhan harian; tidak diisi.',
   RptStringKey.earthNoteTnCs:
       'PEN gabungan dari sumber, dipisah menjadi N dan PE terpisah di titik '
           'asal. Praktik umum PLN.',

@@ -48,8 +48,10 @@ const _note = '(auto) = sized by the app from daily demand; not entered';
 
 // Consultant-draft round G — the riser KETERANGAN note prints in the drawing
 // language (Indonesian on the default bilingual set, as every note).
+// Round N fix — the ONE '(auto)' meaning (the drawing table's
+// `autoMarkMeaning`, as G-003 and the riser legend print it).
 const _riserNote =
-    '(auto) = dihitung aplikasi dari kebutuhan harian; bukan input';
+    '(auto) = Dihitung aplikasi dari kebutuhan harian; tidak diisi';
 
 void main() {
   // Backlog W-7 — the one capacity formatter: whole litres below 1 m3, m3 to

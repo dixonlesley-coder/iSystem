@@ -2584,12 +2584,12 @@ SldSheet _buildMechanicalRiserSld({
       // floor line carries, keyed by its library swatch.
       if (schematic)
         SldLegendEntry(
-            kLegendSymbolCode, strings.nameOfKey(DwgText.legendLevelDatum),
+            kLegendSymbolCode, strings.note(DwgText.legendLevelDatum),
             symbolKey: schematicSymbolKey(SchematicSymbol.levelDatum)),
       // Consultant-draft round M (S2) — the take-off dot, when one is drawn.
       if (takeOffDrawn)
         SldLegendEntry(
-            kLegendSymbolCode, strings.nameOfKey(DwgText.legendTakeOff),
+            kLegendSymbolCode, strings.note(DwgText.legendTakeOff),
             symbolKey: schematicSymbolKey(SchematicSymbol.takeOff)),
     ],
     supplyNote: supplyNote,
@@ -3454,7 +3454,7 @@ List<SldLegendEntry> _fittingLegend(Network network, ServiceType? focus,
   for (final s in ServiceType.values) {
     if (services.contains(s) && tokens.contains(riserServiceCode(s))) {
       out.add(SldLegendEntry(
-          riserServiceCode(s), strings.serviceName(s)));
+          riserServiceCode(s), strings.serviceNote(s)));
     }
   }
   final keyed = {for (final e in out) e.code};

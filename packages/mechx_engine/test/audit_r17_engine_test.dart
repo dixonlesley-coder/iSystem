@@ -576,11 +576,11 @@ void main() {
               hasRoofTank: true,
               hasPump: false,
               detailed: true),
-          'Suplai: downfeed gravitasi (tangki atap)');
+          'Suplai: gravitasi dari tangki atap');
       expect(riserFeedNote(downfeed: true, hasRoofTank: false, hasPump: true),
           'Suplai: pompa booster');
       expect(riserFeedNote(downfeed: false, hasRoofTank: false, hasPump: false),
-          'Suplai: upfeed / booster');
+          'Suplai: pompa ke atas (booster)');
       // Never 'gravity downfeed' without a roof tank.
       for (final pump in [false, true]) {
         for (final wm in [false, true]) {

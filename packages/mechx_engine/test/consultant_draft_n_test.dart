@@ -103,11 +103,11 @@ const List<String> _kEnglishResidue = [
 /// sheet.
 const List<String> _kIndonesianResidue = [
   'Incoming', 'Busbar Cu', 'kebutuhan', 'selisih fasa', 'klem',
-  'kabel motor', 'mem-backup', 'otonomi', 'CADANGAN', 'TERPASANG',
+  'kabel motor', 'mencadangkan', 'otonomi', 'CADANGAN', 'TERPASANG',
   'KEBUTUHAN', 'Esensial', 'Sumber', 'Pembumian', 'Kurva', 'Suplai',
   'pembumian', 'Elevasi', 'Pemutus', 'Jatuh tegangan', 'Pengaman',
   'Tingkat', ' lagi', 'TIPIKAL', 'GARDU', 'SUPLAI', 'PLTS', 'BATERAI',
-  'TRAFO 6', 'panel utama', 'SEKSI', 'memasok', 'Diagram daya', 'Siaga',
+  'TRAFO 6', 'panel utama', 'PUTM', 'PUTR', 'SEKSI', 'memasok', 'Diagram daya', 'Siaga',
   'TANPA PANEL', 'FEEDER PER PANEL', 'KABEL · PENGAMAN', 'KETERANGAN',
   'PENGHANTAR', 'GRUP', 'LANJUT',
 ];

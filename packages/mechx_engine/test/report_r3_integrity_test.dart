@@ -402,7 +402,8 @@ void main() {
       // The same incomer rating, localized wording.
       final mdp = result.panels['MDP']!;
       expect(id,
-          contains('Pemutus masuk ${mdp.incomer.breaker.ratingA.amperes.round()} A'));
+          contains('Incoming ${mdp.incomer.breaker.ratingA.amperes.round()} A'));
+      // Round N fix — 'Incoming', the E-201 word for the incomer (one term).
     });
 
     test('electrical calc report: ID prefixes + earthing note', () {

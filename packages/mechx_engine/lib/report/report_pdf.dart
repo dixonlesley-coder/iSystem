@@ -21,6 +21,7 @@ import 'dart:typed_data';
 import 'drawing_chrome.dart'
     show
         DrawingChrome,
+        chromeFrameStrings,
         TitleBlockRevisionRow,
         titleBlockLabelText,
         titleBlockRevisionRows,
@@ -929,8 +930,21 @@ String _coverPage({
   String? approvedBy,
   ReportStrings strings = const ReportStrings.en(),
   double blockReserve = 0,
+  DrawingLanguage? issueLabels,
 }) {
   final cs = StringBuffer();
+  // Round N fix (2026-11-28) — an ISSUED sheet's cover ([issueLabels], the
+  // drawing language of its title block) names its revision and date
+  // (`REV A`, `TANGGAL / DATE 2026-11-30`) instead of printing bare values.
+  final il = issueLabels == null ? null : DrawingStrings(issueLabels);
+  if (il != null) {
+    if (revisionTag != null && revisionTag.isNotEmpty) {
+      revisionTag = '${il.header(DwgText.tbRev)} $revisionTag';
+    }
+    if (dateString != null && dateString.isNotEmpty) {
+      dateString = '${il.header(DwgText.coverDate)} $dateString';
+    }
+  }
   // Round 23 (report-pdf-cover-standards-overflow) — every cover run is
   // WRAPPED to the content width and each line centred, returning the
   // baseline of the next line: a long standards provenance line / title /
@@ -1152,7 +1166,7 @@ List<(String, List<String>)> _sheetBlockRight(
 /// Round N-4 — a report sheet's drawing language: its identity chrome's
 /// (the issued M-601 / E-601), English without one (legacy).
 DrawingLanguage _sheetLanguage(ReportSheetTitleBlock b) =>
-    b.identity?.language ?? DrawingLanguage.english;
+    chromeFrameStrings(b.identity).language;
 
 double _sheetColumnH(List<(String, List<String>)> rows) => rows.fold(0.0,
     (a, r) => a + _kSheetBlockRowH + (r.$2.length - 1) * _kSheetBlockLinePitch);
@@ -1357,6 +1371,7 @@ Uint8List reportBlocksToPdf(
     strings: strings,
     blockReserve:
         sheetTitleBlock == null ? 0 : _sheetBlockHeight(sheetTitleBlock),
+    issueLabels: sheetTitleBlock?.identity?.language,
   );
   final coverWithBlock = sheetTitleBlock == null
       ? cover

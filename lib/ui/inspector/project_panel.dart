@@ -1807,7 +1807,10 @@ Future<void> exportEquipmentSchedulePdf(WidgetRef ref) => runExportGuarded(
     final data = gatherEquipmentScheduleData(ref, strings: ds);
     final bytes = reportBlocksToPdf(
       buildEquipmentScheduleBlocks(data, ds, doc.drawingLanguage),
-      docTitle: ds(RptStringKey.docEquipSchedule),
+      // Round N fix — the cover title is the bilingual heading the H1 and
+      // the title block print (ID / EN on a bilingual set).
+      docTitle: ReportStrings.drawingHeading(
+          RptStringKey.docEquipSchedule, doc.drawingLanguage),
       projectName: project.name.isEmpty
           ? ds(RptStringKey.untitledProject)
           : project.name,
@@ -3148,7 +3151,8 @@ Future<bool> writeSubmittalPackageToDir(
   await File(out('equipment-schedule.pdf')).writeAsBytes(
     reportBlocksToPdf(
       buildEquipmentScheduleBlocks(schedDrawing, schedDs, doc.drawingLanguage),
-      docTitle: schedDs(RptStringKey.docEquipSchedule),
+      docTitle: ReportStrings.drawingHeading(
+          RptStringKey.docEquipSchedule, doc.drawingLanguage),
       projectName: base,
       documentNumber: doc.documentNumber,
       revisionTag: doc.revisionTag,

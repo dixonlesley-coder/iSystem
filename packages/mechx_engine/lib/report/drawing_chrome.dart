@@ -41,6 +41,20 @@ class ChromeRevision {
       {this.rev = '', required this.date, required this.description});
 }
 
+/// Round N fix (2026-11-28) — the ONE fallback rule for an export with no
+/// [DrawingChrome] (a legacy, non-issued export). Its FRAME text — the
+/// title / project placeholders and the loose `Sheet n of m` line — prints
+/// in English, the bytes those exports always printed; its drawing STAMPS
+/// (overlap / legibility) print in [kDefaultDrawingLanguage], the stamp
+/// text they always printed. With a chrome both follow its language.
+DrawingStrings chromeFrameStrings(DrawingChrome? chrome) =>
+    DrawingStrings(chrome?.language ?? DrawingLanguage.english);
+
+/// See [chromeFrameStrings]: the language a sheet's overlap / legibility
+/// stamp prints in.
+DrawingLanguage chromeStampLanguage(DrawingChrome? chrome) =>
+    chrome?.language ?? kDefaultDrawingLanguage;
+
 /// The issuable-document parameters a caller stamps onto an exported drawing.
 /// All fields are optional; the renderers draw only the parts that are present,
 /// so a partially-filled block (e.g. drawing number but no revision) is fine.

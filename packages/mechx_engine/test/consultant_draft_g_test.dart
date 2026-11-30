@@ -157,7 +157,8 @@ void main() {
           'Feed: upfeed / booster');
       expect(
           riserFeedNote(downfeed: false, hasRoofTank: false, hasPump: true),
-          'Suplai: upfeed / booster');
+          // Round N fix — the Indonesian side translated (no 'upfeed').
+          'Suplai: pompa ke atas (booster)');
     });
 
     test('parse is tolerant; the storage tokens round-trip', () {

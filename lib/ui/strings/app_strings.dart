@@ -4978,7 +4978,7 @@ const Map<StringKey, String> _id = {
   StringKey.schematicNotesGroundTank:
       'Tangki bawah: {m3}',
   StringKey.schematicNotesOccupancy:
-      'Hunian: {label}',
+      'Fungsi bangunan: {label}',
   StringKey.schematicNotesPeakFlow:
       'Debit desain puncak: {lps} L/s',
   StringKey.schematicNotesFeedUpfeed:

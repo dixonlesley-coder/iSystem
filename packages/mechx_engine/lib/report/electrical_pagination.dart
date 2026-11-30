@@ -28,7 +28,8 @@ import 'dart:typed_data';
 import '../electrical/model.dart';
 import '../electrical/panel_results.dart' show ElectricalSystemResult;
 import '../geometry/building.dart';
-import 'drawing_chrome.dart' show DrawingChrome, kMinPlotLabelPt;
+import 'drawing_chrome.dart'
+    show DrawingChrome, chromeFrameStrings, kMinPlotLabelPt;
 import 'drawing_strings.dart'
     show DrawingLanguage, DrawingStrings, DwgText, kDefaultDrawingLanguage;
 import 'electrical_pdf_export.dart'
@@ -841,4 +842,4 @@ Uint8List electricalOverviewToPdf({
 /// prints in: the chrome's drawing language; no chrome (a legacy, non-issued
 /// export) ⇒ English, so those exports keep their placeholder.
 DrawingStrings _fallbackStrings(DrawingChrome? chrome) =>
-    DrawingStrings(chrome?.language ?? DrawingLanguage.english);
+    chromeFrameStrings(chrome);

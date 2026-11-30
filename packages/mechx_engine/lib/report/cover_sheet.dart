@@ -795,6 +795,17 @@ List<List<DrawingListEntry>> drawingListPages(List<DrawingListEntry> drawings) {
     pages.last.add(d);
     used += u;
   }
+  // Round N fix (2026-11-28) — the carry rule of every report table
+  // ([kReportTableMinCarryRows]): a continuation page carries at least that
+  // many drawings, taken from the end of the page before (which keeps at
+  // least as many), never a page holding one or two rows.
+  if (pages.length > 1) {
+    final last = pages.last, prev = pages[pages.length - 2];
+    while (last.length < kReportTableMinCarryRows &&
+        prev.length > kReportTableMinCarryRows) {
+      last.insert(0, prev.removeLast());
+    }
+  }
   return pages;
 }
 

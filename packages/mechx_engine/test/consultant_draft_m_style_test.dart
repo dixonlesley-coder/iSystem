@@ -369,9 +369,11 @@ void main() {
     expect(_labels(s).where((l) => l.text == 'M-201').single.y,
         closeTo(140 + 34 + 68 + 34 * 0.62, 1e-9));
     // Pagination counts row heights: 23 short rows + the wrapped one = 25.
+    // Round N fix — the carry rule: page 2 carries at least 3 rows, so it
+    // takes two short rows from page 1 (2 + 2 units = 4 of 24): [21, 3].
     final pages =
         drawingListPages([for (var i = 0; i < 23; i++) short, e]);
-    expect(pages.map((p) => p.length), [23, 1]);
+    expect(pages.map((p) => p.length), [21, 3]);
     expect(buildDrawingListSheets([for (var i = 0; i < 23; i++) short, e]),
         hasLength(2));
   });

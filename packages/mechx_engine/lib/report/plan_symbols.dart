@@ -1241,7 +1241,7 @@ class PlanLabelLayout {
   /// its own marks; a legacy caller may pass its own list.
   final List<LabelBox> boxes;
   final List<List<(double, double)>> _labels = [];
-  final List<({String? id, LabelSegment seg})> _runs = [];
+  final List<({String? id, LabelSegment seg, bool outline})> _runs = [];
   final List<LabelSegment> _grid = [];
 
   PlanLabelLayout({List<LabelBox>? boxes}) : boxes = boxes ?? <LabelBox>[];
@@ -1261,8 +1261,17 @@ class PlanLabelLayout {
 
   /// Register a run's linework (an obstacle for every OTHER edge's label and
   /// for leaders). [id] is the owning edge id (null ⇒ obstacle for all).
-  void addRun(String? id, double x1, double y1, double x2, double y2) =>
-      _runs.add((id: id, seg: (x1: x1, y1: y1, x2: x2, y2: y2)));
+  ///
+  /// Round N fix — [outline] marks one of a true-width duct's two OUTLINE
+  /// lines (not its centreline): a terminal standing INSIDE that duct
+  /// ([placePlanLabel]'s `carrierRunIds`) may lead out across it.
+  void addRun(String? id, double x1, double y1, double x2, double y2,
+          {bool outline = false}) =>
+      _runs.add((
+        id: id,
+        seg: (x1: x1, y1: y1, x2: x2, y2: y2),
+        outline: outline
+      ));
 
   /// Register a setting-out GRID line (R6): a SOFT obstacle — a tag prefers a
   /// slot clear of every grid line (it is cheaper to cross than a run, so a
@@ -1646,6 +1655,7 @@ LeaderedLabelPlacement placePlanLabel({
   double ownHalfWidth = 0,
   PlanKeyRegistry? keys,
   bool keyOnly = false,
+  Set<String> carrierRunIds = const {},
 }) =>
     _placePlanLabel(
         ax: ax,
@@ -1663,7 +1673,8 @@ LeaderedLabelPlacement placePlanLabel({
         beyondEnds: beyondEnds,
         ownHalfWidth: ownHalfWidth,
         keys: keys,
-        keyOnly: keyOnly)!;
+        keyOnly: keyOnly,
+        carrierRunIds: carrierRunIds)!;
 
 /// Fix round 6 part 4 (Obs 9 / T7) — an OPTIONAL tag: [placePlanLabel]'s
 /// own slots under its own reservation rules, committed ONLY when the tag
@@ -1720,7 +1731,12 @@ LeaderedLabelPlacement? _placePlanLabel({
   PlanKeyRegistry? keys,
   bool keyOnly = false,
   bool optional = false,
+  Set<String> carrierRunIds = const {},
 }) {
+  // Round N fix — the outline of a duct the anchored terminal stands in is
+  // no obstacle to its LEADER (it must cross it to leave the duct).
+  bool carrierOutline(({String? id, LabelSegment seg, bool outline}) r) =>
+      r.outline && r.id != null && carrierRunIds.contains(r.id);
   // Drawing backlog I-3 (a) — a tag inside a keyed cluster goes straight to
   // its key circle.
   if (keyOnly && !optional && keys != null) {
@@ -1730,7 +1746,8 @@ LeaderedLabelPlacement? _placePlanLabel({
         text: text,
         ts: textSize,
         anchor: anchorPoint ?? (x: (ax + bx) / 2, y: (ay + by) / 2),
-        ownRunId: ownRunId);
+        ownRunId: ownRunId,
+        carrierRunIds: carrierRunIds);
   }
   final dx = bx - ax, dy = by - ay;
   var angle = (dx == 0 && dy == 0) ? 0.0 : math.atan2(dy, dx);
@@ -2105,6 +2122,7 @@ LeaderedLabelPlacement? _placePlanLabel({
         var crossings = 0;
         for (final r in layout._runs) {
           if (r.id != null && r.id == ownRunId) continue;
+          if (carrierOutline(r)) continue;
           if (_segmentsCross(
               sx, sy, ex, ey, r.seg.x1, r.seg.y1, r.seg.x2, r.seg.y2)) {
             crossings++;
@@ -2158,7 +2176,8 @@ LeaderedLabelPlacement? _placePlanLabel({
         text: text,
         ts: ts,
         anchor: anchorPoint ?? (x: (ax + bx) / 2, y: (ay + by) / 2),
-        ownRunId: ownRunId);
+        ownRunId: ownRunId,
+        carrierRunIds: carrierRunIds);
   }
   if (best == null) {
     if (optional) return null;
@@ -2234,6 +2253,7 @@ LeaderedLabelPlacement _placeKeyTag({
   required double ts,
   required ({double x, double y}) anchor,
   String? ownRunId,
+  Set<String> carrierRunIds = const {},
 }) {
   final n = '${keys.keyFor(text)}';
   final tw = helveticaTextWidth(n, ts);
@@ -2300,6 +2320,13 @@ LeaderedLabelPlacement _placeKeyTag({
           final ex = cx - ux * r, ey = cy - uy * r;
           for (final rr in layout._runs) {
             if (rr.id != null && rr.id == ownRunId) continue;
+            // Round N fix — a terminal inside its duct leads out across
+            // the duct's outline.
+            if (rr.outline &&
+                rr.id != null &&
+                carrierRunIds.contains(rr.id)) {
+              continue;
+            }
             if (_segmentsCross(anchor.x, anchor.y, ex, ey, rr.seg.x1, rr.seg.y1,
                 rr.seg.x2, rr.seg.y2)) {
               cost += 1;

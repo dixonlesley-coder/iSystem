@@ -939,8 +939,10 @@ void main() {
         'drainage/vent/rainwater', () {
       final s = buildMechanicalRiserSld(network: _stackNet(), building: _levels);
       final meanings = {for (final e in s.legend) e.code: e.meaning};
-      expect(meanings['D'], 'Air kotor & bekas / Drainage');
-      expect(meanings['V'], 'Ven / Vent');
+      // Round N fix — an SLD-family legend meaning prints one language
+      // (the note rule: Indonesian on the default bilingual sheet).
+      expect(meanings['D'], 'Air kotor & bekas');
+      expect(meanings['V'], 'Ven');
     });
 
     test('focus filter keeps only that service (drainage absent => fewer prims)',

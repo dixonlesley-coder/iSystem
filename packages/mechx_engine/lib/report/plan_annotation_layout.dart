@@ -895,7 +895,7 @@ PlanAnnotations layoutPlanAnnotations({
     final hw = runHalfWidths[e.id];
     if (hw != null && hw > 0) {
       for (final o in planDoubleLineOutline(pa.x, pa.y, pc.x, pc.y, hw)) {
-        layout.addRun(e.id, o.x1, o.y1, o.x2, o.y2);
+        layout.addRun(e.id, o.x1, o.y1, o.x2, o.y2, outline: true);
       }
     }
     // Fix round 4 (R3, 2026-11-13) — the run's flow chevron is its linework
@@ -1414,7 +1414,7 @@ PlanAnnotations layoutPlanAnnotations({
   // anchored on it (so an escaped tag leaders back to the feature itself).
   LeaderedLabelPlacement pointTag(
       double px, double py, double gapMm, String text, List<String>? split,
-      {bool keyOnly = false}) {
+      {bool keyOnly = false, Set<String> carrierRunIds = const {}}) {
     final w = helveticaTextWidth(text, ts);
     final x0 = px + gapMm * u;
     return placePlanLabel(
@@ -1428,7 +1428,22 @@ PlanAnnotations layoutPlanAnnotations({
         layout: layout,
         anchorPoint: (x: px, y: py),
         keys: keys,
-        keyOnly: keyOnly);
+        keyOnly: keyOnly,
+        carrierRunIds: carrierRunIds);
+  }
+
+  // Round N fix (2026-11-28) — the true-width (double-line) runs a node
+  // stands in: a terminal on a drawn duct (a diffuser mid-trunk) can only
+  // be tagged by leading out across its duct's outline, so that outline is
+  // no obstacle to ITS leader (the tag itself still clears it).
+  final carriersOf = <String, Set<String>>{};
+  for (final e in net.edges) {
+    if (e.kind != EdgeKind.run) continue;
+    final hw = runHalfWidths[e.id];
+    if (hw == null || hw <= 0) continue;
+    for (final id in [e.fromId, e.toId]) {
+      carriersOf.putIfAbsent(id, () => <String>{}).add(e.id);
+    }
   }
 
   // Round 33 (engineer-walkthrough-plan-fixtures-anonymous) — every plumbing
@@ -1456,7 +1471,8 @@ PlanAnnotations layoutPlanAnnotations({
           PlanLabelKind.equipment,
           n.id,
           pointTag(p.x, p.y, kPlanEquipmentTagGapMm, tag, null,
-              keyOnly: inKeyed(n.x, n.y)),
+              keyOnly: inKeyed(n.x, n.y),
+              carrierRunIds: carriersOf[n.id] ?? const {}),
           ts));
       if (layout.unresolvedCount > before) {
         unresolvedAt.add((x: n.x, y: n.y));
