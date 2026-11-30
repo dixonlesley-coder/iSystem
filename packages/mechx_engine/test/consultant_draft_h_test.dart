@@ -96,14 +96,32 @@ void main() {
       expect(drawnTop - drawnBottom, closeTo(h, 1e-6));
     });
 
-    test('the LARGEST rung that fits: 1 : 100 fits, 1 : 50 does not', () {
-      // 40 m x 20 m: at 1 : 50 it is 800 mm wide (more than the ~308 mm
-      // viewport); at 1 : 100 400 mm (still more); at 1 : 200 200 mm (fits).
+    test('the LARGEST rung that fits: 1 : 150 fits, 1 : 100 does not', () {
+      // Round N-6 — the issued ladder gained the local-practice 1 : 150.
+      // Viewport: (1190.55 - 48 - 190 - 8 - 48) pt = 896.55 pt = 316.3 mm
+      // wide, (841.89 - 2 x 48) pt = 263.1 mm high, less the 7.5 mm fit
+      // margin each side (kIssuedPlanFitMarginPt) = 301.3 x 248.1 mm.
+      // 40 m x 20 m: at 1 : 100 it is 400 mm wide (> 301.3); at 1 : 150
+      // 266.7 x 133.3 mm (fits) — it used to drop to 1 : 200.
       final p = _plot(_net(4000, 2000));
-      expect(p.scaleDenominator, 200);
-      const viewW = (_stripX0 - kSheetStripGap - _margin) * 25.4 / 72;
-      expect(40000 / 200, lessThanOrEqualTo(viewW));
+      expect(p.scaleDenominator, 150);
+      const fitMm = kIssuedPlanFitMarginPt * 25.4 / 72;
+      const viewW =
+          (_stripX0 - kSheetStripGap - _margin) * 25.4 / 72 - 2 * fitMm;
+      const viewH = (_pageH - 2 * _margin) * 25.4 / 72 - 2 * fitMm;
+      expect(40000 / 150, lessThanOrEqualTo(viewW));
+      expect(20000 / 150, lessThanOrEqualTo(viewH));
       expect(40000 / 100, greaterThan(viewW));
+    });
+
+    test('a 50 m plan stays at 1 : 200 (333 mm > the viewport at 1 : 150)',
+        () {
+      // 50 m at 1 : 150 = 333.3 mm > 301.3 mm; at 1 : 200 250 mm fits.
+      final p = _plot(_net(5000, 2000));
+      expect(p.scaleDenominator, 200);
+      // The legacy (non-issued) ladder never plots at 1 : 150.
+      expect(kPlanScaleLadder, isNot(contains(150)));
+      expect(kIssuedPlanScaleLadder, [50, 100, 150, 200, 250, 500, 1000]);
     });
 
     test('a vector background joins the fit by what it draws', () {

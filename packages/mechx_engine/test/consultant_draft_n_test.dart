@@ -36,6 +36,7 @@ import 'package:mechx_engine/electrical/load_kind.dart';
 import 'package:mechx_engine/electrical/model.dart';
 import 'package:mechx_engine/electrical/panel_results.dart';
 import 'package:mechx_engine/geometry/building.dart';
+import 'package:mechx_engine/geometry/scale_calibration.dart';
 import 'package:mechx_engine/network/network.dart';
 import 'package:mechx_engine/report/cover_sheet.dart';
 import 'package:mechx_engine/report/drawing_chrome.dart';
@@ -1025,6 +1026,61 @@ void main() {
           NodeComponent.acCassette.label);
       expect(acUnitKindLabel(NodeComponent.acDucted, const ReportStrings.id()),
           'AC ducted');
+    });
+  });
+
+  group('N-6 the issued scale ladder', () {
+    // An issued A3 electrical layout's fit area (round O fix arithmetic):
+    //   W = 1190.55 - 96 - 190 - 8 - 2 x 21.26 = 854.03 pt = 301.3 mm
+    //   H = 841.89 - 96 - 2 x 21.26           = 703.37 pt = 248.1 mm
+    int? layoutScale(double spanPx) {
+      const mpp = 0.02;
+      final data = buildElectricalPlanData(
+        project: ElectricalProject(
+          id: 'p',
+          name: 'P',
+          panels: [
+            ElectricalPanel(
+              id: 'MDP',
+              name: 'MDP',
+              tag: 'MDP',
+              layoutPos:
+                  const LayoutPos(sheetId: 's0', floorIndex: 0, x: 0, y: 0),
+              circuits: [
+                ElectricalCircuit(
+                    id: 'c',
+                    name: 'General power',
+                    loadKind: LoadKind.general,
+                    loadW: 3000,
+                    loadPos: LayoutPos(
+                        sheetId: 's0', floorIndex: 0, x: spanPx, y: 0)),
+              ],
+            ),
+          ],
+        ),
+        sheetId: 's0',
+        floorIndex: 0,
+        calibrations: const {'s0': ScaleCalibration(mpp)},
+        building: const BuildingLevels([Floor('Ground', Length(4.0))]),
+      );
+      return electricalPlanPlottedScaleDenominator(
+          data: data,
+          projectName: 'P',
+          sheetName: 'Ground',
+          dateString: '2026-11-28',
+          chrome: const DrawingChrome(drawingNumber: 'E-101', issuedLayout: true),
+          metersPerPixel: mpp);
+    }
+
+    test('the electrical layout snaps through the same ladder as the plan',
+        () {
+      // 2000 px x 0.02 = 40 m: 40000 / 301.3 = 132.8 -> 1 : 150 (was 200),
+      // the plan's 40 m case (consultant_draft_h_test).
+      expect(layoutScale(2000), 150);
+      // 2500 px = 50 m: 50000 / 301.3 = 166.0 -> 1 : 200.
+      expect(layoutScale(2500), 200);
+      // 1000 px = 20 m: 66.4 -> 1 : 100 (unchanged).
+      expect(layoutScale(1000), 100);
     });
   });
 }

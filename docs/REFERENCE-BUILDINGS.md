@@ -438,6 +438,15 @@ Lantai 1, 3 and office Lantai 2 1 : 50 -> 1 : 100; apartment Lantai 1
 1 : 100 -> 1 : 200, Lantai 6, 12 1 : 50 -> 1 : 100; tower Lantai 15, 30
 1 : 50 -> 1 : 100, Lantai 16 1 : 100 -> 1 : 200.
 
+Round N-6 (2026-11-28, the issued ladder gains 1 : 150; measured on the
+reference export, before -> after): office Lantai 2 and Lantai 4 plans
+1 : 200 -> 1 : 150; apartment Lantai 1 electrical layout 1 : 200 ->
+1 : 150; tower Lantai 16 electrical layout 1 : 200 -> 1 : 150 (still a part
+plan: one rung coarser than its devices' 1 : 100 is now 1 : 150). Every
+other plan and layout keeps its scale (apartment Lantai 1 / 6 / 12 and tower
+Lantai 30 plans stay 1 : 200, tower Lantai 16 plan 1 : 250); the file set,
+the detail sheets and every page count are unchanged.
+
 The core (stairs, lifts) is drawn on every sheet but the tower's Lantai 16
 (house 2 / 2, shophouse 3 / 3, office 4 / 4, apartment 12 / 12, tower
 29 / 30 — pinned in `reference_arch_background_test.dart` test 13).

@@ -1430,10 +1430,17 @@ const double kSheetStripGap = 8.0;
 const double kIssuedPlanFitMarginPt = 7.5 * 72 / 25.4;
 
 /// Round H — the plotted scales an issued plan / electrical layout may print
-/// at: the LARGEST of 1 : 50 / 1 : 100 / 1 : 200 that fits the viewport, then
-/// the coarser rungs of [kPlanScaleLadder] (never 1 : 20 — a detail sheet
-/// owns the enlargements).
-const kIssuedPlanScaleLadder = <int>[50, 100, 200, 250, 500, 1000];
+/// at: the LARGEST of 1 : 50 / 1 : 100 / 1 : 150 / 1 : 200 that fits the
+/// viewport, then the coarser rungs of [kPlanScaleLadder] (never 1 : 20 — a
+/// detail sheet owns the enlargements).
+///
+/// Consultant-draft round N-6 — 1 : 150 is a LOCAL-PRACTICE rung (common on
+/// Indonesian MEP sets), not an ISO 5455 preferred scale: it keeps a plan a
+/// little too large for 1 : 100 off 1 : 200 (an A3 strip viewport of
+/// 316.3 x 263.1 mm holds 47.4 x 39.5 m at 1 : 150). 1 : 75 and 1 : 125 are
+/// not used. The legacy [kPlanScaleLadder] (non-issued output, detail
+/// windows) is unchanged.
+const kIssuedPlanScaleLadder = <int>[50, 100, 150, 200, 250, 500, 1000];
 
 /// The ladder of "nice" real scale-bar lengths, in metres, for
 /// [pdfScaleBarReal] — a drafting-office convention (not an SNI clause).
@@ -2442,6 +2449,9 @@ class PlottedScale {
 /// (`1 : N @ A2`). [minDenominator] (Round 14) floors the snapped `1 : N` for a
 /// set plotted at one shared scale; null ⇒ byte-identical. Pure — shared
 /// verbatim by `networkToPdf` / `planToPdf`.
+/// Round N-6 — the issued [ladder] ([kIssuedPlanScaleLadder]) carries the
+/// local-practice 1 : 150 rung (not ISO 5455); the default legacy ladder
+/// does not.
 PlottedScale snapPlottedScale({
   required double rawScale,
   required double? metersPerPixel,

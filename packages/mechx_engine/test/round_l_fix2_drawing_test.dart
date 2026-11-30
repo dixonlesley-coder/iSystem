@@ -74,15 +74,18 @@ void main() {
     });
 
     test('an extent that would fit only hard against the frame drops to '
-        '1 : 200', () {
+        'the next rung, 1 : 150', () {
       // (316.283 - 10) mm wide at 1 : 100 would leave 5 mm each side: under
-      // the 7.5 mm margin, so the next coarser rung is taken.
+      // the 7.5 mm margin, so the next coarser rung is taken. Round N-6 —
+      // that rung is now the local-practice 1 : 150 (was 1 : 200): the
+      // extent plots 306.283 x 100 / 150 = 204.2 mm wide there, leaving
+      // (316.283 - 204.2) / 2 = 56.0 mm each side (>= 7.5).
       final p = _plot((viewWmm - 10) * 10, 500);
-      expect(p.scaleDenominator, 200);
+      expect(p.scaleDenominator, 150);
       // The same rule on the height: 841.89 - 96 = 745.89 pt = 263.133 mm.
       const viewHmm = (841.89 - 2 * 48) * 25.4 / 72;
       expect(_plot(500, (viewHmm - 16) * 10).scaleDenominator, 100);
-      expect(_plot(500, (viewHmm - 10) * 10).scaleDenominator, 200);
+      expect(_plot(500, (viewHmm - 10) * 10).scaleDenominator, 150);
     });
   });
 

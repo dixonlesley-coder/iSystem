@@ -743,6 +743,8 @@ LabelBox planDetailWindowClear(
 }) {
   final rungs = [
     ...kDetailScaleLadder,
+    // Round N-6 — the legacy ladder: a detail window never plots at the
+    // issued plans' local-practice 1 : 150 rung.
     for (final n in kPlanScaleLadder)
       if (n > kDetailScaleLadder.last) n,
   ];
