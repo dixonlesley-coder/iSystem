@@ -21,9 +21,10 @@ library;
 
 import '../electrical/load_kind.dart';
 import '../electrical/power_oneline.dart';
+import '../network/network.dart' show NodeComponent, NodeComponentInfo;
 import '../sizing/bom.dart' show FittingType;
 import '../sizing/fire_sprinkler.dart' show FireHazardClass;
-import 'drawing_strings.dart' show DrawingLanguage;
+import 'drawing_strings.dart' show DrawingLanguage, DrawingStrings;
 
 /// The two languages the reports render in. Engine-local (the app maps its own
 /// `AppLocale` onto this at the boundary when it wires the locale through).
@@ -374,6 +375,12 @@ enum RptStringKey {
   esPvService,
   esInverterService,
   esCapBankRecommendedService,
+  // Round N-5 — the APFC duty cell and the AC unit kinds of M-601.
+  esCapBankApfcDuty,
+  esCapBankDetuned,
+  esAcCassette,
+  esAcSplitWall,
+  esAcDucted,
   esRoofTankService,
   esGroundTankService,
   esFireBreakTankService,
@@ -950,6 +957,11 @@ const Map<RptStringKey, String> kReportStringsEn = {
   RptStringKey.esInverterService: 'Inverter',
   RptStringKey.esCapBankRecommendedService:
       'PF-correction bank (APFC, recommended)',
+  RptStringKey.esCapBankApfcDuty: '{kvar} APFC, {steps} steps{detuned}',
+  RptStringKey.esCapBankDetuned: ', detuned',
+  RptStringKey.esAcCassette: 'Cassette AC',
+  RptStringKey.esAcSplitWall: 'Split wall AC',
+  RptStringKey.esAcDucted: 'Ducted AC',
   RptStringKey.esRoofTankService: 'Roof tank (water storage)',
   RptStringKey.esGroundTankService: 'Ground tank (water storage)',
   RptStringKey.esFireBreakTankService: 'Fire break tank (fire zone relay)',
@@ -1565,6 +1577,11 @@ const Map<RptStringKey, String> kReportStringsId = {
   RptStringKey.esInverterService: 'Inverter',
   RptStringKey.esCapBankRecommendedService:
       'Bank kapasitor APFC (rekomendasi)',
+  RptStringKey.esCapBankApfcDuty: '{kvar} APFC, {steps} tahap{detuned}',
+  RptStringKey.esCapBankDetuned: ', dengan reaktor detuning',
+  RptStringKey.esAcCassette: 'AC kaset',
+  RptStringKey.esAcSplitWall: 'AC split dinding',
+  RptStringKey.esAcDucted: 'AC ducted',
   RptStringKey.esRoofTankService: 'Tangki atap (penampungan air)',
   RptStringKey.esGroundTankService: 'Tangki bawah (penampungan air)',
   RptStringKey.esFireBreakTankService:
@@ -1770,6 +1787,19 @@ class ReportStrings {
           ? const ReportStrings.en()
           : const ReportStrings.id();
 
+  /// Round N-5 — an H1 / H2 SECTION HEADING of a report-style drawing
+  /// (M-601) in [language]: bilingual `ID / EN` upper-case (the drawing
+  /// header rule, `DrawingStrings.headerOf`); a one-language set prints the
+  /// heading as the report always did ([ReportStrings.forDrawing]). Column
+  /// headers and cells stay single-language so widths and pagination do
+  /// not move.
+  static String drawingHeading(RptStringKey k, DrawingLanguage language) =>
+      language == DrawingLanguage.bilingual
+          ? DrawingStrings(language).headerOf(
+              kReportStringsId[k] ?? kReportStringsEn[k]!,
+              kReportStringsEn[k]!)
+          : ReportStrings.forDrawing(language)(k);
+
   Map<RptStringKey, String> get _map => switch (locale) {
         ReportLocale.en => kReportStringsEn,
         ReportLocale.id => kReportStringsId,
@@ -1849,3 +1879,12 @@ String fittingTypeLabel(FittingType t, ReportStrings s) => s(switch (t) {
       FittingType.cross => RptStringKey.fitCross,
       FittingType.reducer => RptStringKey.fitReducer,
     });
+
+/// Round N-5 — the localized name of a placed AC unit kind (M-601's
+/// service cell `<room> · <kind>`; English = `NodeComponent.label`).
+String acUnitKindLabel(NodeComponent c, ReportStrings s) => switch (c) {
+      NodeComponent.acCassette => s(RptStringKey.esAcCassette),
+      NodeComponent.acSplitWall => s(RptStringKey.esAcSplitWall),
+      NodeComponent.acDucted => s(RptStringKey.esAcDucted),
+      _ => c.label,
+    };

@@ -2031,8 +2031,11 @@ def round6_checks(bdir, project, pages, emit, lines):
                     bad6.append(f'p{i} two page counters')
         svc = Counter()
         for l in stext.splitlines():
-            m = re.match(r'^(P-\d+) (Fire .*?) \d+(?:\.\d+)? L/s', l)
-            if m:
+            # Round N-5 - the issued M-601 names its rows in the set's
+            # language (Fire ... pump / Pompa ... kebakaran).
+            m = re.match(r'^(P-\d+) ((?:Fire |Pompa )\D*?) '
+                         r'\d+(?:\.\d+)? L/s', l)
+            if m and re.search(r'(?i)fire|kebakaran', m.group(2)):
                 svc[m.group(2).strip()] += 1
         bad6 += [f'{k} x{n}' for k, n in svc.items() if n > 1]
     emit('C6', 'FAIL' if bad6 else 'PASS', 'M-601',

@@ -37,11 +37,14 @@ import 'package:mechx_engine/electrical/model.dart';
 import 'package:mechx_engine/electrical/panel_results.dart';
 import 'package:mechx_engine/geometry/building.dart';
 import 'package:mechx_engine/network/network.dart';
+import 'package:mechx_engine/report/cover_sheet.dart';
 import 'package:mechx_engine/report/drawing_chrome.dart';
 import 'package:mechx_engine/report/electrical_pagination.dart';
 import 'package:mechx_engine/report/electrical_pdf_export.dart';
 import 'package:mechx_engine/report/electrical_plan_export.dart';
 import 'package:mechx_engine/report/electrical_sld_drawing.dart';
+import 'package:mechx_engine/report/equipment_schedule.dart';
+import 'package:mechx_engine/report/general_notes.dart';
 import 'package:mechx_engine/report/mechanical_sld_drawing.dart';
 import 'package:mechx_engine/report/plan_annotation_layout.dart'
     show planBentPipeElevationLabels, planOverlapWarning;
@@ -893,6 +896,135 @@ void main() {
               projectName: 'P'),
       };
       expect(heights.values.toSet().length, 1, reason: '$heights');
+    });
+  });
+
+  group('N-5 front matter, G-003 rows, M-601 headings', () {
+    List<String> coverTexts(DrawingLanguage l) => [
+          for (final p in buildCoverSheet(
+            projectName: 'P',
+            clientName: 'C',
+            ownerName: 'O',
+            consultantName: 'K',
+            projectAddress: 'Jl. A',
+            issueStatus: 'S',
+            drawingNumber: 'G-001',
+            revision: 'A',
+            date: '2026-11-28',
+            drawingCount: 3,
+            preparedBy: 'AB',
+            language: l,
+          ).prims)
+            if (p is SldLabel) p.text,
+        ];
+
+    test('the cover register and discipline line follow the language', () {
+      final id = coverTexts(DrawingLanguage.indonesian);
+      final en = coverTexts(DrawingLanguage.english);
+      final bi = coverTexts(DrawingLanguage.bilingual);
+      expect(id, containsAll(['ALAMAT', 'PEMILIK', 'JUMLAH GAMBAR']));
+      expect(en, containsAll(['ADDRESS', 'OWNER', 'DRAWINGS', 'PREPARED BY']));
+      expect(bi, containsAll(['ALAMAT / ADDRESS', 'DIGAMBAR / PREPARED BY']));
+      // The discipline line is a note: Indonesian when bilingual (the line
+      // the cover always printed), English only on an English set.
+      expect(bi, contains('MEP (Mekanikal - Elektrikal - Plambing)'));
+      expect(en, contains('MEP (Mechanical - Electrical - Plumbing)'));
+      for (final w in ['ALAMAT', 'PEMILIK', 'Mekanikal', 'TANGGAL']) {
+        expect(en.where((t) => t.contains(w)), isEmpty, reason: w);
+      }
+      for (final w in ['ADDRESS', 'OWNER', 'Mechanical', 'PREPARED']) {
+        expect(id.where((t) => t.contains(w)), isEmpty, reason: w);
+      }
+      // Same register rows in every language.
+      expect(id.length, en.length);
+      expect(bi.length, en.length);
+    });
+
+    test('G-003 cable and (auto) rows: ID / EN on bilingual, EN = old text',
+        () {
+      String? meaning(DrawingLanguage l, String code) => [
+            for (final s in buildMasterLegendSections(
+                cableFamilies: const ['NYY', 'FRC'],
+                autoMark: true,
+                language: l))
+              for (final e in s.entries)
+                if (e.code == code) e.meaning,
+          ].firstOrNull;
+      for (final f in ['NYY', 'FRC']) {
+        final (id, en) = kDrawingCableFamilyDescriptions[f]!;
+        expect(meaning(DrawingLanguage.english, f), cableFamilyDescription(f));
+        expect(meaning(DrawingLanguage.indonesian, f), id);
+        expect(meaning(DrawingLanguage.bilingual, f), '$id / $en');
+      }
+      final (aid, aen) = kDrawingText[DwgText.autoMarkMeaning]!;
+      expect(meaning(DrawingLanguage.english, '(auto)'),
+          'Sized by the app from daily demand; not entered');
+      expect(meaning(DrawingLanguage.bilingual, '(auto)'), '$aid / $aen');
+    });
+
+    test('moved tables are unchanged: legend names, legacy and G-004 notes',
+        () {
+      expect(componentLegendName(NodeComponent.fireDamper), 'Fire damper');
+      expect(componentLegendName(NodeComponent.acSplitWall),
+          'AC split (wall)');
+      for (final c in NodeComponent.values) {
+        expect(kDrawingComponentLegendNamesEn[c], isNotNull, reason: '$c');
+      }
+      expect(kDefaultGeneralNotes.first,
+          'All dimensions are in millimetres (mm) unless noted otherwise.');
+      expect(kDefaultGeneralNotesId.length, kDefaultGeneralNotes.length);
+      expect(GeneralNoteGroup.drainage.id, 'AIR KOTOR, AIR BEKAS & AIR HUJAN');
+      expect(GeneralNoteGroup.hvac.en, 'HVAC');
+      // Every discipline group but PROJECT has default notes.
+      expect(kDefaultGeneralNoteTable.keys.toSet(),
+          GeneralNoteGroup.values.toSet()..remove(GeneralNoteGroup.project));
+      final en = buildGeneralNotesPages(
+          groups: generalNoteGroups(
+              disciplines: {GeneralNoteGroup.fire},
+              language: DrawingLanguage.english),
+          language: DrawingLanguage.english);
+      final enTexts = [
+        for (final p in en.first.prims)
+          if (p is SldLabel) p.text
+      ];
+      expect(enTexts, containsAll(['GENERAL', 'FIRE PROTECTION']));
+      expect(enTexts.where((t) => t.contains('PROTEKSI')), isEmpty);
+    });
+
+    test('M-601 headings: bilingual ID / EN, one language as before', () {
+      expect(
+          ReportStrings.drawingHeading(
+              RptStringKey.headingEquipmentSchedule, DrawingLanguage.bilingual),
+          'JADWAL PERALATAN / EQUIPMENT SCHEDULE');
+      expect(
+          ReportStrings.drawingHeading(
+              RptStringKey.catPumps, DrawingLanguage.english),
+          'Pumps');
+      expect(
+          ReportStrings.drawingHeading(
+              RptStringKey.catPumps, DrawingLanguage.indonesian),
+          'Pompa');
+      // The category getter reads the ONE heading table (English).
+      expect(EquipmentCategory.airHandling.heading,
+          'Air-handling (AHU / FCU / AC)');
+    });
+
+    test('M-601 APFC duty: English byte-identical, Indonesian keyed', () {
+      String duty(ReportStrings s, bool detuned) => s.format(
+              RptStringKey.esCapBankApfcDuty, {
+            'kvar': '50 kvar',
+            'steps': 6,
+            'detuned': detuned ? s(RptStringKey.esCapBankDetuned) : '',
+          });
+      // The pre-N-5 literal: '$kvText APFC, ${b.steps} steps${detuned}'.
+      expect(duty(const ReportStrings.en(), true),
+          '50 kvar APFC, 6 steps, detuned');
+      expect(duty(const ReportStrings.en(), false), '50 kvar APFC, 6 steps');
+      expect(duty(const ReportStrings.id(), false), '50 kvar APFC, 6 tahap');
+      expect(acUnitKindLabel(NodeComponent.acCassette, const ReportStrings.en()),
+          NodeComponent.acCassette.label);
+      expect(acUnitKindLabel(NodeComponent.acDucted, const ReportStrings.id()),
+          'AC ducted');
     });
   });
 }

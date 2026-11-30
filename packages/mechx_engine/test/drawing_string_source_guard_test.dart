@@ -11,15 +11,13 @@
 //     (`file | literal | reason`: DXF / PDF operators and layer names,
 //     data keys, parsers of user floor names, title-block row keys, PDF
 //     metadata, throw / assert messages ...), or
-//   * on the PENDING list `test/drawing_literal_pending.txt` (`file |
-//     literal`: the offenders round N-1 found; each language stage deletes
-//     the lines it fixes, the last one deletes the file).
+//   * (until round N-5) on a PENDING list of the offenders round N-1
+//     found; each language stage deleted the lines it fixed and round N-5
+//     deleted the file: the test now asserts it is gone, so a new issued
+//     literal is keyed or allowed WITH a reason, never parked.
 // A list entry whose literal no longer occurs in its file is STALE and
-// fails, and an allow entry without a reason fails, so neither list can
+// fails, and an allow entry without a reason fails, so the list cannot
 // grow silently.
-//
-// `DRAWING_GUARD_WRITE_PENDING=1 dart test test/drawing_string_source_guard_test.dart`
-// rewrites the pending list to today's offenders (used once, in N-1).
 import 'dart:io';
 
 import 'package:mechx_engine/report/drawing_strings.dart';
@@ -214,17 +212,10 @@ void main() {
       () {
     final sources = _readSources();
     final allow = _readList(_allowPath, withReason: true);
-    var pending = _readList(_pendingPath, withReason: false);
-    if (Platform.environment['DRAWING_GUARD_WRITE_PENDING'] == '1') {
-      final v = guardVerdict(sources, allow, const []);
-      File(_pendingPath).writeAsStringSync(
-          '# Consultant-draft round N-1 — issued-surface literals still to\n'
-          '# move into the drawing string table (`file | literal`). Each\n'
-          '# language stage deletes the lines it fixes; the last deletes\n'
-          '# this file.\n'
-          '${v.offenders.join('\n')}\n');
-      pending = _readList(_pendingPath, withReason: false);
-    }
+    // Round N-5 — the pending list is empty and deleted.
+    expect(File(_pendingPath).existsSync(), isFalse,
+        reason: 'round N-5 emptied and deleted the pending list');
+    const pending = <GuardEntry>[];
     final v = guardVerdict(sources, allow, pending);
     expect(v.offenders, isEmpty,
         reason: 'literals with an untranslated word: key them in '

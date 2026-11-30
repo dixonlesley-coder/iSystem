@@ -4,6 +4,7 @@
 import 'package:mechx_engine/network/network.dart';
 import 'package:mechx_engine/report/cover_sheet.dart';
 import 'package:mechx_engine/report/drawing_chrome.dart' show helveticaTextWidth;
+import 'package:mechx_engine/report/drawing_strings.dart';
 import 'package:mechx_engine/report/number_format.dart';
 import 'package:mechx_engine/report/plan_detail.dart';
 import 'package:mechx_engine/report/sld_sheet.dart';
@@ -27,12 +28,17 @@ void main() {
               if (e.code == kAutoMark) e.meaning,
         ].firstOrNull;
     expect(autoRow(false), isNull);
-    expect(autoRow(true), kAutoMarkMeaning);
+    // Round N-5 — a G-003 row prints `ID / EN` on the bilingual default
+    // (the master-legend name rule); its English side is the ONE
+    // definition [kAutoMarkMeaning].
+    final (autoId, autoEn) = kDrawingText[DwgText.autoMarkMeaning]!;
+    expect(autoEn, kAutoMarkMeaning);
+    expect(autoRow(true), '$autoId / $kAutoMarkMeaning');
     final texts = [
       for (final p in buildGeneralNotesSheet(autoMark: true).prims)
         if (p is SldLabel) p.text,
     ];
-    expect(texts, containsAll([kAutoMark, kAutoMarkMeaning]));
+    expect(texts, containsAll([kAutoMark, '$autoId / $kAutoMarkMeaning']));
   });
 
   test('C9: fire services swatch dash-dot, vent dashed, cold water solid', () {

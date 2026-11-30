@@ -6,11 +6,17 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mechx/store/app_state.dart' show AppLocale, localeProvider;
 import 'package:mechx/store/document_control_store.dart';
 import 'package:mechx/ui/shell/issued_sld_drawings.dart'
     show issuedElectricalOverview, issuedElectricalSld, issuedPowerOneLine;
 import 'package:mechx_engine/report/drawing_strings.dart';
+import 'package:mechx_engine/report/equipment_schedule.dart';
+import 'package:mechx_engine/report/report_blocks.dart';
+import 'package:mechx_engine/report/report_strings.dart';
 import 'package:mechx_engine/report/sld_sheet.dart';
+import 'package:mechx/ui/inspector/project_panel.dart'
+    show gatherEquipmentScheduleData, reportStringsFor;
 
 import 'reference_drawing_loader.dart';
 
@@ -73,6 +79,72 @@ void main() {
       expect(en, contains(t.note(DwgText.elLgMcb)));
       expect(id, contains(ti.note(DwgText.elLgMcb)));
       expect(id, isNot(contains(t.note(DwgText.elLgMcb))));
+    });
+  }
+
+  // Round N-5 — M-601: the issued PDF gathers in the DOCUMENT language,
+  // the MD / CSV in the app locale; the two gathers read the same solved
+  // providers, so every tag, quantity, figure and the row order agree.
+  for (final key in ['office', 'tower']) {
+    testWidgets('N-5: the $key M-601 words follow the document language, '
+        'figures identical', (tester) async {
+      final spec = kRefDrawingSpecs.firstWhere((s) => s.key == key);
+      final c = ProviderContainer();
+      addTearDown(c.dispose);
+      await tester.runAsync(() => loadRefDrawingSpec(c, spec));
+      late WidgetRef ref;
+      await tester.pumpWidget(UncontrolledProviderScope(
+        container: c,
+        child: Directionality(
+          textDirection: TextDirection.ltr,
+          child: Consumer(builder: (context, r, _) {
+            ref = r;
+            return const SizedBox.shrink();
+          }),
+        ),
+      ));
+      await tester.pump();
+      c.read(localeProvider.notifier).set(AppLocale.en);
+      c
+          .read(documentControlProvider.notifier)
+          .setDrawingLanguage(DrawingLanguage.indonesian);
+
+      const dId = ReportStrings.id();
+      final appData = gatherEquipmentScheduleData(ref);
+      final docData = gatherEquipmentScheduleData(ref,
+          strings: ReportStrings.forDrawing(
+              c.read(documentControlProvider).drawingLanguage));
+      final app = buildEquipmentScheduleRows(appData, reportStringsFor(ref));
+      final doc = buildEquipmentScheduleRows(docData, dId);
+      expect(doc.length, app.length);
+      expect(app, isNotEmpty);
+      Iterable<String> figures(String s) =>
+          RegExp(r'\d+(?:[.,]\d+)?').allMatches(s).map((m) => m.group(0)!);
+      for (var i = 0; i < app.length; i++) {
+        expect(doc[i].tag, app[i].tag);
+        expect(doc[i].qty, app[i].qty);
+        expect(doc[i].category, app[i].category);
+        expect(figures('${doc[i].duty} ${doc[i].size}').toList(),
+            figures('${app[i].duty} ${app[i].size}').toList(),
+            reason: '${app[i].tag}: ${app[i].duty} / ${doc[i].duty}');
+      }
+      // The words differ: the app locale is English, the document
+      // Indonesian (the pump category heading and a pump service cell).
+      final blocks = buildEquipmentScheduleBlocks(
+          docData, dId, DrawingLanguage.indonesian);
+      final headings = [
+        for (final b in blocks)
+          if (b is RptHeading) b.text,
+      ];
+      expect(headings.first, dId(RptStringKey.headingEquipmentSchedule));
+      final bi = [
+        for (final b in buildEquipmentScheduleBlocks(
+            docData, dId, DrawingLanguage.bilingual))
+          if (b is RptHeading) b.text,
+      ];
+      expect(bi.first, 'JADWAL PERALATAN / EQUIPMENT SCHEDULE');
+      expect(app.map((r) => r.service).toList(),
+          isNot(doc.map((r) => r.service).toList()));
     });
   }
 }

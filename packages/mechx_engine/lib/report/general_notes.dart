@@ -27,140 +27,31 @@ import 'sld_sheet.dart';
 
 /// The note groups, in print order.
 enum GeneralNoteGroup {
-  general('UMUM', 'GENERAL'),
-  plumbing('AIR BERSIH & AIR PANAS', 'PLUMBING (WATER SUPPLY)'),
-  drainage('AIR KOTOR, AIR BEKAS & AIR HUJAN', 'DRAINAGE & RAINWATER'),
-  fire('PROTEKSI KEBAKARAN', 'FIRE PROTECTION'),
-  hvac('TATA UDARA', 'HVAC'),
-  electrical('LISTRIK', 'ELECTRICAL'),
-  project('CATATAN PROYEK', 'PROJECT NOTES');
+  general(DwgText.gnGroupGeneral),
+  plumbing(DwgText.gnGroupPlumbing),
+  drainage(DwgText.gnGroupDrainage),
+  fire(DwgText.gnGroupFire),
+  hvac(DwgText.gnGroupHvac),
+  electrical(DwgText.gnGroupElectrical),
+  project(DwgText.gnGroupProject);
 
-  const GeneralNoteGroup(this.id, this.en);
+  const GeneralNoteGroup(this.key);
+
+  /// Round N-5 — the group heading's drawing-string key.
+  final DwgText key;
 
   /// The group heading (Indonesian, English).
-  final String id, en;
+  String get id => kDrawingText[key]!.$1;
+  String get en => kDrawingText[key]!.$2;
 }
 
 /// The default notes, (Indonesian, English) per group. `{legend}` is the
 /// legend sheet's drawing number (G-003). Conventions only — see the library
-/// note for the numbered notes deliberately left out.
-const Map<GeneralNoteGroup, List<(String, String)>> kDefaultGeneralNoteTable = {
-  GeneralNoteGroup.general: [
-    (
-      'Gambar ini dibaca bersama gambar arsitektur dan gambar struktur.',
-      'Read these drawings with the architectural and structural drawings.'
-    ),
-    (
-      'Dimensi dan elevasi dalam meter kecuali dinyatakan lain; ukuran pipa '
-          'adalah diameter nominal DN dalam mm.',
-      'Dimensions and levels are in metres unless noted otherwise; pipe '
-          'sizes are nominal DN in mm.'
-    ),
-    ('Jangan mengukur dari gambar.', 'Do not scale from the drawings.'),
-    (
-      'CL = sumbu pipa di atas FFL (lantai jadi) lantai yang bersangkutan.',
-      'CL = pipe centreline above the finished floor level (FFL) of its '
-          'floor.'
-    ),
-    (
-      'Semua ukuran yang tercantum dihitung menurut standar yang disebut '
-          'dalam laporan perhitungan.',
-      'All sizes shown are calculated to the standards listed in the '
-          'calculation report.'
-    ),
-    (
-      'Kontraktor memverifikasi dimensi di lapangan dan mengkoordinasikan '
-          'jalur dengan utilitas lain sebelum fabrikasi.',
-      'The contractor shall verify site dimensions and coordinate routing '
-          'with other services before fabrication.'
-    ),
-    (
-      'Penembusan pada konstruksi tahan api ditutup dengan sistem fire stop.',
-      'Penetrations through fire-rated construction shall be fire-stopped.'
-    ),
-    (
-      'Material sesuai daftar material (BOM) dan spesifikasi.',
-      'Materials per the bill of materials (BOM) and the specification.'
-    ),
-    (
-      'Simbol dan singkatan sesuai lembar {legend}.',
-      'Symbols and abbreviations per sheet {legend}.'
-    ),
-    (
-      'Nilai yang ditandai belum terverifikasi dalam laporan perhitungan '
-          'wajib dikonfirmasi sebelum konstruksi.',
-      'Values marked unverified in the calculation report shall be confirmed '
-          'before construction.'
-    ),
-  ],
-  GeneralNoteGroup.plumbing: [
-    (
-      'Kelas tekanan dan material pipa sesuai BOM.',
-      'Pipe material and pressure class per the BOM.'
-    ),
-    (
-      'Katup, meter air dan peralatan ditempatkan agar dapat diakses untuk '
-          'pemeliharaan.',
-      'Locate valves, meters and equipment for access and maintenance.'
-    ),
-  ],
-  GeneralNoteGroup.drainage: [
-    (
-      'Kemiringan pipa sesuai keterangan denah dan laporan perhitungan.',
-      'Pipe falls as stated on the plans and in the calculation report.'
-    ),
-    (
-      'Ukuran pipa buangan tidak boleh mengecil searah aliran.',
-      'Do not reduce drain pipe sizes in the direction of flow.'
-    ),
-    (
-      'Cleanout dan ven sesuai denah dan diagram riser.',
-      'Cleanouts and vents as shown on the plans and riser diagram.'
-    ),
-  ],
-  GeneralNoteGroup.fire: [
-    (
-      'Sistem proteksi kebakaran dikoordinasikan dengan instansi pemadam '
-          'kebakaran setempat sebelum pelaksanaan.',
-      'Coordinate the fire protection systems with the local fire authority '
-          'before installation.'
-    ),
-    (
-      'Model kepala sprinkler dan faktor K sesuai keterangan denah.',
-      'Sprinkler head model and K-factor per the plan notes.'
-    ),
-  ],
-  GeneralNoteGroup.hvac: [
-    ('Ukuran duct dalam mm.', 'Duct sizes are in mm.'),
-    (
-      'Difuser dan grille dikoordinasikan dengan denah plafon dan '
-          'pencahayaan.',
-      'Coordinate diffusers and grilles with the ceiling and lighting '
-          'layouts.'
-    ),
-    (
-      'Damper api pada penembusan dinding / lantai tahan api sesuai denah.',
-      'Fire dampers at fire-rated wall / floor penetrations as shown.'
-    ),
-  ],
-  GeneralNoteGroup.electrical: [
-    (
-      'Ukuran kabel dan proteksi sesuai diagram satu garis dan jadwal panel.',
-      'Cable sizes and protection per the single-line diagrams and panel '
-          'schedules.'
-    ),
-    (
-      'Jalur kabel pada denah instalasi bersifat skematis; koordinasikan di '
-          'lapangan.',
-      'Cable routes on the layouts are schematic; coordinate on site.'
-    ),
-    (
-      'Sirkuit keselamatan jiwa memakai keluarga kabel tahan api sesuai '
-          'legenda kabel.',
-      'Life-safety circuits use the fire-resistant cable family per the '
-          'cable legend.'
-    ),
-  ],
+/// note for the numbered notes deliberately left out. Round N-5 — the ONE
+/// source is the drawing string table ([kDrawingGeneralNoteTable]).
+final Map<GeneralNoteGroup, List<(String, String)>> kDefaultGeneralNoteTable = {
+  for (final g in GeneralNoteGroup.values)
+    if (kDrawingGeneralNoteTable[g.key] case final notes?) g: notes,
 };
 
 /// The notes a set prints: per group (print order) its note lines, already in
@@ -284,7 +175,7 @@ List<SldSheet> buildGeneralNotesPages({
   }
 
   for (final (g, items) in groupItems) {
-    final heading = t.headerOf(g.id, g.en);
+    final heading = t.header(g.key);
     final carry = items.length < kReportTableMinCarryRows
         ? items.length
         : kReportTableMinCarryRows;

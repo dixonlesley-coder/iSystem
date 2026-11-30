@@ -1147,7 +1147,13 @@ String _roomScheduleTag(
 /// Tags are assigned here (sequential when a source carries none, stable per
 /// room identity for AHUs), so the engine results stay untouched. Public for the
 /// export wiring test.
-EquipmentScheduleData gatherEquipmentScheduleData(WidgetRef ref) {
+/// Round N-5 — [strings] is the language the rows' words are composed in:
+/// the app locale by default (the MD / CSV exports, the calc report), or
+/// `ReportStrings.forDrawing(doc.drawingLanguage)` for the issued M-601 PDF.
+/// The two gathers read the SAME solved providers; only words differ.
+EquipmentScheduleData gatherEquipmentScheduleData(WidgetRef ref,
+    {ReportStrings? strings}) {
+  final rs = strings ?? reportStringsFor(ref);
   final project = ref.read(projectControllerProvider);
   // N23: the engineer-entered "Model / spec" overrides, keyed by the SAME
   // stable tag assigned below — looked up once so a re-solve (which never
@@ -1217,7 +1223,7 @@ EquipmentScheduleData gatherEquipmentScheduleData(WidgetRef ref) {
     pumps.add(
       PumpScheduleItem(
         duty: movers[id]!,
-        service: reportStringsFor(ref)(transfers.contains(id)
+        service: rs(transfers.contains(id)
             ? RptStringKey.esSvcTransferPump
             : RptStringKey.esSvcDomesticWater),
         tag: tag,
@@ -1233,7 +1239,7 @@ EquipmentScheduleData gatherEquipmentScheduleData(WidgetRef ref) {
     pumps.add(
       PumpScheduleItem(
         duty: supplyPump,
-        service: reportStringsFor(ref)(RptStringKey.esSvcDomesticWater),
+        service: rs(RptStringKey.esSvcDomesticWater),
         tag: tag,
         modelSpec: specs[tag],
       ),
@@ -1258,7 +1264,7 @@ EquipmentScheduleData gatherEquipmentScheduleData(WidgetRef ref) {
     pumps.add(
       PumpScheduleItem(
         duty: duty,
-        service: reportStringsFor(ref)(transfers.contains(dutyId)
+        service: rs(transfers.contains(dutyId)
             ? RptStringKey.esSvcTransferPumpStandby
             : RptStringKey.esSvcDomesticWaterStandby),
         tag: tag,
@@ -1276,7 +1282,7 @@ EquipmentScheduleData gatherEquipmentScheduleData(WidgetRef ref) {
     final dutyId = binding.ejectorStandbyPumpNodeIds[id];
     pumps.add(PumpScheduleItem(
       duty: ejectors[dutyId ?? id] ?? ejectors[id]!,
-      service: reportStringsFor(ref)(dutyId != null
+      service: rs(dutyId != null
           ? RptStringKey.esSvcSewageEjectorStandby
           : RptStringKey.esSvcSewageEjector),
       tag: tag,
@@ -1309,7 +1315,7 @@ EquipmentScheduleData gatherEquipmentScheduleData(WidgetRef ref) {
           // Round 62 — each circulator's own duty (its loop's share when
           // several run on one system).
           duty: (id == null ? null : circulatorDuties[id]) ?? sys.design.pump,
-          service: reportStringsFor(ref)(
+          service: rs(
               id != null && binding.hwStandbyPumpNodeIds.contains(id)
                   ? RptStringKey.esSvcHwRecircStandby
                   : RptStringKey.esSvcHwRecirc),
@@ -1334,7 +1340,7 @@ EquipmentScheduleData gatherEquipmentScheduleData(WidgetRef ref) {
           fireBasesByNode[n.id]?.duty != null)) {
     // Round 17 follow-up — a sprinkler-rated pump (no hydrant drawn) is a
     // SPRINKLER pump, never 'Pompa hidran kebakaran'.
-    final fireService = reportStringsFor(ref)(
+    final fireService = rs(
         ref.read(fireRatedPointProvider).sprinklerOnly
             ? RptStringKey.esSvcFireSprinkler
             : RptStringKey.esSvcFireStandpipe);
@@ -1372,7 +1378,7 @@ EquipmentScheduleData gatherEquipmentScheduleData(WidgetRef ref) {
       if (b == null) return svc;
       for (final (n, zb) in zoneBases) {
         if (zb != null && identical(zb.system, b.system)) {
-          return reportStringsFor(ref)
+          return rs
               .format(RptStringKey.esFireZoneService, {'svc': svc, 'n': '$n'});
         }
       }
@@ -1388,7 +1394,7 @@ EquipmentScheduleData gatherEquipmentScheduleData(WidgetRef ref) {
       if (mainDuty == null) continue;
       final sysService = basis == null
           ? fireService
-          : reportStringsFor(ref)(basis.transfer
+          : rs(basis.transfer
               ? RptStringKey.esSvcFireTransferPump
               : basis.sprinklerOnly
                   ? RptStringKey.esSvcFireSprinkler
@@ -1400,9 +1406,9 @@ EquipmentScheduleData gatherEquipmentScheduleData(WidgetRef ref) {
         service: zoned(
             id,
             jockey
-                ? reportStringsFor(ref)(RptStringKey.esSvcFireJockeyPump)
+                ? rs(RptStringKey.esSvcFireJockeyPump)
                 : binding.fireStandbyPumpNodeIds.contains(id)
-                    ? reportStringsFor(ref)(RptStringKey.esSvcFireStandbyPump)
+                    ? rs(RptStringKey.esSvcFireStandbyPump)
                     : sysService),
         tag: tag,
         modelSpec: specs[tag],
@@ -1434,7 +1440,7 @@ EquipmentScheduleData gatherEquipmentScheduleData(WidgetRef ref) {
     fans.add(
       FanScheduleItem(
         duty: ductFan,
-        service: reportStringsFor(ref)(RptStringKey.esSvcMechVent),
+        service: rs(RptStringKey.esSvcMechVent),
         tag: tag,
         modelSpec: specs[tag],
       ),
@@ -1455,7 +1461,7 @@ EquipmentScheduleData gatherEquipmentScheduleData(WidgetRef ref) {
     fans.add(
       FanScheduleItem(
         duty: e.value,
-        service: reportStringsFor(ref)(RptStringKey.esSvcMechVent),
+        service: rs(RptStringKey.esSvcMechVent),
         tag: tag,
         modelSpec: specs[tag],
       ),
@@ -1472,7 +1478,7 @@ EquipmentScheduleData gatherEquipmentScheduleData(WidgetRef ref) {
     fans.add(
       FanScheduleItem(
         duty: exhaustFan,
-        service: reportStringsFor(ref)(RptStringKey.esSvcExhaustVent),
+        service: rs(RptStringKey.esSvcExhaustVent),
         tag: tag,
         modelSpec: specs[tag],
       ),
@@ -1487,7 +1493,7 @@ EquipmentScheduleData gatherEquipmentScheduleData(WidgetRef ref) {
     fans.add(
       FanScheduleItem(
         duty: e.value,
-        service: reportStringsFor(ref)(RptStringKey.esSvcExhaustVent),
+        service: rs(RptStringKey.esSvcExhaustVent),
         tag: tag,
         modelSpec: specs[tag],
       ),
@@ -1593,7 +1599,7 @@ EquipmentScheduleData gatherEquipmentScheduleData(WidgetRef ref) {
     final tag = nodeTags[n.id] ?? 'AC-${(acUnits.length + 1).toString().padLeft(2, '0')}';
     acUnits.add(AcScheduleItem(
       tag: tag,
-      service: '${share.room.name} · ${n.component!.label}',
+      service: '${share.room.name} · ${acUnitKindLabel(n.component!, rs)}',
       coolingBtuPerHr: share.btuPerHr,
       pk: share.unit.pk,
       inputW: share.inputW,
@@ -1794,13 +1800,16 @@ Future<void> exportEquipmentSchedulePdf(WidgetRef ref) => runExportGuarded(
   name: 'equipment schedule (PDF)',
   write: () async {
     final project = ref.read(projectControllerProvider);
-    final data = gatherEquipmentScheduleData(ref);
     final doc = ref.read(documentControlProvider);
+    // Round N-5 — the PDF is a drawing of the set: its words follow the
+    // DOCUMENT's drawing language (the MD / CSV keep the app locale).
+    final ds = ReportStrings.forDrawing(doc.drawingLanguage);
+    final data = gatherEquipmentScheduleData(ref, strings: ds);
     final bytes = reportBlocksToPdf(
-      buildEquipmentScheduleBlocks(data, reportStringsFor(ref)),
-      docTitle: reportStringsFor(ref)(RptStringKey.docEquipSchedule),
+      buildEquipmentScheduleBlocks(data, ds, doc.drawingLanguage),
+      docTitle: ds(RptStringKey.docEquipSchedule),
       projectName: project.name.isEmpty
-          ? reportStringsFor(ref)(RptStringKey.untitledProject)
+          ? ds(RptStringKey.untitledProject)
           : project.name,
       documentNumber: doc.documentNumber,
       revisionTag: doc.revisionTag,
@@ -1808,7 +1817,7 @@ Future<void> exportEquipmentSchedulePdf(WidgetRef ref) => runExportGuarded(
       preparedBy: doc.preparedBy,
       checkedBy: doc.checkedBy,
       approvedBy: doc.approvedBy,
-      strings: reportStringsFor(ref),
+      strings: ds,
     );
     final base = project.name.isEmpty ? 'project' : project.name;
     final full = await pickExportSave(
@@ -3131,18 +3140,23 @@ Future<bool> writeSubmittalPackageToDir(
     out('equipment-schedule.csv'),
   ).writeAsString(excelCsv(equipmentScheduleToCsv(
         buildEquipmentScheduleRows(sched, strings))));
+  // Round N-5 — the issued M-601 PDF gathers in the DOCUMENT's drawing
+  // language (same solved providers; only the words differ from the MD /
+  // CSV above, which keep the app locale).
+  final schedDs = ReportStrings.forDrawing(doc.drawingLanguage);
+  final schedDrawing = gatherEquipmentScheduleData(ref, strings: schedDs);
   await File(out('equipment-schedule.pdf')).writeAsBytes(
     reportBlocksToPdf(
-      buildEquipmentScheduleBlocks(sched, strings),
-      docTitle: reportStringsFor(ref)(RptStringKey.docEquipSchedule),
+      buildEquipmentScheduleBlocks(schedDrawing, schedDs, doc.drawingLanguage),
+      docTitle: schedDs(RptStringKey.docEquipSchedule),
       projectName: base,
       documentNumber: doc.documentNumber,
       revisionTag: doc.revisionTag,
-      dateString: sched.date,
+      dateString: schedDrawing.date,
       preparedBy: doc.preparedBy,
       checkedBy: doc.checkedBy,
       approvedBy: doc.approvedBy,
-      strings: reportStringsFor(ref),
+      strings: schedDs,
       // Drawing-review D2 — the schedule is a drawing of the set: the
       // standard title block (number M-601) on every page.
       sheetTitleBlock: equipmentScheduleTitleBlock(doc, base, today),

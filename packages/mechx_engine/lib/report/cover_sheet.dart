@@ -20,7 +20,6 @@
 /// engine never reads the clock — dates/numbers are caller-supplied strings.
 library;
 
-import '../electrical/cable_family.dart' show cableFamilyDescription;
 import '../network/network.dart';
 import '../sizing/fire_zones.dart' show kFireBreakTankLabel;
 import 'drawing_chrome.dart'
@@ -30,7 +29,7 @@ import 'drawing_chrome.dart'
         serviceDashPatternPdf;
 import 'drawing_strings.dart';
 import 'general_notes.dart';
-import 'number_format.dart' show kAutoMark, kAutoMarkMeaning;
+import 'number_format.dart' show kAutoMark;
 import 'plan_symbols.dart' show planComponentPrims, planFixturePrims;
 import 'report_pdf.dart' show kReportTableMinCarryRows;
 import 'riser_tags.dart' show riserServiceCode;
@@ -156,14 +155,10 @@ class MasterLegendSection {
 
 /// The default general-notes block (drafting-office standard notes, ASCII,
 /// EN + short Bahasa gloss). Not engineering values, so no `// VERIFY`.
-const List<String> kDefaultGeneralNotes = [
-  'All dimensions are in millimetres (mm) unless noted otherwise.',
-  'Do not scale off this drawing; verify all dimensions on site.',
-  'Design is to SNI / PUIL standards; see the calculation report.',
-  'Pipe / duct / cable sizes are nominal; confirm vs the equipment schedule.',
-  'Coordinate all MEP routes with architectural + structural drawings.',
-  'Report any discrepancy to the engineer before construction begins.',
-  'Refer to the Daftar Gambar (drawing list) for the complete issued set.',
+/// Round N-5 — read from the drawing string table
+/// ([kDrawingLegacyGeneralNotes]).
+final List<String> kDefaultGeneralNotes = [
+  for (final (_, en) in kDrawingLegacyGeneralNotes) en,
 ];
 
 /// The title-block TITLE row per front-matter page (kept short for the small
@@ -190,14 +185,8 @@ List<String> frontMatterDiagramTitles(DrawingLanguage language) {
 
 /// Consultant-draft round G — the Indonesian side of
 /// [kDefaultGeneralNotes], line for line.
-const List<String> kDefaultGeneralNotesId = [
-  'Semua dimensi dalam milimeter (mm) kecuali dinyatakan lain.',
-  'Jangan mengukur dari gambar ini; verifikasi semua dimensi di lapangan.',
-  'Perencanaan mengikuti standar SNI / PUIL; lihat laporan perhitungan.',
-  'Ukuran pipa / duct / kabel nominal; konfirmasi dengan jadwal peralatan.',
-  'Koordinasikan semua jalur MEP dengan gambar arsitektur + struktur.',
-  'Laporkan setiap ketidaksesuaian kepada perencana sebelum pelaksanaan.',
-  'Lihat Daftar Gambar untuk set gambar lengkap yang diterbitkan.',
+final List<String> kDefaultGeneralNotesId = [
+  for (final (id, _) in kDrawingLegacyGeneralNotes) id,
 ];
 
 /// The default general notes in [language] (notes: Indonesian when
@@ -333,8 +322,12 @@ List<MasterLegendSection> buildMasterLegendSections({
   if (autoMark) {
     out.last = MasterLegendSection(out.last.title, [
       ...out.last.entries,
-      const MasterLegendEntry(
-          kind: LegendGlyphKind.none, code: kAutoMark, meaning: kAutoMarkMeaning),
+      // Round N-5 — the meaning from the table (`ID / EN` on bilingual,
+      // like every G-003 row).
+      MasterLegendEntry(
+          kind: LegendGlyphKind.none,
+          code: kAutoMark,
+          meaning: t.nameOfKey(DwgText.autoMarkMeaning)),
     ]);
   }
 
@@ -403,7 +396,12 @@ List<MasterLegendSection> buildMasterLegendSections({
         MasterLegendEntry(
             kind: LegendGlyphKind.none,
             code: f,
-            meaning: cableFamilyDescription(f)),
+            // Round N-5 — the ONE cable-family table, `ID / EN` on
+            // bilingual like every G-003 row.
+            meaning: () {
+              final (id, en) = drawingCableFamilyDescription(f);
+              return t.nameOf(id, en);
+            }()),
     ]));
   }
   return out;
@@ -483,7 +481,7 @@ SldSheet buildCoverSheet({
   String? drawingNumber,
   String? revision,
   String? date,
-  String discipline = 'MEP (Mekanikal - Elektrikal - Plambing)',
+  String? discipline,
   String? documentTitle,
   int? drawingCount,
   String? preparedBy,
@@ -491,7 +489,7 @@ SldSheet buildCoverSheet({
 }) {
   const cx = _sheetW / 2;
   final t = DrawingStrings(language);
-  String lab(String id, String en) => t.headerOf(id, en);
+  String lab(DwgText k) => t.header(k);
   final prims = <SldPrim>[];
   void label(double x, double y, String t, double size, {bool bold = false}) =>
       prims.add(SldLabel(x, y, t, size: size, bold: bold));
@@ -503,7 +501,9 @@ SldSheet buildCoverSheet({
       weight: SldWeight.medium));
   centre(110, documentTitle ?? t.header(DwgText.coverDocumentTitle), 20,
       bold: true);
-  centre(150, discipline, 13);
+  // Round N-5 — the discipline line from the table (a note: Indonesian
+  // when bilingual, the line it always printed).
+  centre(150, discipline ?? t.note(DwgText.coverDiscipline), 13);
 
   // Project name — the hero line, boxed.
   const boxTop = 220.0, boxBot = 330.0, boxL = 120.0, boxR = _sheetW - 120;
@@ -521,29 +521,29 @@ SldSheet buildCoverSheet({
     // Consultant-draft round A — the project identity rows, each only when
     // set (a cover without them is unchanged).
     if (has(projectAddress))
-      (lab('ALAMAT', 'ADDRESS'), projectAddress!.trim(), true),
-    if (has(ownerName)) (lab('PEMILIK', 'OWNER'), ownerName!.trim(), true),
+      (lab(DwgText.coverAddress), projectAddress!.trim(), true),
+    if (has(ownerName)) (lab(DwgText.coverOwner), ownerName!.trim(), true),
     if (clientName != null && clientName.trim().isNotEmpty)
-      (lab('PEMBERI TUGAS', 'CLIENT'), clientName.trim(), false),
+      (lab(DwgText.coverClient), clientName.trim(), false),
     if (has(consultantName))
-      (lab('KONSULTAN', 'CONSULTANT'), consultantName!.trim(), true),
+      (lab(DwgText.coverConsultant), consultantName!.trim(), true),
     if (drawingNumber != null && drawingNumber.trim().isNotEmpty)
-      (lab('NO. GAMBAR', 'DRAWING NO.'), drawingNumber.trim(), false),
+      (lab(DwgText.coverDrawingNo), drawingNumber.trim(), false),
     if (revision != null && revision.trim().isNotEmpty)
-      (lab('REVISI', 'REVISION'), revision.trim(), false),
+      (lab(DwgText.coverRevision), revision.trim(), false),
     if (has(issueStatus))
-      (lab('STATUS', 'ISSUE STATUS'), issueStatus!.trim(), true),
+      (lab(DwgText.coverIssueStatus), issueStatus!.trim(), true),
     if (date != null && date.trim().isNotEmpty)
-      (lab('TANGGAL', 'DATE'), date.trim(), false),
+      (lab(DwgText.coverDate), date.trim(), false),
     // Round 17 (drafting-visual-3-8) — the figure is the number of DRAWINGS
     // in the Daftar Gambar (a paginated board-schedule set is one drawing of
     // several pages, and the three front-matter sheets are not drawings), so
     // the row says so; 'JUMLAH LEMBAR / SHEETS' told a document controller a
     // sheet count the issued PDFs did not match.
     if (drawingCount != null)
-      (lab('JUMLAH GAMBAR', 'DRAWINGS'), drawingCount.toString(), false),
+      (lab(DwgText.coverDrawingCount), drawingCount.toString(), false),
     if (preparedBy != null && preparedBy.trim().isNotEmpty)
-      (lab('DIGAMBAR', 'PREPARED BY'), preparedBy.trim(), false),
+      (lab(DwgText.coverPreparedBy), preparedBy.trim(), false),
   ];
   const regL = 260.0, regR = _sheetW - 260, regTop = 400.0;
   const labelColW = 300.0;
@@ -1140,47 +1140,10 @@ String componentLegendCode(NodeComponent c) => switch (c) {
     };
 
 /// The human name for a component's legend row (EN, ASCII). Exhaustive.
-String componentLegendName(NodeComponent c) => switch (c) {
-      NodeComponent.pump => 'Pump',
-      NodeComponent.roofTank => 'Roof tank',
-      NodeComponent.groundTank => 'Ground tank',
-      NodeComponent.boosterSet => 'Booster pump set',
-      NodeComponent.gateValve => 'Gate valve',
-      NodeComponent.checkValve => 'Check valve',
-      NodeComponent.prv => 'Pressure-reducing valve',
-      NodeComponent.balancingValve => 'Balancing valve',
-      NodeComponent.roofDrain => 'Roof drain',
-      NodeComponent.floorDrain => 'Floor drain',
-      NodeComponent.cleanout => 'Cleanout',
-      NodeComponent.riser => 'Riser / vertical pipe',
-      NodeComponent.waterMeter => 'Water meter',
-      NodeComponent.strainer => 'Strainer',
-      NodeComponent.expansionTank => 'Expansion tank',
-      NodeComponent.airVent => 'Automatic air vent',
-      NodeComponent.waterOutlet => 'Clean-water outlet',
-      NodeComponent.sprinklerHead => 'Sprinkler head',
-      NodeComponent.fireExtinguisher => 'Fire extinguisher (APAR)',
-      NodeComponent.hydrantBox => 'Hydrant box',
-      NodeComponent.hoseReel => 'Hose reel',
-      NodeComponent.fireDeptConnection => 'Fire dept. connection',
-      NodeComponent.pillarHydrant => 'Pillar (yard) hydrant',
-      NodeComponent.supplyDiffuser => 'Supply air diffuser',
-      NodeComponent.returnGrille => 'Return air grille',
-      NodeComponent.exhaustGrille => 'Exhaust air grille',
-      NodeComponent.linearDiffuser => 'Linear slot diffuser',
-      NodeComponent.volumeDamper => 'Volume control damper',
-      NodeComponent.fireDamper => 'Fire damper',
-      NodeComponent.motorizedDamper => 'Motorized damper',
-      NodeComponent.vavBox => 'VAV terminal box',
-      NodeComponent.ahu => 'Air-handling unit',
-      NodeComponent.fcu => 'Fan-coil unit',
-      NodeComponent.supplyFan => 'Supply fan',
-      NodeComponent.exhaustFan => 'Exhaust fan',
-      NodeComponent.acCassette => 'AC cassette unit',
-      NodeComponent.acSplitWall => 'AC split (wall)',
-      NodeComponent.acDucted => 'AC ducted unit',
-      NodeComponent.waterHeater => 'Electric water heater',
-    };
+/// Round N-5 — read from the drawing string table
+/// ([kDrawingComponentLegendNamesEn]).
+String componentLegendName(NodeComponent c) =>
+    kDrawingComponentLegendNamesEn[c]!;
 
 /// Consultant-draft round I — the G-003 legend CODE of the symbol a plan
 /// draws at node [n] (its component's [componentLegendCode], else its

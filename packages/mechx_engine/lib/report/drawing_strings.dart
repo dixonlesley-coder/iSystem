@@ -382,6 +382,25 @@ enum DwgText {
   elPlanUnplacedLoadsHere, // {n}
   elPlanUnplacedLoadsNowhere, // {n}
   elPlanFeederOtherSheet, // {name}
+  // ── Round N-5: the cover register and discipline line, G-004 groups ──────
+  coverAddress,
+  coverOwner,
+  coverClient,
+  coverConsultant,
+  coverDrawingNo,
+  coverRevision,
+  coverIssueStatus,
+  coverDate,
+  coverDrawingCount,
+  coverPreparedBy,
+  coverDiscipline,
+  gnGroupGeneral,
+  gnGroupPlumbing,
+  gnGroupDrainage,
+  gnGroupFire,
+  gnGroupHvac,
+  gnGroupElectrical,
+  gnGroupProject,
 }
 
 /// The (Indonesian, English) pair of every [DwgText]. Placeholders `{name}`

@@ -192,3 +192,7 @@ electrical_plan_export | name | placeholder name of a drawing-string entry (DwgT
 drawing_chrome | Dash dot _ . _ . | DXF LTYPE description (group 3; not printed on the sheet)
 drawing_chrome | Dashed __ __ __ | DXF LTYPE description (group 3; not printed on the sheet)
 drawing_chrome | Solid line | DXF LTYPE description (group 3; not printed on the sheet)
+cover_sheet | FDMP | drafting code of the fire damper (componentLegendCode), a legend CODE not a word
+equipment_schedule | detuned | report string-table placeholder name
+equipment_schedule | steps | report string-table placeholder name
+general_notes | {legend} | drawing-string placeholder name (filled with the legend sheet number)
