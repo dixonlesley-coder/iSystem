@@ -45,7 +45,8 @@ List<SldSheet> pagesOf(TypicalDetailSheet sheet, DrawingLanguage lang,
     buildTypicalDetailPages(
         details: details ?? allOf(sheet),
         options: options,
-        bareSheetNumber: sheet == TypicalDetailSheet.mechanical ? 'M-701' : 'E-701',
+        bareSheetNumber:
+            sheet == TypicalDetailSheet.mechanical ? 'M-701' : 'E-701',
         sheet: sheet,
         language: lang);
 
@@ -137,8 +138,8 @@ bool ringHitsBox(double cx, double cy, double r, Box b) {
 }
 
 bool segmentsCross(SldLine a, SldLine b) {
-  double cross(double ax, double ay, double bx, double by, double cx,
-          double cy) =>
+  double cross(
+          double ax, double ay, double bx, double by, double cx, double cy) =>
       (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
   final d1 = cross(a.x1, a.y1, a.x2, a.y2, b.x1, b.y1);
   final d2 = cross(a.x1, a.y1, a.x2, a.y2, b.x2, b.y2);
@@ -196,9 +197,7 @@ List<String> layoutDefects(SldSheet page) {
     if (l.y < kTypicalDetailCellTop) continue; // heading band
     final b = labelBox(l);
     final k = cellOf(b.l);
-    if (k == null ||
-        !inCell(b.l, b.t, k) ||
-        !inCell(b.r, b.b, k)) {
+    if (k == null || !inCell(b.l, b.t, k) || !inCell(b.r, b.b, k)) {
       out.add('label outside its cell: ${l.text}');
       continue;
     }
@@ -277,7 +276,8 @@ void main() {
           'M-701');
       expect(sheetDrawingNumber(series: DrawingSeries.electricalTypicalDetail),
           'E-701');
-      expect(drawingSeriesTitle(DrawingSeries.mechanicalTypicalDetail),
+      expect(
+          drawingSeriesTitle(DrawingSeries.mechanicalTypicalDetail),
           'DETAIL TIPIKAL PEMASANGAN MEKANIKAL / '
           'MECHANICAL TYPICAL INSTALLATION DETAILS');
       expect(
@@ -313,27 +313,28 @@ void main() {
             () {
           final pages = pagesOf(sheet, lang);
           final n = allOf(sheet).length;
-          final sheetNo = sheet == TypicalDetailSheet.mechanical
-              ? 'M-701'
-              : 'E-701';
+          final sheetNo =
+              sheet == TypicalDetailSheet.mechanical ? 'M-701' : 'E-701';
           final allowed = {
             for (var i = 1; i <= n; i++) '$i',
             sheetNo,
             for (var p = 1; p <= pages.length; p++)
-              DrawingStrings(lang).header(DwgText.notesSheetOf,
-                  {'i': '$p', 'n': '${pages.length}'}),
+              DrawingStrings(lang).header(
+                  DwgText.notesSheetOf, {'i': '$p', 'n': '${pages.length}'}),
           };
           for (final pg in pages) {
             for (final l in pg.prims.whereType<SldLabel>()) {
-              if (RegExp(r'[0-9]').hasMatch(l.text)) {
+              // A referenced drawing (the equipment schedule M-601) is a
+              // reference, not a figure.
+              final text = l.text.replaceAll('M-601', '');
+              if (RegExp(r'[0-9]').hasMatch(text)) {
                 expect(allowed, contains(l.text));
               }
             }
           }
         });
 
-        test('${sheet.name} ${lang.name}: layout clean, pages and numbers',
-            () {
+        test('${sheet.name} ${lang.name}: layout clean, pages and numbers', () {
           final pages = pagesOf(sheet, lang);
           final n = allOf(sheet).length;
           expect(pages.length, (n / kTypicalDetailsPerPage).ceil());
@@ -353,8 +354,8 @@ void main() {
 
     test('a typed value prints as typed; the others read per specification',
         () {
-      final pages = pagesOf(TypicalDetailSheet.mechanical,
-          DrawingLanguage.bilingual,
+      final pages = pagesOf(
+          TypicalDetailSheet.mechanical, DrawingLanguage.bilingual,
           options: const TypicalDetailOptions(
               values: {'pipeHanger.S': 'max. 2,0 m', 'pipeHanger.Q': 'x'}));
       final texts = [
@@ -363,18 +364,17 @@ void main() {
       ];
       expect(texts, contains('max. 2,0 m'));
       expect(texts, isNot(contains('x')));
-      expect(texts.where((t) => t == 'SESUAI SPESIFIKASI').length,
+      expect(
+          texts.where((t) => t == 'SESUAI SPESIFIKASI').length,
           kTypicalDetailDefs.values
                   .where((d) => d.id.sheet == TypicalDetailSheet.mechanical)
                   .fold<int>(0, (s, d) => s + d.dimensions.length) -
               1);
-      expect(
-          [
-            for (final pg in pagesOf(
-                TypicalDetailSheet.mechanical, DrawingLanguage.english))
-              for (final l in pg.prims.whereType<SldLabel>()) l.text
-          ],
-          contains('PER SPECIFICATION'));
+      expect([
+        for (final pg
+            in pagesOf(TypicalDetailSheet.mechanical, DrawingLanguage.english))
+          for (final l in pg.prims.whereType<SldLabel>()) l.text
+      ], contains('PER SPECIFICATION'));
     });
 
     test('pens: every stroke on a detail layer or an annotation; no rect', () {
@@ -383,12 +383,12 @@ void main() {
           for (final p in pg.prims) {
             expect(p, isNot(isA<SldRect>()));
             if (p is SldLine) {
-              expect(p.annotation || sldDetailLayerPenMm(p.layer) != null,
-                  isTrue);
+              expect(
+                  p.annotation || sldDetailLayerPenMm(p.layer) != null, isTrue);
             }
             if (p is SldCircle) {
-              expect(p.annotation || sldDetailLayerPenMm(p.layer) != null,
-                  isTrue);
+              expect(
+                  p.annotation || sldDetailLayerPenMm(p.layer) != null, isTrue);
             }
           }
         }
@@ -439,7 +439,8 @@ void main() {
           final pdfAvailH = 841.89 - 2 * 40 - (tb.height + 24) - 2 * 12;
           // Width governs when the page's height at the width scale fits:
           // 366 x 0.7244 = 265.1 pt.
-          expect(pdfAvailH, greaterThan(kTypicalDetailSheetH * kTypicalDetailScale),
+          expect(pdfAvailH,
+              greaterThan(kTypicalDetailSheetH * kTypicalDetailScale),
               reason: 'title block ${tb.height} pt');
           for (final pg in pagesOf(sheet, lang)) {
             final pdf = fitSldSheetForPlot(pg,
@@ -488,13 +489,19 @@ void main() {
               [edge('e', 'a', 'b', ServiceType.coldWater)])),
           {TypicalDetail.pipeHanger});
       expect(
-          rel(netOf([node('a'), node('b')], [
+          rel(netOf([
+            node('a'),
+            node('b')
+          ], [
             edge('e', 'a', 'b', ServiceType.drainage, kind: EdgeKind.riser)
           ])),
           {TypicalDetail.sleeveFireStop});
       // An air run or riser alone → nothing.
       expect(
-          rel(netOf([node('a'), node('b')], [
+          rel(netOf([
+            node('a'),
+            node('b')
+          ], [
             edge('e', 'a', 'b', ServiceType.duct),
             edge('f', 'a', 'b', ServiceType.exhaust, kind: EdgeKind.riser),
           ])),
@@ -523,8 +530,7 @@ void main() {
       ], [
         edge('e', 'p', 'q', ServiceType.fireHydrant),
       ]);
-      expect(rel(fire),
-          {TypicalDetail.firePumpSet, TypicalDetail.pipeHanger});
+      expect(rel(fire), {TypicalDetail.firePumpSet, TypicalDetail.pipeHanger});
       final sprinkler = netOf([
         node('p', c: NodeComponent.boosterSet),
         node('q'),
@@ -549,8 +555,9 @@ void main() {
         edge('e1', 'p1', 'q', ServiceType.coldWater),
         edge('e2', 'p2', 'q', ServiceType.fireHydrant),
       ]);
-      expect(rel(both).containsAll(
-              {TypicalDetail.pumpSet, TypicalDetail.firePumpSet}),
+      expect(
+          rel(both)
+              .containsAll({TypicalDetail.pumpSet, TypicalDetail.firePumpSet}),
           isTrue);
     });
 
@@ -572,7 +579,9 @@ void main() {
       final want = rel(netOf(nodes, edges), el: true);
       final rnd = math.Random(7);
       for (var k = 0; k < 20; k++) {
-        final ren = {for (final n in nodes) n.id: 'x${rnd.nextInt(1 << 30)}_${n.id}'};
+        final ren = {
+          for (final n in nodes) n.id: 'x${rnd.nextInt(1 << 30)}_${n.id}'
+        };
         final n2 = [
           for (final n in nodes) node(ren[n.id]!, c: n.component),
         ]..shuffle(rnd);
@@ -617,7 +626,8 @@ void main() {
   });
 
   group('P1 — writers', () {
-    final pages = pagesOf(TypicalDetailSheet.mechanical, DrawingLanguage.bilingual);
+    final pages =
+        pagesOf(TypicalDetailSheet.mechanical, DrawingLanguage.bilingual);
     final dwg = IssuedSldDrawing(
         pages: pages,
         title: 'Typical',
@@ -630,7 +640,8 @@ void main() {
       final dxf = dwg.toDxf();
       for (final pen in DetailPen.values) {
         final name = detailLayerName('M', pen);
-        expect(dxf, contains('LINEWEIGHT $name = ${pen.mm.toStringAsFixed(2)} mm'));
+        expect(dxf,
+            contains('LINEWEIGHT $name = ${pen.mm.toStringAsFixed(2)} mm'));
         expect(dxf, contains('\n2\n$name\n'));
       }
       // Detail circles are written on their layer.

@@ -208,6 +208,7 @@ typical_details | panelEarthing | .mechx storage token of a typical detail
 typical_details | auto | .mechx storage token of a typical-detail mode
 typical_details | always | .mechx storage token of a typical-detail mode
 typical_details | never | .mechx storage token of a typical-detail mode
-typical_details | no typical detail drawing for {} | StateError message (programming error, never printed)
 typical_details | typical detail callouts overrun their column | StateError message (layout defect caught by test, never printed)
 typical_details | typical detail table overruns its caption | StateError message (layout defect caught by test, never printed)
+typical_details | mirror() on a labelled detail | StateError message (programming error, never printed)
+typical_details | schedule | drawing-string placeholder name (filled with the equipment schedule number)
