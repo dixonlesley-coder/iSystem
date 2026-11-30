@@ -107,6 +107,7 @@ double _gridBubblePad(ReferenceGrid? grid, {required bool issued}) =>
   bool strip,
   ({double x, double y}) legendOrigin,
   ({double x, double y}) scaleBarAt,
+  ({double x, double y}) northAt,
   LabelBox? keyStrip,
   LabelBox? viewport,
 }) _planSheetFit({
@@ -187,24 +188,27 @@ double _gridBubblePad(ReferenceGrid? grid, {required bool issued}) =>
   // overprinted: the NORTH arrow (top-right) takes a right-hand column out of
   // the fit width, and the bottom band reserves the taller of the title block
   // and the LEGEND (bottom-left, growing one row per service).
-  final northBox = hasChrome
-      ? pdfNorthArrowBox(cx: pageW - margin - 18, cy: pageH - margin - 40)
-      : null;
   // Consultant-draft round H — on an issued sheet the legend, its notes and
   // the scale bar stack in the right-hand strip above the title block
   // (bottom up: title block, scale bar, legend); the drawing viewport takes
-  // the frame left of the strip, full height.
+  // the frame left of the strip, full height. Round N-7 — the anchors come
+  // from the ONE [issuedStripLayout] (the electrical layout reads it too);
+  // the north arrow stands at the strip's top left, inside the frame.
   final stripX0 = pageW - margin - kSheetStripW;
-  const stripScaleBarH = 30.0;
-  final scaleBarAt = strip
-      ? (x: stripX0 + kSheetStripW / 2 - 10, y: margin + blockH + 18)
-      : (x: pageW / 2, y: hasChrome ? margin + kScaleBarFrameInset : margin);
-  final legendOrigin = strip
-      ? (
-          x: stripX0 + kLegendFrameInset,
-          y: margin + blockH + stripScaleBarH + 10,
-        )
-      : (x: margin + kLegendFrameInset, y: margin + 28);
+  final stripLayout = strip
+      ? issuedStripLayout(
+          pageW: pageW, pageH: pageH, margin: margin, blockH: blockH)
+      : null;
+  final northAt = stripLayout?.northAt ??
+      (x: pageW - margin - 18, y: pageH - margin - 40);
+  final northBox = hasChrome
+      ? stripLayout?.northBox ??
+          pdfNorthArrowBox(cx: northAt.x, cy: northAt.y)
+      : null;
+  final scaleBarAt = stripLayout?.scaleBarAt ??
+      (x: pageW / 2, y: hasChrome ? margin + kScaleBarFrameInset : margin);
+  final legendOrigin = stripLayout?.legendOrigin ??
+      (x: margin + kLegendFrameInset, y: margin + 28);
   final legendBox = hasChrome
       ? pdfLegendBox(chrome,
           originX: legendOrigin.x,
@@ -227,16 +231,10 @@ double _gridBubblePad(ReferenceGrid? grid, {required bool issued}) =>
   final availH = pageH - 2 * margin - bandH - gridPad;
   // Round H — the strip room between the legend's top and the north arrow
   // a pipe-key table may take (null when there is none to speak of).
-  final keyTop = (northBox?.minY ?? pageH - margin) - 6;
-  final keyBottom = (legendBox?.maxY ?? margin + blockH) + 8;
-  final keyStrip = strip && keyTop - keyBottom > 40
-      ? (
-          minX: stripX0,
-          minY: keyBottom,
-          maxX: pageW - margin - 2,
-          maxY: keyTop,
-        )
-      : null;
+  final keyStrip = stripLayout == null
+      ? null
+      : issuedStripKeyRoom(stripLayout,
+          margin: margin, blockH: blockH, legendTop: legendBox?.maxY);
   var scale = 1.0;
   if (spanX > 0 || spanY > 0) {
     // Round L fix — an issued sheet keeps [kIssuedPlanFitMarginPt] clear
@@ -342,6 +340,7 @@ double _gridBubblePad(ReferenceGrid? grid, {required bool issued}) =>
     strip: strip,
     legendOrigin: legendOrigin,
     scaleBarAt: scaleBarAt,
+    northAt: northAt,
     keyStrip: keyStrip,
     // Round K fix — the framed sheet's viewport (the frame, left of the
     // right-hand strip on an issued sheet): a key-table block stays in it.
@@ -1633,8 +1632,7 @@ const double kPlanDetailMarginMm = 4;
         originX: fit0.legendOrigin.x,
         originY: fit0.legendOrigin.y,
         inlineCodes: inlineServiceCodes));
-    cs.write(pdfNorthArrow(chrome,
-        cx: pageW - margin - 18, cy: pageH - margin - 40));
+    cs.write(pdfNorthArrow(chrome, cx: fit0.northAt.x, cy: fit0.northAt.y));
   }
   // The honest divided scale bar rides the calibration (A3): drawn ONLY when a
   // real points-per-metre exists — never at an arbitrary auto-fit ratio.

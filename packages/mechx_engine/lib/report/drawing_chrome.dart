@@ -755,6 +755,66 @@ double legendRowPt(DrawingChrome chrome, String text, double swatchW) {
   return math.max(kLetterMinPrintedPt, kLetterLegendRowPt * room / w8);
 }
 
+/// Consultant-draft round N-7 — the extra height (points) of each line a
+/// legend row wraps onto ([legendRowLines]).
+const double kLegendWrapLinePt = 8.0;
+
+/// Consultant-draft round N-7 (2026-11-28) — the LINES a legend row name
+/// prints on and their one size. A row that fits the right-hand strip at
+/// [legendRowPt] (never below the 7 pt printed minimum) is one line, exactly
+/// as before; a row that still overruns at 7 pt breaks after its ` / `
+/// (`Indonesian /` then `English`, the slash kept so the pair still reads
+/// as one name), and a line that still overruns breaks at spaces (measured
+/// Helvetica, at the 8 pt row size). The size is the largest that fits every line, never below
+/// 7 pt. Each extra line adds [kLegendWrapLinePt] to the row. [pdfLegend]
+/// and [pdfLegendBox] both read it, so the reserve is what is drawn. Off an
+/// [DrawingChrome.issuedLayout] sheet: one line at 8 pt. Pure.
+({List<String> lines, double pt}) legendRowLines(
+    DrawingChrome chrome, String text, double swatchW) {
+  final pt = legendRowPt(chrome, text, swatchW);
+  if (!chrome.issuedLayout) return (lines: [text], pt: pt);
+  const avail = kSheetStripW - 2 * kLegendFrameInset;
+  final room = avail - swatchW - 6;
+  bool fits(String t, double size) =>
+      helveticaTextWidth(t, size) <= room + 1e-6;
+  if (fits(text, pt)) return (lines: [text], pt: pt);
+  final parts = text.split(' / ');
+  final halves = [
+    for (var i = 0; i < parts.length; i++)
+      i < parts.length - 1 ? '${parts[i]} /' : parts[i],
+  ];
+  final lines = <String>[];
+  for (final h in halves) {
+    if (fits(h, kLetterMinPrintedPt)) {
+      lines.add(h);
+      continue;
+    }
+    var cur = '';
+    for (final w in h.split(' ')) {
+      final next = cur.isEmpty ? w : '$cur $w';
+      // Broken at the full 8 pt row size, so a wrapped name prints as
+      // large as an unwrapped one.
+      if (cur.isNotEmpty && !fits(next, kLetterLegendRowPt)) {
+        lines.add(cur);
+        cur = w;
+      } else {
+        cur = next;
+      }
+    }
+    if (cur.isNotEmpty) lines.add(cur);
+  }
+  var size = kLetterLegendRowPt;
+  for (final l in lines) {
+    size = math.min(size, legendRowPt(chrome, l, swatchW));
+  }
+  return (lines: lines, pt: size);
+}
+
+/// The height (points) a legend row of [rowH] takes once wrapped onto
+/// [lineCount] lines ([legendRowLines]).
+double _legendRowHeight(double rowH, int lineCount) =>
+    rowH + (lineCount - 1) * kLegendWrapLinePt;
+
 /// A font size: whole numbers bare (`8`), else two decimals.
 String _fsz(double v) =>
     (v - v.roundToDouble()).abs() < 1e-6 ? '${v.round()}' : _n(v);
@@ -789,8 +849,21 @@ String pdfLegend(
   if (symbolRows > 0) {
     // Round B — a legend glyph is a node glyph: the branch pen.
     cs.writeln('0 0 0 RG ${pdfLineWidthOp(kLwBranchMm)}');
+    // Round N-7 — a row may wrap ([legendRowLines]); rows stack bottom up.
+    final symLines = [
+      for (var i = 0; i < symbolRows; i++)
+        legendRowLines(chrome, chrome.legendSymbolRowText(i), swatchW),
+    ];
+    var symTop = originY;
+    for (final l in symLines) {
+      symTop += _legendRowHeight(_kLegendSymbolRowH, l.lines.length);
+    }
+    var rowTop = symTop;
     for (var i = 0; i < symbolRows; i++) {
-      final y = originY + (symbolRows - 1 - i) * _kLegendSymbolRowH;
+      final wrap = symLines[i];
+      rowTop -= _legendRowHeight(_kLegendSymbolRowH, wrap.lines.length);
+      // The first line's baseline: the row's bottom plus its extra lines.
+      final y = rowTop + (wrap.lines.length - 1) * kLegendWrapLinePt;
       final cy = y + 3;
       // Consultant-draft round I — the ONE symbol table's entry, the same
       // primitives the sheet body draws.
@@ -809,22 +882,36 @@ String pdfLegend(
             break; // never produced by the plan-symbol library
         }
       }
-      final sym = chrome.legendSymbolRowText(i);
-      cs.writeln('BT /F1 ${_fsz(legendRowPt(chrome, sym, swatchW))} Tf 0 0 0 rg '
-          '${_n(originX + swatchW + 6)} ${_n(y)} Td '
-          '(${_pdfText(sym)}) Tj ET');
+      for (var k = 0; k < wrap.lines.length; k++) {
+        cs.writeln('BT /F1 ${_fsz(wrap.pt)} Tf 0 0 0 rg '
+            '${_n(originX + swatchW + 6)} '
+            '${_n(y - k * kLegendWrapLinePt)} Td '
+            '(${_pdfText(wrap.lines[k])}) Tj ET');
+      }
     }
-    originY += symbolRows * _kLegendSymbolRowH;
+    originY = symTop;
+  }
+  final svcLines = [
+    for (final s in chrome.legendServices)
+      legendRowLines(chrome, chrome.legendServiceText(s), swatchW),
+  ];
+  var svcTop = originY;
+  for (final l in svcLines) {
+    svcTop += _legendRowHeight(rowH, l.lines.length);
   }
   // Title above the rows.
-  final titleY = originY + chrome.legendServices.length * rowH + 4;
+  final titleY = svcTop + 4;
   // Consultant-draft round G — the legend heading on the lettering ladder's
   // sub-title rung (3.5 mm; was 9 pt).
   cs.writeln('BT /F1 ${_n(kLetterSubtitlePt)} Tf 0 0 0 rg '
       '${_n(originX)} ${_n(titleY)} Td (${_pdfText(chrome.legendHeading)}) Tj ET');
   cs.writeln(pdfLineWidthOp(kLwBranchMm)); // round B: legend swatches
-  var y = originY + (chrome.legendServices.length - 1) * rowH;
-  for (final s in chrome.legendServices) {
+  var svcRowTop = svcTop;
+  for (var si = 0; si < chrome.legendServices.length; si++) {
+    final s = chrome.legendServices[si];
+    final wrap = svcLines[si];
+    svcRowTop -= _legendRowHeight(rowH, wrap.lines.length);
+    final y = svcRowTop + (wrap.lines.length - 1) * kLegendWrapLinePt;
     final (r, g, b) = serviceChromeColor(s);
     cs.writeln('${_n(r)} ${_n(g)} ${_n(b)} RG');
     // Round 17 (drafting-visual-3-5) — the swatch carries the service's OWN
@@ -854,11 +941,12 @@ String pdfLegend(
           '${_n(y + 3 - 0.36 * kLegendInlineCodePt)} Td '
           '(${_pdfText(code)}) Tj ET');
     }
-    final svc = chrome.legendServiceText(s);
-    cs.writeln('BT /F1 ${_fsz(legendRowPt(chrome, svc, swatchW))} Tf 0 0 0 rg '
-        '${_n(originX + swatchW + 6)} ${_n(y)} Td '
-        '(${_pdfText(svc)}) Tj ET');
-    y -= rowH;
+    for (var k = 0; k < wrap.lines.length; k++) {
+      cs.writeln('BT /F1 ${_fsz(wrap.pt)} Tf 0 0 0 rg '
+          '${_n(originX + swatchW + 6)} '
+          '${_n(y - k * kLegendWrapLinePt)} Td '
+          '(${_pdfText(wrap.lines[k])}) Tj ET');
+    }
   }
   return cs.toString();
 }
@@ -1421,6 +1509,109 @@ const double kSheetStripW = kPdfTitleBlockWidth;
 /// right-hand strip.
 const double kSheetStripGap = 8.0;
 
+/// Consultant-draft round N-7 — the radius (points) of an issued sheet's
+/// north arrow.
+const double kIssuedNorthArrowR = 16.0;
+
+/// Round N-7 — the clear inset (points) between the north arrow's
+/// any-bearing box ([pdfNorthArrowBox]) and the strip's left edge / the
+/// frame's top line.
+const double kIssuedNorthArrowInset = 2.0;
+
+/// Consultant-draft round N-7 (2026-11-28) — the anchors of an issued
+/// sheet's right-hand strip (PDF only; the plan and electrical-layout DXFs
+/// keep their chrome round the drawing extent). The ONE layout both
+/// `_planSheetFit` (plan_pdf_export.dart) and the electrical layout PDF read,
+/// so a plan and an electrical layout of the same page put the north arrow,
+/// the scale bar and the legend at the same points.
+///
+/// - [strip]: the strip, the frame's right-hand [kSheetStripW] points, full
+///   frame height.
+/// - [viewport]: the frame left of the strip and its [kSheetStripGap].
+/// - [northAt] / [northR] / [northBox]: the north arrow at the strip's TOP
+///   LEFT, its any-bearing box ([pdfNorthArrowBox]) inside the strip and the
+///   frame by [kIssuedNorthArrowInset] (before round N-7 it stood 18 pt off
+///   the frame's right line, its box 14 pt past the frame).
+/// - [scaleBarAt]: the scale bar's centre / base, above the title block.
+/// - [legendOrigin]: the legend's bottom-left (rows grow upwards).
+///
+/// Pure.
+({
+  LabelBox strip,
+  LabelBox viewport,
+  ({double x, double y}) northAt,
+  double northR,
+  LabelBox northBox,
+  ({double x, double y}) scaleBarAt,
+  ({double x, double y}) legendOrigin,
+}) issuedStripLayout({
+  required double pageW,
+  required double pageH,
+  required double margin,
+  required double blockH,
+}) {
+  final stripX0 = pageW - margin - kSheetStripW;
+  const r = kIssuedNorthArrowR;
+  // The box reaches r + 16 from the centre at any bearing.
+  const reach = r + 7 + 9;
+  final northAt = (
+    x: stripX0 + reach + kIssuedNorthArrowInset,
+    y: pageH - margin - reach - kIssuedNorthArrowInset,
+  );
+  return (
+    strip: (
+      minX: stripX0,
+      minY: margin,
+      maxX: pageW - margin,
+      maxY: pageH - margin,
+    ),
+    viewport: (
+      minX: margin,
+      minY: margin,
+      maxX: stripX0 - kSheetStripGap,
+      maxY: pageH - margin,
+    ),
+    northAt: northAt,
+    northR: r,
+    northBox: pdfNorthArrowBox(cx: northAt.x, cy: northAt.y, r: r),
+    scaleBarAt: (x: stripX0 + kSheetStripW / 2 - 10, y: margin + blockH + 18),
+    legendOrigin: (
+      x: stripX0 + kLegendFrameInset,
+      y: margin + blockH + 30 + 10,
+    ),
+  );
+}
+
+/// Round N-7 — the strip room (points) a pipe-key table may take on an
+/// issued sheet laid out by [layout]: between [legendTop] (the legend box's
+/// top; the title block's top, [margin] + [blockH], with no legend) + 8 and
+/// the north arrow's box − 6, the strip's left edge to 2 pt inside the
+/// frame. Null when that is 40 pt or less. Pure.
+LabelBox? issuedStripKeyRoom(
+  ({
+    LabelBox strip,
+    LabelBox viewport,
+    ({double x, double y}) northAt,
+    double northR,
+    LabelBox northBox,
+    ({double x, double y}) scaleBarAt,
+    ({double x, double y}) legendOrigin,
+  }) layout, {
+  required double margin,
+  required double blockH,
+  double? legendTop,
+}) {
+  final top = layout.northBox.minY - 6;
+  final bottom = (legendTop ?? margin + blockH) + 8;
+  if (top - bottom <= 40) return null;
+  return (
+    minX: layout.strip.minX,
+    minY: bottom,
+    maxX: layout.strip.maxX - 2,
+    maxY: top,
+  );
+}
+
 /// Round L fix 2 (2026-11-28) — the clear margin (points; 7.5 paper mm,
 /// three annotation text heights) an issued plan / electrical layout keeps
 /// between its fitted extent (node positions, background) and the viewport
@@ -1511,18 +1702,24 @@ LabelBox? pdfLegendBox(
   // Round C — the wider swatch column with inline codes ([pdfLegend]).
   final sw = inlineCodes ? kLegendSwatchInlinePt : _kLegendSwatchPt;
   var w = helveticaTextWidth(chrome.legendHeading, kLetterSubtitlePt);
+  // Round N-7 — the rows as [pdfLegend] draws them ([legendRowLines]).
+  var rowsH = 0.0;
   for (final s in chrome.legendServices) {
-    final t = chrome.legendServiceText(s);
-    w = math.max(
-        w, sw + 6 + helveticaTextWidth(t, legendRowPt(chrome, t, sw)));
+    final wrap = legendRowLines(chrome, chrome.legendServiceText(s), sw);
+    for (final l in wrap.lines) {
+      w = math.max(w, sw + 6 + helveticaTextWidth(l, wrap.pt));
+    }
+    rowsH += _legendRowHeight(12.0, wrap.lines.length);
   }
   for (final t in notes) {
     w = math.max(w, helveticaTextWidth(t, 7));
   }
   for (var i = 0; i < symbolRows; i++) {
-    final t = chrome.legendSymbolRowText(i);
-    w = math.max(
-        w, sw + 6 + helveticaTextWidth(t, legendRowPt(chrome, t, sw)));
+    final wrap = legendRowLines(chrome, chrome.legendSymbolRowText(i), sw);
+    for (final l in wrap.lines) {
+      w = math.max(w, sw + 6 + helveticaTextWidth(l, wrap.pt));
+    }
+    rowsH += _legendRowHeight(_kLegendSymbolRowH, wrap.lines.length);
   }
   return (
     minX: originX - 2,
@@ -1530,12 +1727,7 @@ LabelBox? pdfLegendBox(
     maxX: originX + w + 2,
     // the 9 pt title's cap + clearance, plus the note rows (Round 33) and
     // the symbol rows (Round 34)
-    maxY: originY +
-        notes.length * _kLegendNoteRowH +
-        symbolRows * _kLegendSymbolRowH +
-        n * 12.0 +
-        4 +
-        11,
+    maxY: originY + notes.length * _kLegendNoteRowH + rowsH + 4 + 11,
   );
 }
 

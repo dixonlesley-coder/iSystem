@@ -141,6 +141,11 @@ TX1_CALLOUTS = [
 SF1_STRIP_W = 190.0
 SF1_STRIP_GAP = 8.0
 SF1_MIN_FILL = 0.45
+# Consultant-draft round N-7 — NA1: the issued north arrow's radius and the
+# reach of its any-bearing box (`kIssuedNorthArrowR`, `pdfNorthArrowBox`:
+# the tip, the 'N' offset and its glyph), points.
+NA1_R = 16.0
+NA1_REACH = NA1_R + 7 + 9
 # Round O — the least printed height of a generated room name (BG2-e): the
 # 2.5 mm annotation height of `report/lettering.dart`, MEASURED on the issued
 # strokes (a hair of tolerance for the 2-decimal coordinates), and the least
@@ -3829,6 +3834,99 @@ def run_building(root, b):
                 emit('FM1', 'PASS' if gap >= FM1_MIN_MM else 'FAIL', lab,
                      f'linework {gap:.1f} mm from the frame / strip '
                      f'(>= {FM1_MIN_MM:.0f} mm)')
+
+    # NA1 / LG1 (consultant-draft round N-7, PDF only) — on every issued
+    # plan and electrical layout (the SF1 pages) the north arrow stands in
+    # the right-hand strip: its ANY-bearing box (the shaft's centre, reach
+    # NA1_REACH: the tip, the 'N' offset and its glyph, `pdfNorthArrowBox`)
+    # is inside the frame and the strip. LG1: no glyph of the strip below
+    # the LEGEND heading (legend rows, notes, scale bar, title block)
+    # crosses the strip's left edge or the frame (a run = glyphs on one
+    # baseline, gaps < 6 pt).
+    lines += ['', '## NA1 - the north arrow inside the frame and the strip; '
+              'LG1 - no legend glyph across the strip or the frame']
+    for pdf in sf_pdfs:
+        lab = short(stem_of(pdf), project)
+        with pdfplumber.open(pdf) as doc:
+            pg = doc.pages[0]
+            vp = _plan_viewport(pg)
+            if vp is None:
+                emit('NA1', 'N-A', lab, 'no sheet frame')
+                continue
+            fx0, fy0, fx1, fy1, vx1 = vp
+            sx0 = fx1 - SF1_STRIP_W
+            # The arrow: a lone 9 pt 'N' (no glyph within 12 pt) and the
+            # black shaft of length 2 r with an end within r of it.
+            chars = pg.chars
+            arrows = []
+            for ch in chars:
+                if ch['text'] != 'N' or abs(true_size(ch) - 9) > 0.3:
+                    continue
+                cx = (ch['x0'] + ch['x1']) / 2
+                cy = (ch['top'] + ch['bottom']) / 2
+                if any(o is not ch and
+                       abs((o['x0'] + o['x1']) / 2 - cx) < 12 and
+                       abs((o['top'] + o['bottom']) / 2 - cy) < 12
+                       for o in chars):
+                    continue
+                for (x1, y1, x2, y2, w, col) in _page_lines(pg):
+                    ln = math.hypot(x2 - x1, y2 - y1)
+                    if abs(ln - 2 * NA1_R) > 0.5:
+                        continue
+                    if min(math.hypot(x1 - cx, y1 - cy),
+                           math.hypot(x2 - cx, y2 - cy)) < NA1_R:
+                        arrows.append(((x1 + x2) / 2, (y1 + y2) / 2))
+                        break
+            if not arrows:
+                emit('NA1', 'FAIL', lab, 'no north arrow found')
+            else:
+                bad = []
+                for (ax, ay) in arrows:
+                    bx0, bx1 = ax - NA1_REACH, ax + NA1_REACH
+                    by0, by1 = ay - NA1_REACH, ay + NA1_REACH
+                    if bx0 < sx0 - 0.5 or bx1 > fx1 + 0.5 or \
+                            by0 < fy0 - 0.5 or by1 > fy1 + 0.5:
+                        bad.append(f'box x {bx0:.1f}-{bx1:.1f} y {by0:.1f}-'
+                                   f'{by1:.1f} (strip {sx0:.1f}-{fx1:.1f}, '
+                                   f'frame top {fy0:.1f})')
+                emit('NA1', 'FAIL' if bad else 'PASS', lab,
+                     '; '.join(bad) if bad else
+                     f'{len(arrows)} arrow(s) inside the strip and frame')
+            heads = [w for w in pg.extract_words()
+                     if w['text'] in ('LEGEND', 'LEGENDA') and
+                     w['x0'] >= sx0 - 1]
+            if not heads:
+                emit('LG1', 'N-A', lab, 'no strip legend')
+                continue
+            top = min(h['top'] for h in heads) - 1
+            rows = defaultdict(list)
+            for ch in chars:
+                if ch['top'] < top or not ch['text'].strip():
+                    continue
+                rows[(round(ch['top'], 0), tuple(
+                    round(v, 3) for v in ch['matrix'][:4]))].append(ch)
+            bad, runs = [], 0
+            for _, chs in rows.items():
+                chs.sort(key=lambda c: c['x0'])
+                run = []
+                for ch in chs + [None]:
+                    if ch is not None and (not run or
+                                           ch['x0'] - run[-1]['x1'] <= 6):
+                        run.append(ch)
+                        continue
+                    if run and run[-1]['x1'] > sx0:
+                        runs += 1
+                        r0, r1 = run[0]['x0'], max(c['x1'] for c in run)
+                        if r0 < sx0 - 0.5 or r1 > fx1 + 0.5:
+                            bad.append(''.join(c['text'] for c in run))
+                    run = [ch] if ch is not None else []
+            if bad:
+                emit('LG1', 'FAIL', lab, f'{len(bad)} strip line(s) cross '
+                     'the strip or the frame: ' + '; '.join(
+                         f'"{b[:60]}"' for b in bad[:3]))
+            else:
+                emit('LG1', 'PASS', lab, f'{runs} strip line(s) inside the '
+                     'strip and frame')
 
     # U1 (consultant-draft round E) — no issued sheet prints a placement
     # to-do list: an unplaced panel / load is a typed design issue

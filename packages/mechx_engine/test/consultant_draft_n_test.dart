@@ -25,6 +25,7 @@
 // N-4b: a bilingual title block prints the Indonesian row labels; every
 // Indonesian label fits the label cell, the block height is the same in
 // three languages.
+import 'dart:convert';
 import 'dart:math' as math;
 
 import 'package:mechx_engine/electrical/advanced_study.dart';
@@ -51,6 +52,7 @@ import 'package:mechx_engine/report/plan_annotation_layout.dart'
     show planBentPipeElevationLabels, planOverlapWarning;
 import 'package:mechx_engine/report/plan_detail_sheet.dart'
     show planDetailTypicalName;
+import 'package:mechx_engine/report/plan_pdf_export.dart' show planToPdf;
 import 'package:mechx_engine/report/plan_symbols.dart'
     show equipmentNodeTags, issuedRunCentrelineLabels, runCentrelineLabels;
 import 'package:mechx_engine/report/report_strings.dart';
@@ -1081,6 +1083,173 @@ void main() {
       expect(layoutScale(2500), 200);
       // 1000 px = 20 m: 66.4 -> 1 : 100 (unchanged).
       expect(layoutScale(1000), 100);
+    });
+  });
+
+  group('N-7 the issued strip', () {
+    // A3 landscape (points) and the issued frame margin.
+    const pageW = 1190.55, pageH = 841.89, margin = 48.0;
+    const stripX0 = pageW - margin - kSheetStripW; // 952.55
+
+    test('the north arrow box is inside the strip and the frame', () {
+      for (final (w, h) in [(pageW, pageH), (2383.94, 1683.78)]) {
+        final l = issuedStripLayout(
+            pageW: w, pageH: h, margin: margin, blockH: 150);
+        final x0 = w - margin - kSheetStripW;
+        // reach = r + 7 + 9 = 16 + 16 = 32; the centre is reach + 2 in from
+        // the strip's left edge and the frame's top line:
+        //   cx = x0 + 34, cy = h - 48 - 34.
+        expect(l.northR, 16);
+        expect(l.northAt.x, closeTo(x0 + 34, 1e-9));
+        expect(l.northAt.y, closeTo(h - margin - 34, 1e-9));
+        expect(l.northBox,
+            pdfNorthArrowBox(cx: l.northAt.x, cy: l.northAt.y, r: 16));
+        expect(l.northBox.minX, closeTo(x0 + 2, 1e-9));
+        expect(l.northBox.maxX, lessThan(w - margin));
+        expect(l.northBox.maxY, closeTo(h - margin - 2, 1e-9));
+        expect(l.strip, (minX: x0, minY: margin, maxX: w - margin, maxY: h - margin));
+        expect(l.viewport.maxX, x0 - kSheetStripGap);
+        // The scale bar and legend anchors of round H, unchanged.
+        expect(l.scaleBarAt, (x: x0 + kSheetStripW / 2 - 10, y: margin + 150 + 18));
+        expect(l.legendOrigin, (x: x0 + kLegendFrameInset, y: margin + 150 + 40));
+      }
+    });
+
+    test('the key room runs from the legend top + 8 to the arrow box - 6', () {
+      final l = issuedStripLayout(
+          pageW: pageW, pageH: pageH, margin: margin, blockH: 150);
+      final room = issuedStripKeyRoom(l,
+          margin: margin, blockH: 150, legendTop: 400)!;
+      // top = (841.89 - 48 - 66) - 6 = 721.89; bottom = 400 + 8.
+      expect(room.maxY, closeTo(721.89, 1e-9));
+      expect(room.minY, 408);
+      expect(room.minX, stripX0);
+      expect(room.maxX, pageW - margin - 2);
+      // No legend: from the title block's top (48 + 150) + 8.
+      expect(issuedStripKeyRoom(l, margin: margin, blockH: 150)!.minY, 206);
+      // 40 pt or less of room: none.
+      expect(
+          issuedStripKeyRoom(l, margin: margin, blockH: 150, legendTop: 675),
+          isNull);
+    });
+
+    test('a plan and an electrical layout draw the arrow and legend alike', () {
+      const chrome = DrawingChrome(
+          drawingNumber: 'M-101',
+          legendServices: [ServiceType.coldWater],
+          issuedLayout: true);
+      const net = Network(nodes: [
+        NetNode(id: 'a', sheetId: 's', x: 0, y: 0, floorIndex: 0),
+        NetNode(id: 'b', sheetId: 's', x: 300, y: 200, floorIndex: 0),
+      ], edges: [
+        NetEdge(
+            id: 'e', fromId: 'a', toId: 'b', service: ServiceType.coldWater),
+      ]);
+      final plan = latin1.decode(planToPdf(
+          net: net,
+          sizing: const {},
+          edgeLengths: const {'e': Length(3.6)},
+          sheetId: 's',
+          floorIndex: 0,
+          projectName: 'P',
+          sheetName: 'Lantai 1',
+          dateString: '2026-11-28',
+          chrome: chrome,
+          metersPerPixel: 0.01));
+      final data = buildElectricalPlanData(
+        project: const ElectricalProject(panels: [
+          ElectricalPanel(
+              id: 'p',
+              name: 'PP-1',
+              tag: 'PP-1',
+              layoutPos:
+                  LayoutPos(sheetId: 's', floorIndex: 0, x: 100, y: 100)),
+        ]),
+        result: null,
+        sheetId: 's',
+        floorIndex: 0,
+      );
+      final elec = latin1.decode(electricalPlanToPdf(
+          data: data,
+          projectName: 'P',
+          sheetName: 'Lantai 1',
+          dateString: '2026-11-28',
+          chrome: chrome,
+          metersPerPixel: 0.01));
+      ({double x, double y}) at(String pdf, String text) {
+        final m = RegExp(r'(-?[0-9.]+) (-?[0-9.]+) Td \(' +
+                RegExp.escape(text) +
+                r'\) Tj')
+            .firstMatch(pdf)!;
+        return (x: double.parse(m.group(1)!), y: double.parse(m.group(2)!));
+      }
+
+      final n1 = at(plan, 'N'), n2 = at(elec, 'N');
+      // The 'N' prints at the tip + 7 (bearing 0), offset (-3, -3):
+      //   (cx - 3, cy + 23 - 3) = (952.55 + 31, 841.89 - 82 + 20).
+      expect(n1.x, closeTo(stripX0 + 31, 0.01));
+      expect(n1.y, closeTo(pageH - margin - 34 + 20, 0.01));
+      expect(n2.x, closeTo(n1.x, 0.01));
+      expect(n2.y, closeTo(n1.y, 0.01));
+      final l1 = at(plan, 'LEGENDA / LEGEND'),
+          l2 = at(elec, 'LEGENDA / LEGEND');
+      expect(l1.x, closeTo(stripX0 + kLegendFrameInset, 0.01));
+      expect(l2.x, closeTo(l1.x, 0.01));
+    });
+
+    test('a legend row that overruns at 7 pt wraps after its " / "', () {
+      // A custom row name (printed as given) in the bilingual form.
+      const long = 'Pelepas udara otomatis dan katup bola / '
+          'Automatic air release valve with ball valve';
+      DrawingChrome c(String? name) => DrawingChrome(
+          drawingNumber: 'M-101',
+          issuedLayout: true,
+          legendServices: const [ServiceType.coldWater],
+          legendSymbols: const [NodeComponent.airVent],
+          legendSymbolNames: name == null ? null : [name]);
+      final short = c(null), wide = c(long);
+      // A row that fits is one line at its round-H size.
+      final one = legendRowLines(short, short.legendSymbolRowText(0), 34);
+      expect(one.lines, [short.legendSymbolRowText(0)]);
+      expect(one.pt,
+          legendRowPt(short, short.legendSymbolRowText(0), 34));
+      // The long bilingual row breaks after the slash; every line fits the
+      // strip room 190 - 2 x 8 - 34 - 6 = 134 pt at the row size >= 7 pt.
+      final text = wide.legendSymbolRowText(0);
+      expect(text, contains(' / '));
+      final w = legendRowLines(wide, text, 34);
+      expect(w.lines.length, greaterThan(1));
+      expect(w.lines.first, endsWith(' /'));
+      expect(w.pt, greaterThanOrEqualTo(7));
+      for (final l in w.lines) {
+        expect(helveticaTextWidth(l, w.pt), lessThanOrEqualTo(134 + 1e-6));
+      }
+      expect(w.lines.join(' '), text);
+      // The box grows 8 pt per extra line and holds every drawn line.
+      final b1 = pdfLegendBox(short,
+          originX: stripX0 + 8, originY: 300, inlineCodes: true)!;
+      final b2 = pdfLegendBox(wide,
+          originX: stripX0 + 8, originY: 300, inlineCodes: true)!;
+      expect(b2.maxY - b1.maxY, closeTo(8.0 * (w.lines.length - 1), 1e-9));
+      final ops = pdfLegend(wide,
+          originX: stripX0 + 8, originY: 300, inlineCodes: true);
+      for (final m in RegExp(r'BT /F1 ([0-9.]+) Tf 0 0 0 rg ([0-9.]+) '
+              r'([0-9.]+) Td \((.*?)\) Tj ET')
+          .allMatches(ops)) {
+        final x = double.parse(m.group(2)!);
+        final y = double.parse(m.group(3)!);
+        expect(x, greaterThanOrEqualTo(stripX0));
+        expect(x + helveticaTextWidth(m.group(4)!, double.parse(m.group(1)!)),
+            lessThanOrEqualTo(pageW - margin));
+        expect(y, inInclusiveRange(b2.minY, b2.maxY));
+      }
+      // Off an issued sheet: one line at 8 pt, as before.
+      const legacy = DrawingChrome(
+          drawingNumber: 'M-101',
+          legendSymbols: [NodeComponent.airVent],
+          legendSymbolNames: [long]);
+      expect(legendRowLines(legacy, legacy.legendSymbolRowText(0), 18).lines,
+          hasLength(1));
     });
   });
 }

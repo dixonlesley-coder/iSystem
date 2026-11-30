@@ -447,6 +447,11 @@ other plan and layout keeps its scale (apartment Lantai 1 / 6 / 12 and tower
 Lantai 30 plans stay 1 : 200, tower Lantai 16 plan 1 : 250); the file set,
 the detail sheets and every page count are unchanged.
 
+Round N-7 (2026-11-28, the issued strip from one helper; measured): every
+scale, page count, file and DXF unchanged; the north arrow moved to the
+strip's top left (inside the frame) and the electrical layout legend 2 pt
+right; no legend row wraps and no key table moved on any reference sheet.
+
 The core (stairs, lifts) is drawn on every sheet but the tower's Lantai 16
 (house 2 / 2, shophouse 3 / 3, office 4 / 4, apartment 12 / 12, tower
 29 / 30 — pinned in `reference_arch_background_test.dart` test 13).

@@ -1419,11 +1419,17 @@ Uint8List _electricalPlanPdf({
   // arrow, the device legend and the corner notes (laid out first, in
   // columns that never run into the title-block band).
   final strip = fit.strip;
-  final stripX0 = pageW - margin - kSheetStripW;
+  // Consultant-draft round N-7 — the strip's anchors from the ONE
+  // [issuedStripLayout] the plan sheet reads (north arrow at the strip's
+  // top left, scale bar, legend).
+  final stripLayout = strip
+      ? issuedStripLayout(
+          pageW: pageW, pageH: pageH, margin: margin, blockH: fit.blockH)
+      : null;
   final frameArea = (
     minX: margin + 2,
     minY: pageH - margin - availH - fit.gridPad,
-    maxX: strip ? stripX0 - kSheetStripGap : pageW - margin - 2,
+    maxX: stripLayout?.viewport.maxX ?? pageW - margin - 2,
     maxY: pageH - margin - 2,
   );
   final notesTop = pageH - margin - (hasChrome ? 14.0 : 30.0);
@@ -1442,12 +1448,13 @@ Uint8List _electricalPlanPdf({
         maxY: margin + 72,
       ),
     if (hasChrome)
-      (
-        minX: pageW - margin - 44,
-        minY: pageH - margin - 70,
-        maxX: pageW - margin,
-        maxY: pageH - margin,
-      ),
+      stripLayout?.northBox ??
+          (
+            minX: pageW - margin - 44,
+            minY: pageH - margin - 70,
+            maxX: pageW - margin,
+            maxY: pageH - margin,
+          ),
     // The overlap warning's line (it is stamped only after the layout has
     // counted the overlaps, so its band is reserved whether or not it prints).
     (
@@ -1595,9 +1602,9 @@ Uint8List _electricalPlanPdf({
   if (legendRows.isNotEmpty) {
     // Round H — on an issued layout the legend stacks in the right-hand
     // strip above the scale bar and the title block.
-    final lx = strip ? stripX0 + 6 : margin + 6;
-    var ly = strip
-        ? margin + fit.blockH + 40 + 13.0 * (legendRows.length - 1)
+    final lx = stripLayout?.legendOrigin.x ?? margin + 6;
+    var ly = stripLayout != null
+        ? stripLayout.legendOrigin.y + 13.0 * (legendRows.length - 1)
         : margin + 44;
     cs.writeln('BT /F1 9 Tf 0 0 0 rg '
         '${_n(lx)} ${_n(ly + 14)} Td '
@@ -1630,20 +1637,18 @@ Uint8List _electricalPlanPdf({
             titleTextOverride: blockTitle,
             dateTextOverride: blockDate)
         .ops);
-    cs.write(pdfNorthArrow(chrome,
-        cx: pageW - margin - 18, cy: pageH - margin - 40));
+    final northAt = stripLayout?.northAt ??
+        (x: pageW - margin - 18, y: pageH - margin - 40);
+    cs.write(pdfNorthArrow(chrome, cx: northAt.x, cy: northAt.y));
   }
   if (pointsPerMeter != null) {
     // drafting-9: on a framed (chrome) sheet the bar sits kScaleBarFrameInset
     // above the frame line so its figures print INSIDE the frame.
     cs.write(pdfScaleBarReal(
         pointsPerMeter: pointsPerMeter,
-        centerX: strip ? stripX0 + kSheetStripW / 2 - 10 : pageW / 2,
-        baseY: strip
-            ? margin + fit.blockH + 18
-            : hasChrome
-                ? margin + kScaleBarFrameInset
-                : margin));
+        centerX: stripLayout?.scaleBarAt.x ?? pageW / 2,
+        baseY: stripLayout?.scaleBarAt.y ??
+            (hasChrome ? margin + kScaleBarFrameInset : margin)));
   }
 
   // Round O fix — the background, cut away under every symbol, tag and
