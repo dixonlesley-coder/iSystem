@@ -9,6 +9,8 @@
 /// rule 5 — one solve, generated renders).
 library;
 
+import 'drawing_strings.dart';
+
 /// Stroke weight buckets (mapped to real widths by each renderer).
 enum SldWeight { thin, medium, thick }
 
@@ -222,12 +224,17 @@ class SldSheet {
 /// Fix round F3 (2026-11-13) — the stamp fires only when the size it PRINTS
 /// (one decimal) is strictly below [minPt]: a page fitted to 6.9995 pt reads
 /// "7.0 pt", which is the floor, never "7.0 pt (< 7 pt)".
-String? sldLegibilityWarning(double? pt, {double minPt = 7}) =>
+///
+/// Round N-4 — in the sheet's [language] (`ID / EN` on a bilingual set).
+String? sldLegibilityWarning(double? pt,
+        {double minPt = 7,
+        DrawingLanguage language = kDefaultDrawingLanguage}) =>
     pt == null || !sldPrintsBelowMinPt(pt, minPt: minPt)
-    ? null
-    : 'PERHATIAN: label tercetak ${pt.toStringAsFixed(1)} pt (< ${minPt.toStringAsFixed(0)} pt) / '
-        'labels print below ${minPt.toStringAsFixed(0)} pt - gunakan kertas lebih besar '
-        'atau pecah lembar / use a larger sheet or split';
+        ? null
+        : DrawingStrings(language).stamp(DwgText.warnBelowMinPt, {
+            'pt': pt.toStringAsFixed(1),
+            'min': minPt.toStringAsFixed(0),
+          });
 
 /// Fix round F3 (2026-11-13) — true when [pt], rounded to the one decimal
 /// [sldLegibilityWarning] prints, is strictly below [minPt]. The one test

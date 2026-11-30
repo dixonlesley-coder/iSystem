@@ -1151,7 +1151,8 @@ String _professionalDxf({
   }
 
   // Round 24 — the overlap warning (same text as the PDF), above the extent.
-  final overlapNote = planOverlapWarning(ann.overlapCount);
+  final overlapNote = planOverlapWarning(ann.overlapCount,
+      language: chrome?.language ?? kDefaultDrawingLanguage);
   if (overlapNote != null) {
     g(0, 'TEXT');
     g(8, kDxfLayerAnno);

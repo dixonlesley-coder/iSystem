@@ -77,30 +77,6 @@ cover_sheet | Ukuran pipa / duct / kabel nominal; konfirmasi dengan jadwal peral
 cover_sheet | VAV terminal box
 cover_sheet | Volume control damper
 cover_sheet | Water meter
-drawing_chrome | Cold water
-drawing_chrome | Dash dot _ . _ .
-drawing_chrome | Dashed __ __ __
-drawing_chrome | Drainage
-drawing_chrome | Exhaust
-drawing_chrome | Hot water
-drawing_chrome | Hydrant
-drawing_chrome | Rainwater
-drawing_chrome | Return air
-drawing_chrome | SCALE{}
-drawing_chrome | Sheet {}
-drawing_chrome | Solid line
-drawing_chrome | Sprinkler
-drawing_chrome | Supply air
-drawing_chrome | Vent
-electrical_pdf_export | Sheet {} of {}
-electrical_plan_export | Cable
-electrical_plan_export | Feeder {} (lembar lain)
-electrical_plan_export | Kabel
-electrical_plan_export | Panel {} (belum ditempatkan)
-electrical_plan_export | Untitled project
-electrical_plan_export | dari
-electrical_plan_export | {} beban belum ditempatkan (panel di lembar ini)
-electrical_plan_export | {} beban belum ditempatkan (panel tanpa lembar)
 equipment_schedule | Air-handling (AHU / FCU / AC)
 equipment_schedule | Battery, PV & inverters
 equipment_schedule | Capacitor bank
@@ -173,19 +149,3 @@ general_notes | Ukuran kabel dan proteksi sesuai diagram satu garis dan jadwal p
 general_notes | Ukuran pipa buangan tidak boleh mengecil searah aliran.
 general_notes | Values marked unverified in the calculation report shall be confirmed before construction.
 general_notes | {legend}
-plan_annotation_layout |  drop 
-plan_annotation_layout | PERHATIAN: {} label bertumpuk / labels overlap - cetak skala lebih besar, kertas lebih besar, atau pecah lembar
-plan_detail_sheet | TIPIKAL - Lantai {}
-plan_detail_sheet | TIPIKAL - {}
-plan_symbols |  drop {} m
-plan_symbols | bathtub
-plan_symbols | floor drain
-plan_symbols | hose bibb
-plan_symbols | hose reel
-plan_symbols | hydrant box
-plan_symbols | kitchen sink
-plan_symbols | lavatory
-plan_symbols | shower
-plan_symbols | urinal
-plan_symbols | water closet
-sld_sheet | PERHATIAN: label tercetak {} pt (< {} pt) / labels print below {} pt - gunakan kertas lebih besar atau pecah lembar / use a larger sheet or split

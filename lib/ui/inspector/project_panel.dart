@@ -39,7 +39,7 @@ import 'package:mechx_engine/report/plan_symbols.dart'
         fixturePlanTags,
         planLegendFixtureSymbols,
         planLegendSymbolRows,
-        planEdgeElevationLabels,
+        issuedRunCentrelineLabels,
         planSheetNotes;
 import 'package:mechx_engine/report/report_blocks.dart';
 import 'package:mechx_engine/standards/custom_fixture.dart' show CustomFixture;
@@ -1869,7 +1869,8 @@ DrawingChrome issuableChrome(
   // per-DN drain-fall rule.
   final project = ref.read(projectControllerProvider);
   final floors = project.building.floors;
-  final hasCl = planEdgeElevationLabels(net, project.building,
+  final hasCl = issuedRunCentrelineLabels(net, project.building,
+          language: ref.read(documentControlProvider).drawingLanguage,
           mounting: ref.read(mountingProvider))
       .keys
       .any((id) {
@@ -2127,6 +2128,9 @@ class IssuedPlanSet {
   /// How many detail sheets earlier plans issue (the plan's first k - 1).
   final Map<String, int> detailSheetsBefore;
 
+  /// Round N-4 — the set's drawing language (the TIPIKAL word).
+  final DrawingLanguage language;
+
   const IssuedPlanSet({
     required this.base,
     required this.today,
@@ -2138,12 +2142,15 @@ class IssuedPlanSet {
     required this.typicalFloors,
     required this.detailCount,
     required this.detailSheetsBefore,
+    this.language = kDefaultDrawingLanguage,
   });
 
   /// The detail sheet name: the plan's own floor, or the typical floors.
   String detailSheetName(String sheetId, String name) {
     final fl = typicalFloors[sheetId];
-    return fl == null || fl.length < 2 ? name : planDetailTypicalName(fl);
+    return fl == null || fl.length < 2
+        ? name
+        : planDetailTypicalName(fl, language: language);
   }
 }
 
@@ -2200,7 +2207,9 @@ Future<IssuedPlanSet> buildIssuedPlanSet(
         edgeTags: tags0);
     final elev0 = planBentPipeElevationLabels(
         net: net0,
-        labels: planEdgeElevationLabels(net0, project.building,
+        // Round N-4 — the issued plan's drop word in the drawing language.
+        labels: issuedRunCentrelineLabels(net0, project.building,
+            language: ref.read(documentControlProvider).drawingLanguage,
             mounting: ref.read(mountingProvider)),
         edgeLengths: projectEdgeLengths(net0, project),
         sizing: sizing0,
@@ -2366,6 +2375,7 @@ Future<IssuedPlanSet> buildIssuedPlanSet(
     typicalFloors: typicalFloors,
     detailCount: detailCount,
     detailSheetsBefore: before,
+    language: ref.read(documentControlProvider).drawingLanguage,
   );
 }
 
@@ -2419,9 +2429,10 @@ IssuedPlanSheetFiles issuedPlanSheetFiles(
   // (a bent pipe prints the label of the whole pipe).
   final elevationLabels = planBentPipeElevationLabels(
     net: net,
-    labels: planEdgeElevationLabels(
+    labels: issuedRunCentrelineLabels(
       net,
       project.building,
+      language: ref.read(documentControlProvider).drawingLanguage,
       mounting: ref.read(mountingProvider),
     ),
     edgeLengths: legLengths,
@@ -3221,6 +3232,7 @@ Future<bool> writeSubmittalPackageToDir(
       // electrical denah beside each mechanical plan. Written only when the
       // sheet actually has placed electrical items (else no file, honestly).
       final ePlan = buildElectricalPlanData(
+        language: ref.read(documentControlProvider).drawingLanguage,
         project: ref.read(electricalProjectProvider),
         result: ref.read(electricalResultProvider),
         sheetId: sheet.id,

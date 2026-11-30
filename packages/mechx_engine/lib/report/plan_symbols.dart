@@ -2596,11 +2596,30 @@ Length planSettingOutElevation(
 /// storey, cannot be set out on this floor (e.g. a roof tank drawn on a lower
 /// sheet, an explicit plant datum on another level), so it is OMITTED rather
 /// than printed. Pure.
+///
+/// Round N-4 — the canvas / legacy labels (English `drop`); an issued plan
+/// reads [issuedRunCentrelineLabels] in its drawing language.
 Map<String, String> runCentrelineLabels(
   Network net,
   BuildingLevels building, {
   MountingHeights mounting = const MountingHeights(),
-}) {
+}) =>
+    _centrelineLabels(net, building, mounting,
+        const DrawingStrings(DrawingLanguage.english));
+
+/// Round N-4 — [runCentrelineLabels] for an ISSUED plan: the same figures,
+/// the drop word in [language] (`turun 1.20 m` on an Indonesian or
+/// bilingual set). Required language: every issued call site states it.
+Map<String, String> issuedRunCentrelineLabels(
+  Network net,
+  BuildingLevels building, {
+  required DrawingLanguage language,
+  MountingHeights mounting = const MountingHeights(),
+}) =>
+    _centrelineLabels(net, building, mounting, DrawingStrings(language));
+
+Map<String, String> _centrelineLabels(Network net, BuildingLevels building,
+    MountingHeights mounting, DrawingStrings strings) {
   final out = <String, String>{};
   if (building.levelCount == 0) return out;
   const eps = 0.005; // half the printed 0.01 m resolution
@@ -2639,7 +2658,9 @@ Map<String, String> runCentrelineLabels(
       continue;
     }
     final sign = aboveFfl >= 0 ? '+' : '-';
-    final drop = leg > 0 ? ' drop ${leg.toStringAsFixed(2)} m' : '';
+    final drop = leg > 0
+        ? ' ${strings.note(DwgText.tagDrop, {'m': leg.toStringAsFixed(2)})}'
+        : '';
     out[e.id] = 'CL $sign${aboveFfl.abs().toStringAsFixed(2)}$drop';
   }
   return out;

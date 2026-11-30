@@ -195,7 +195,7 @@ void main() {
     expect(s, contains('(SCALE)'));
     expect(s, contains('(NTS @ A3)'));
     expect(s, contains('(SHEET)'));
-    expect(s, contains('(1 of 1)'));
+    expect(s, contains('(1 dari 1)')); // Round N-4: bilingual
   });
 
   test('an explicit chrome.scaleText wins over the NTS default', () {

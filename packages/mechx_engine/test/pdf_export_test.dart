@@ -110,7 +110,7 @@ void main() {
     expect(s, contains(r'(Ground Floor \(cold\)) Tj'));
     expect(s, contains('(M-101) Tj'));
     expect(s, contains('(Rev. A) Tj'));
-    expect(s, contains('(1 of 4) Tj')); // the SHEET row value
+    expect(s, contains('(1 dari 4) Tj')); // the SHEET row value (N-4)
     expect(s, contains('(LEGENDA / LEGEND) Tj'));
     expect(s, contains('(N) Tj'));
     // A3: uncalibrated ⇒ the SCALE row reads NTS and NO divided bar prints —

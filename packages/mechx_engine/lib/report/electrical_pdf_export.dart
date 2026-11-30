@@ -509,7 +509,10 @@ String _sldPageContent({
     if (sheetIndexOverride != null || sheetTotalOverride != null) {
       final i = sheetIndexOverride ?? 1;
       final t = sheetTotalOverride ?? i;
-      counter = 'Sheet $i of $t';
+      // Round N-4 — the table's counter (a chrome-less sheet: English).
+      final t0 = _fallbackStrings(chrome);
+      counter = t0.note(DwgText.sheetLine,
+          {'c': t0.note(DwgText.tbSheetOf, {'i': '$i', 'n': '$t'})});
     }
     if (counter != null) {
       cs.writeln('BT /F1 8 Tf 0.30 0.30 0.30 rg '
@@ -520,7 +523,8 @@ String _sldPageContent({
   // Round 29 (drawings-3-1) — a sheet whose builder could only place some
   // tags fused into others says so (top-left, inside the frame), like the
   // plan pipeline, instead of being issued as if clean.
-  final overlapNote = planOverlapWarning(sheet.overlapCount);
+  final overlapNote = planOverlapWarning(sheet.overlapCount,
+      language: chrome?.language ?? kDefaultDrawingLanguage);
   if (overlapNote != null) {
     cs.writeln('BT /F1 8 Tf 0.75 0.10 0.10 rg '
         '${_n(_margin + 6)} ${_n(_pageH - _margin - 12)} Td '
@@ -528,7 +532,9 @@ String _sldPageContent({
   }
   // Round 43 — a page its pagination could not bring to the plotted floor.
   final legNote =
-      sldLegibilityWarning(sheet.belowMinLabelPt, minPt: kMinPlotLabelPt);
+      sldLegibilityWarning(sheet.belowMinLabelPt,
+          minPt: kMinPlotLabelPt,
+          language: chrome?.language ?? kDefaultDrawingLanguage);
   if (legNote != null) {
     cs.writeln('BT /F1 8 Tf 0.75 0.10 0.10 rg '
         '${_n(_margin + 6)} ${_n(_pageH - _margin - (overlapNote != null ? 24 : 12))} Td '

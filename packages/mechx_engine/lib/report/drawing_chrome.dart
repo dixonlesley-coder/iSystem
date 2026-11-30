@@ -258,11 +258,15 @@ class DrawingChrome {
       revisions.isEmpty;
 
   /// The "X of Y" sheet counter text, or null when neither part is set.
+  /// Round N-4 — in this chrome's [language] (`3 dari 12`; a bilingual
+  /// block prints the Indonesian, like every other row value): the ONE
+  /// spelling the PDF and the three DXF title blocks print.
   String? get sheetCounter {
     if (sheetIndex == null && sheetTotal == null) return null;
     final i = sheetIndex ?? 1;
     final t = sheetTotal ?? i;
-    return '$i of $t';
+    return DrawingStrings(language)
+        .note(DwgText.tbSheetOf, {'i': '$i', 'n': '$t'});
   }
 
   static const Object _keep = Object();
@@ -600,21 +604,6 @@ enum PaperSize {
   /// Short sheet label the snapped-scale text names (`A3` / `A2` / `A1`).
   final String label;
 }
-
-/// Engine-side service display name (mirrors `calc_report` `_service`; the UI's
-/// `serviceLabel` lives in the Flutter layer and can't be imported here).
-String serviceChromeLabel(ServiceType s) => switch (s) {
-      ServiceType.coldWater => 'Cold water',
-      ServiceType.hotWater => 'Hot water',
-      ServiceType.drainage => 'Drainage',
-      ServiceType.vent => 'Vent',
-      ServiceType.rainwater => 'Rainwater',
-      ServiceType.duct => 'Supply air',
-      ServiceType.returnAir => 'Return air',
-      ServiceType.exhaust => 'Exhaust',
-      ServiceType.fireSprinkler => 'Sprinkler',
-      ServiceType.fireHydrant => 'Hydrant',
-    };
 
 /// Per-service stroke colour as RGB in 0..1 — the single source shared by the
 /// PDF exporters (via `_serviceColor` in `pdf_export` / `plan_pdf_export`) so a
@@ -1709,7 +1698,9 @@ String dxfChrome(
   final titleLines = <String>[
     if (chrome.drawingNumber != null) chrome.drawingNumber!,
     if (chrome.revisionNumber != null) chrome.revisionNumber!,
-    if (chrome.sheetCounter != null) 'Sheet ${chrome.sheetCounter}',
+    if (chrome.sheetCounter != null)
+      DrawingStrings(chrome.language)
+          .note(DwgText.sheetLine, {'c': chrome.sheetCounter!}),
   ];
   var ty = maxY + u * 3;
   for (final line in titleLines) {
@@ -1779,7 +1770,8 @@ String dxfChrome(
       b,
       1,
       _dxfText(
-          'SCALE${chrome.scaleBarLabel != null ? '  ${chrome.scaleBarLabel}' : ''}'));
+          '${DrawingStrings(chrome.language).titleBlockLabel(DwgText.tbScale)}'
+          '${chrome.scaleBarLabel != null ? '  ${chrome.scaleBarLabel}' : ''}'));
 
   // North arrow — a LINE shaft + an 'N' on layer 'north', at the drawing's
   // bottom-RIGHT, rotated by the bearing. World Y is y-up here.

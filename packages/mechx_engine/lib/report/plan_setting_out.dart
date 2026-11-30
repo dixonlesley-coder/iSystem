@@ -77,6 +77,12 @@ const double kPlanDimFigureGapFactor = 0.3;
 /// measured along the dimension line.
 const double kPlanDimTickClearMm = 1.0;
 
+/// Round N-4 fix — the descender band (in em of the 9 pt plan tag) a
+/// setting-out dimension or extension line keeps clear of every placed tag
+/// (Helvetica's descender is about 0.21 em; the pre-check reads glyphs
+/// from 0.12 em below the baseline).
+const double kPlanDimTagDescenderEm = 0.15;
+
 /// Round K fix — a dimension line keeps this far (paper mm) from every
 /// PARALLEL grid line, run and earlier dimension line; closer, the two read
 /// as one doubled line.
@@ -991,6 +997,12 @@ int _nearestAxisIndex(List<GridAxis> axes, double pos) {
         v0: -0.05 * pt,
         v1: 0.05 * pt,
         ownRunId: ownRunId,
+        // Round N-4 fix — a dimension / extension line keeps a tag's
+        // descender band ([kPlanDimTagDescenderEm] of the 9 pt tag) clear:
+        // the placed label quads stop at the baseline, so a line could graze
+        // the foot of a glyph (an Indonesian 'turun' tag ran its 'm' onto a
+        // window dimension).
+        textMargin: kPlanDimTagDescenderEm * kLetterPlanTagPt * pt,
         gridBlocks: false);
   }
 

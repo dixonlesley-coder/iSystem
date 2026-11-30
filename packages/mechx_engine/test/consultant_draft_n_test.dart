@@ -16,20 +16,35 @@
 // drawing language; the riser function words stay tokens; page counts and
 // the printed legibility do not depend on the language; the pump-set
 // captions name movers and tanks as M-601 does.
+//
+// N-4: the plan's centreline drop word, the typical detail name, the
+// overlap / legibility stamps, the sheet counter (one spelling for the PDF
+// and the three DXF title blocks) and the electrical layout's riser verbs
+// and placement list follow the drawing language.
 import 'dart:math' as math;
 
 import 'package:mechx_engine/electrical/advanced_study.dart';
 import 'package:mechx_engine/electrical/cable_family.dart';
 import 'package:mechx_engine/electrical/compute.dart';
 import 'package:mechx_engine/electrical/fault.dart';
+import 'package:mechx_engine/electrical/geo_length.dart';
+import 'package:mechx_engine/electrical/load_kind.dart';
+import 'package:mechx_engine/electrical/model.dart';
 import 'package:mechx_engine/electrical/panel_results.dart';
+import 'package:mechx_engine/geometry/building.dart';
 import 'package:mechx_engine/network/network.dart';
 import 'package:mechx_engine/report/drawing_chrome.dart';
 import 'package:mechx_engine/report/electrical_pagination.dart';
 import 'package:mechx_engine/report/electrical_pdf_export.dart';
+import 'package:mechx_engine/report/electrical_plan_export.dart';
 import 'package:mechx_engine/report/electrical_sld_drawing.dart';
 import 'package:mechx_engine/report/mechanical_sld_drawing.dart';
-import 'package:mechx_engine/report/plan_symbols.dart' show equipmentNodeTags;
+import 'package:mechx_engine/report/plan_annotation_layout.dart'
+    show planBentPipeElevationLabels, planOverlapWarning;
+import 'package:mechx_engine/report/plan_detail_sheet.dart'
+    show planDetailTypicalName;
+import 'package:mechx_engine/report/plan_symbols.dart'
+    show equipmentNodeTags, issuedRunCentrelineLabels, runCentrelineLabels;
 import 'package:mechx_engine/report/report_strings.dart';
 import 'package:mechx_engine/report/riser_pagination.dart';
 import 'package:mechx_engine/report/riser_tags.dart';
@@ -648,5 +663,169 @@ void main() {
         });
       });
     }
+  });
+
+  group('N-4 plan tags, stamps, counter, electrical layout', () {
+    test('issued centreline labels: the same figures, the drop word in the '
+        'language', () {
+      var drops = 0;
+      for (final MapEntry(key: name, value: build) in {
+        'house': house.buildHouse,
+        'office': office.buildOffice,
+        'tower': tower.buildTower,
+      }.entries) {
+        final b = build();
+        final canvas = runCentrelineLabels(b.network, b.building);
+        drops += canvas.values.where((v) => v.contains(' drop ')).length;
+        final en = issuedRunCentrelineLabels(b.network, b.building,
+            language: DrawingLanguage.english);
+        final id = issuedRunCentrelineLabels(b.network, b.building,
+            language: DrawingLanguage.indonesian);
+        final bi = issuedRunCentrelineLabels(b.network, b.building,
+            language: DrawingLanguage.bilingual);
+        // The canvas keeps English; an English issued plan reads the same.
+        expect(en, canvas, reason: name);
+        expect(id.keys.toSet(), en.keys.toSet(), reason: name);
+        expect(bi, id, reason: name);
+        for (final k in en.keys) {
+          expect(id[k], en[k]!.replaceAll(' drop ', ' turun '),
+              reason: '$name $k');
+          expect(id[k]!.contains('drop'), isFalse, reason: '$name $k');
+        }
+      }
+      // Not vacuous: the reference buildings print drop clauses.
+      expect(drops, greaterThan(0));
+    });
+
+    test('a bent pipe merges its legs with an Indonesian drop clause', () {
+      expect(DrawingStrings.dropClauseIndex('CL +3.20 drop 1.20 m'), 8);
+      expect(DrawingStrings.dropClauseIndex('CL +3.20 turun 1.20 m'), 8);
+      expect(DrawingStrings.dropClauseIndex('CL +3.20'), -1);
+      // The merge reads the drop clause in either language: the same edges
+      // merge to the same label shape.
+      final b = tower.buildTower();
+      final lengths = {
+        for (final e in b.network.edges)
+          e.id: edgeLength(e, b.network,
+              calibrationBySheet: b.calibrations, building: b.building),
+      };
+      Map<String, String> merged(DrawingLanguage l) =>
+          planBentPipeElevationLabels(
+              net: b.network,
+              labels: issuedRunCentrelineLabels(b.network, b.building,
+                  language: l),
+              edgeLengths: lengths);
+      final en = merged(DrawingLanguage.english);
+      final id = merged(DrawingLanguage.indonesian);
+      expect(id.keys.toSet(), en.keys.toSet());
+      for (final k in en.keys) {
+        expect(id[k], en[k]!.replaceAll(' drop ', ' turun '), reason: k);
+      }
+    });
+
+    test('the typical detail name: TIPIKAL / TYPICAL, the floor word kept',
+        () {
+      const floors = ['Lantai 2', 'Lantai 3', 'Lantai 4', 'Lantai 7'];
+      expect(planDetailTypicalName(floors), 'TIPIKAL - Lantai 2..4, 7');
+      expect(planDetailTypicalName(floors, language: DrawingLanguage.english),
+          'TYPICAL - Lantai 2..4, 7');
+      expect(
+          planDetailTypicalName(const ['Level 2', 'Level 3'],
+              language: DrawingLanguage.english),
+          'TYPICAL - Level 2..3');
+      expect(planDetailTypicalName(const ['GF', 'L1']), 'TIPIKAL - GF, L1');
+    });
+
+    test('stamps: ID / EN on a bilingual set, one language otherwise', () {
+      final bi = planOverlapWarning(3)!;
+      final id = planOverlapWarning(3, language: DrawingLanguage.indonesian)!;
+      final en = planOverlapWarning(3, language: DrawingLanguage.english)!;
+      expect(bi, '$id / $en');
+      expect(id, startsWith('PERHATIAN: 3 label bertumpuk'));
+      expect(en, startsWith('WARNING: 3 labels overlap'));
+      expect(id.contains('WARNING'), isFalse);
+      expect(en.contains('PERHATIAN'), isFalse);
+      expect(planOverlapWarning(0), isNull);
+      final lb = sldLegibilityWarning(6.4)!;
+      final li = sldLegibilityWarning(6.4, language: DrawingLanguage.indonesian)!;
+      final le = sldLegibilityWarning(6.4, language: DrawingLanguage.english)!;
+      expect(lb, '$li / $le');
+      expect(li, contains('6.4 pt (< 7 pt)'));
+      expect(le, contains('6.4 pt (< 7 pt)'));
+      expect(sldLegibilityWarning(7.0), isNull);
+    });
+
+    test('the sheet counter is the SHEET row value in the chrome language',
+        () {
+      for (final (l, want) in [
+        (DrawingLanguage.bilingual, '3 dari 12'),
+        (DrawingLanguage.indonesian, '3 dari 12'),
+        (DrawingLanguage.english, '3 of 12'),
+      ]) {
+        final chrome =
+            DrawingChrome(sheetIndex: 3, sheetTotal: 12, language: l);
+        expect(chrome.sheetCounter, want, reason: '$l');
+        // The ONE row model the PDF and the three DXF writers print.
+        final rows = titleBlockRows(chrome, 'P', null);
+        expect(rows.firstWhere((r) => r.$1 == 'SHEET').$2, want,
+            reason: '$l');
+      }
+    });
+
+    test('the electrical layout riser verbs and placement list', () {
+      LayoutPos at(double x, double y, {String s = 's0', int f = 0}) =>
+          LayoutPos(sheetId: s, floorIndex: f, x: x, y: y);
+      final project = ElectricalProject(id: 'p', name: 'P', panels: [
+        ElectricalPanel(
+          id: 'MDP',
+          name: 'MDP',
+          tag: 'MDP',
+          layoutPos: at(100, 100),
+          circuits: const [
+            ElectricalCircuit(
+                id: 'f2',
+                name: 'Feeder LP-2',
+                loadKind: LoadKind.feeder,
+                feedsPanelId: 'LP2'),
+            ElectricalCircuit(
+                id: 'u1', name: 'Socket', loadKind: LoadKind.socket,
+                loadW: 1000),
+          ],
+        ),
+        ElectricalPanel(
+          id: 'LP2',
+          name: 'LP-2',
+          tag: 'LP-2',
+          sourceType: PanelSource.feeder,
+          fedByCircuitId: 'f2',
+          layoutPos: at(100, 100, s: 's1', f: 1),
+        ),
+      ]);
+      const building =
+          BuildingLevels([Floor('Lantai 1', Length(4)), Floor('Lantai 2', Length(4))]);
+      ElectricalPlanData data(String sheet, int floor, DrawingLanguage l) =>
+          buildElectricalPlanData(
+              project: project,
+              sheetId: sheet,
+              floorIndex: floor,
+              building: building,
+              language: l);
+      for (final (l, to, from) in [
+        (DrawingLanguage.english, 'to LP-2', 'from MDP'),
+        (DrawingLanguage.indonesian, 'ke LP-2', 'dari MDP'),
+        (DrawingLanguage.bilingual, 'ke LP-2', 'dari MDP'),
+      ]) {
+        final down = data('s0', 0, l);
+        final up = data('s1', 1, l);
+        expect(down.risers.map((r) => r.text),
+            contains(startsWith(to)), reason: '$l');
+        expect(up.risers.map((r) => r.text),
+            contains(startsWith(from)), reason: '$l');
+      }
+      expect(data('s0', 0, DrawingLanguage.english).unplaced,
+          contains('1 loads not placed (board on this sheet)'));
+      expect(data('s0', 0, DrawingLanguage.bilingual).unplaced,
+          contains('1 beban belum ditempatkan (panel di lembar ini)'));
+    });
   });
 }

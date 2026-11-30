@@ -562,7 +562,8 @@ SldSheet _emitSldPage(
 
   // Round 29 (drawings-3-1) — the overlap warning above the drawing when the
   // builder could only place some tags fused into others.
-  final overlapNote = planOverlapWarning(sheetResolved.overlapCount);
+  final overlapNote = planOverlapWarning(sheetResolved.overlapCount,
+      language: chrome?.language ?? kDefaultDrawingLanguage);
   if (overlapNote != null) {
     d.text(
         layers.frame, sheetResolved.minX, sheetResolved.minY - 16, overlapNote,
@@ -570,7 +571,8 @@ SldSheet _emitSldPage(
   }
   // Round 43 — the page-legibility warning (see [SldSheet.belowMinLabelPt]).
   final legNote = sldLegibilityWarning(sheetResolved.belowMinLabelPt,
-      minPt: kMinPlotLabelPt);
+      minPt: kMinPlotLabelPt,
+      language: chrome?.language ?? kDefaultDrawingLanguage);
   if (legNote != null) {
     d.text(layers.frame, sheetResolved.minX,
         sheetResolved.minY - (overlapNote != null ? 28 : 16), legNote,

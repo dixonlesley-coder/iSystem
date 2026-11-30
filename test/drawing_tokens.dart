@@ -72,8 +72,13 @@ Map<String, Object?> drawingTokensFor(DrawingLanguage language,
       tb(DwgText.tbRevDate),
       tb(DwgText.tbRevDescription),
     ],
-    // `DrawingChrome.sheetCounter` (a literal until round N-4).
-    'sheetCounter': '{i} of {n}',
+    // `DrawingChrome.sheetCounter` (round N-4: the table's counter).
+    'sheetCounter': t.note(DwgText.tbSheetOf, {'i': '{i}', 'n': '{n}'}),
+    // Round N-4 — the typical detail sheet's word and note lead.
+    'typical': t.note(DwgText.detailTypicalName, {'floors': ''})
+        .split(' ')
+        .first,
+    'typicalNote': '${t.note(DwgText.noteTypical).split('n = ').first}n = ',
     // Round N-2 — the E-201 incomer line's lead word, the genset's backed
     // share and the SLD-family words the pre-check matches, all from the
     // drawing string table.

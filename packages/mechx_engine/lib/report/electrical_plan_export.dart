@@ -220,7 +220,10 @@ ElectricalPlanData buildElectricalPlanData({
   Map<String, ScaleCalibration> calibrations = const {},
   BuildingLevels? building,
   bool listUnhomedUnplaced = true,
+  DrawingLanguage language = kDefaultDrawingLanguage,
 }) {
+  // Round N-4 — the riser verbs and the placement list in [language].
+  final strings = DrawingStrings(language);
   final panelById = {for (final p in project.panels) p.id: p};
   bool onSheet(LayoutPos? pos) =>
       pos != null && pos.sheetId == sheetId && pos.floorIndex == floorIndex;
@@ -291,12 +294,13 @@ ElectricalPlanData buildElectricalPlanData({
   // (`resolveCircuitLengthDetailed`) measures on (the feeding board's sheet
   // scale), so the 'ke' mark on the parent's layout and the 'dari' mark on
   // the child's print one figure for one cable.
-  void offSheetRiser(LayoutPos here, LayoutPos? there, String verb,
+  void offSheetRiser(LayoutPos here, LayoutPos? there, DwgText verb,
       String otherTag, bool essential,
       {required LayoutPos? from, required LayoutPos? to}) {
     final where = there != null ? ' (${floorName(there.floorIndex)})' : '';
     final len = (from != null && to != null) ? routeLabel(from, to) : null;
-    final text = '$verb $otherTag$where${len != null ? ' - $len' : ''}';
+    final text = '${strings.note(verb, {'board': otherTag})}$where'
+        '${len != null ? ' - $len' : ''}';
     risers.add(ElectricalPlanRiser(
       x: here.x,
       y: here.y,
@@ -353,10 +357,11 @@ ElectricalPlanData buildElectricalPlanData({
             essential: routeEss,
           ));
         } else if (onSheet(pos) && target != null && tpos != null) {
-          offSheetRiser(pos!, tpos, 'ke', tagOf(target), routeEss,
+          offSheetRiser(pos!, tpos, DwgText.elPlanTo, tagOf(target), routeEss,
               from: pos, to: tpos);
         } else if (onSheet(tpos) && target != null) {
-          offSheetRiser(tpos!, pos, 'dari', tag, routeEss, from: pos, to: tpos);
+          offSheetRiser(tpos!, pos, DwgText.elPlanFrom, tag, routeEss,
+              from: pos, to: tpos);
         }
         continue;
       }
@@ -398,12 +403,14 @@ ElectricalPlanData buildElectricalPlanData({
   }
 
   final unplaced = <String>[
-    for (final name in unplacedPanels) 'Panel $name (belum ditempatkan)',
+    for (final name in unplacedPanels)
+      strings.note(DwgText.elPlanUnplacedPanel, {'name': name}),
     if (unplacedLoads > 0)
-      '$unplacedLoads beban belum ditempatkan (panel di lembar ini)',
+      strings.note(DwgText.elPlanUnplacedLoadsHere, {'n': '$unplacedLoads'}),
     if (unhomedLoads > 0)
-      '$unhomedLoads beban belum ditempatkan (panel tanpa lembar)',
-    for (final f in offSheetFeeders) 'Feeder $f (lembar lain)',
+      strings.note(DwgText.elPlanUnplacedLoadsNowhere, {'n': '$unhomedLoads'}),
+    for (final f in offSheetFeeders)
+      strings.note(DwgText.elPlanFeederOtherSheet, {'name': f}),
   ];
 
   return ElectricalPlanData(
@@ -823,10 +830,10 @@ enum ElectricalPlanLegendRow {
 
   /// Consultant-draft round G — the (Indonesian, English) row name.
   String get id => symbol == null
-      ? 'Kabel'
+      ? kDrawingText[DwgText.elPlanCable]!.$1
       : kDrawingElectricalSymbolNames[symbol!.code]!.$1;
   String get en => symbol == null
-      ? 'Cable'
+      ? kDrawingText[DwgText.elPlanCable]!.$2
       : kDrawingElectricalSymbolNames[symbol!.code]!.$2;
 
   /// The row name in the default drawing language.
@@ -1571,7 +1578,8 @@ Uint8List _electricalPlanPdf({
 
   // Round 24 — the overlap warning when labels had to overprint (top-left,
   // below the loose title line). Round E — no unplaced list follows it.
-  final overlapNote = planOverlapWarning(ann.overlapCount);
+  final overlapNote = planOverlapWarning(ann.overlapCount,
+      language: chrome?.language ?? kDefaultDrawingLanguage);
   if (overlapNote != null) {
     cs.writeln('BT /F1 8 Tf 0.75 0.10 0.10 rg '
         '${_n(margin + 4)} ${_n(notesTop)} Td (${_pdfText(overlapNote)}) Tj ET');
@@ -2110,7 +2118,8 @@ String electricalPlanToDxf({
   // drawing extent (DXF has no page). Consultant-draft round E — the
   // unplaced list is no longer printed (a typed design issue instead).
   var noteY = a(-40.0);
-  final overlapNote = planOverlapWarning(ann.overlapCount);
+  final overlapNote = planOverlapWarning(ann.overlapCount,
+      language: chrome?.language ?? kDefaultDrawingLanguage);
   if (overlapNote != null) {
     text(layers.text, 0, noteY, overlapNote, size: a(10), color: 1);
     noteY -= a(16);
@@ -2127,7 +2136,9 @@ String electricalPlanToDxf({
   final rows = _dxfChromeRows(chrome, scaleOverride: scaleText);
   final frameH = rows.isEmpty ? a(96) : a(60.0 + rows.length * 18);
   final frameTop = noteY - a(24) - frameH;
-  final pname = projectName.isNotEmpty ? projectName : 'Untitled project';
+  final pname = projectName.isNotEmpty
+      ? projectName
+      : DrawingStrings(lang).note(DwgText.untitledProject);
   box(layers.frame, 0, frameTop, a(360), frameH);
   // Drawing-review D6 — the PDF title block's PROJECT / TITLE cell labels.
   text(layers.frame, a(8), frameTop + a(10),

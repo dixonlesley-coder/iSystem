@@ -165,7 +165,9 @@ TOK_DEFAULTS = {
     'language': 'bilingual',
     'titleBlock': {k: k for k in TB_LABELS + TB_OPTIONAL},
     'revTable': ['REV', 'DATE', 'DESCRIPTION'],
-    'sheetCounter': '{i} of {n}',
+    'sheetCounter': '{i} dari {n}',
+    'typical': 'TIPIKAL',
+    'typicalNote': 'TIPIKAL: n = ',
     # Round N-2 - the electrical single-line family prints in the set's
     # language (bilingual: Indonesian body text, ID / EN headers).
     'incomer': 'Incoming',
@@ -2021,7 +2023,10 @@ def round6_checks(bdir, project, pages, emit, lines):
         with pdfplumber.open(sched[0]) as doc:
             for i, pg in enumerate(doc.pages, 1):
                 t = pg.extract_text() or ''
-                if re.search(r'Page \d+ of \d+', t) and 'SHEET' in t:
+                # Round N-4 - the report footer in either locale; the
+                # title block's SHEET label in the set's language.
+                if re.search(r'(?:Page|Halaman) \d+ (?:of|dari) \d+', t) \
+                        and tb_label('SHEET') in t:
                     bad6.append(f'p{i} two page counters')
         svc = Counter()
         for l in stext.splitlines():
@@ -2641,7 +2646,8 @@ def run_building(root, b):
         last = sp[-1]
         body = [l.strip() for l in last['text'].splitlines()
                 if l.strip() and not l.strip().startswith(tuple(tb_labels()))
-                and not re.search(r'Page \d+ of \d+$', l.strip())
+                and not re.search(r'(?:Page|Halaman) \d+ (?:of|dari) \d+$',
+                                  l.strip())
                 and not l.strip().startswith(('Tag ', 'CLIENT'))]
         lab = f'{short(st, project)} p{last["page"]}'
         if len(body) < 3:
@@ -2911,7 +2917,7 @@ def run_building(root, b):
         if not re.search(r'-plan-\d+-.+-detail(-\d+)?$', pg['stem']):
             continue
         flat = pg['text'].replace('\n', ' ')
-        if 'TIPIKAL' not in flat:
+        if TOK['typical'] not in flat:
             continue
         lab = f'{short(pg["stem"], project)} p{pg["page"]}'
         lv = sorted(set(re.findall(
@@ -2922,7 +2928,7 @@ def run_building(root, b):
             bad.append('floor-specific tags ' + ', '.join(lv[:5]))
         if re.search(r'FFL [+-]\d', flat):
             bad.append('prints a single floor FFL')
-        if 'TIPIKAL: n = ' not in flat:
+        if TOK['typicalNote'] not in flat:
             bad.append('no TIPIKAL n note')
         emit(14, 'FAIL' if bad else 'PASS', lab,
              '; '.join(bad) if bad else 'tags -Ln + TIPIKAL note, no FFL')

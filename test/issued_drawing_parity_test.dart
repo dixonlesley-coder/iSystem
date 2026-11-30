@@ -41,6 +41,8 @@ import 'package:mechx/ui/schematic/schematic_export.dart'
 import 'package:mechx/ui/shell/issued_sld_drawings.dart'
     show issuedMechanicalRiserHeaders;
 import 'package:mechx_engine/geometry/structural_grid.dart';
+import 'package:mechx_engine/report/drawing_strings.dart'
+    show DrawingStrings, DwgText;
 import 'package:mechx_engine/report/file_names.dart' show safeFileStem;
 
 import 'reference_drawing_loader.dart';
@@ -51,7 +53,9 @@ int _pdfPages(List<int> bytes) =>
 
 /// The DXF's `SHEET i of n` frames: the distinct `i of n` stamps it carries.
 Set<String> _dxfSheetStamps(String dxf) => {
-      for (final m in RegExp(r'^(\d+ of \d+)\r?$', multiLine: true)
+      // Round N-4 — the counter in the set's language (`1 dari 3` on the
+      // default bilingual set, `1 of 3` in English).
+      for (final m in RegExp(r'^(\d+ (?:of|dari) \d+)\r?$', multiLine: true)
           .allMatches(dxf))
         m.group(1)!,
     };
@@ -140,7 +144,11 @@ void main() {
           if (n > 1 && dxf.existsSync()) {
             // One DXF frame per PDF page: stamps '1 of n' .. 'n of n'.
             expect(_dxfSheetStamps(dxf.readAsStringSync()),
-                {for (var i = 1; i <= n; i++) '$i of $n'},
+                {
+                  for (var i = 1; i <= n; i++)
+                    const DrawingStrings()
+                        .note(DwgText.tbSheetOf, {'i': '$i', 'n': '$n'}),
+                },
                 reason: '$suffix: DXF frames vs $n PDF pages');
           }
         }

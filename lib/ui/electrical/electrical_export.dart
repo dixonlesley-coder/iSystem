@@ -96,6 +96,7 @@ List<String> electricalLayoutSheetIds(WidgetRef ref) {
   return [
     for (final s in sheets.sheets)
       if (!buildElectricalPlanData(
+        language: ref.read(documentControlProvider).drawingLanguage,
         project: project,
         result: result,
         sheetId: s.id,
@@ -370,6 +371,7 @@ Future<void> exportElectricalPlanPdf(WidgetRef ref) => runExportGuarded(
         final mech = ref.read(projectControllerProvider);
         final floorIndex = sheets.floorFor(sheet.id, mech.building.levelCount);
         final data = buildElectricalPlanData(
+          language: ref.read(documentControlProvider).drawingLanguage,
           project: project,
           result: result,
           sheetId: sheet.id,
@@ -451,6 +453,7 @@ Future<void> exportElectricalPlanDxf(WidgetRef ref) => runExportGuarded(
         final mech = ref.read(projectControllerProvider);
         final floorIndex = sheets.floorFor(sheet.id, mech.building.levelCount);
         final data = buildElectricalPlanData(
+          language: ref.read(documentControlProvider).drawingLanguage,
           project: project,
           result: result,
           sheetId: sheet.id,

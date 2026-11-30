@@ -196,7 +196,7 @@ void main() {
       // A single-line is schematic: SCALE defaults NTS when no scale is given.
       expect(chromed, contains('SCALE'));
       expect(chromed, contains('\nNTS @ A3\n'));
-      expect(chromed, contains('1 of 1'));
+      expect(chromed, contains('1 dari 1')); // Round N-4: bilingual
     });
   });
 

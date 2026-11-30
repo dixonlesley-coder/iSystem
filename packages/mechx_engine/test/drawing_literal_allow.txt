@@ -138,7 +138,6 @@ equipment_schedule | tag,category,service,duty,size,model_spec,qty\n | CSV colum
 equipment_schedule | tank | report string-table placeholder name
 plan_detail | letter | string-table placeholder name
 plan_detail | sheet | string-table placeholder name
-plan_detail_sheet | ^Lantai (\d+)$ | parser of user floor names
 plan_pdf_export | %%MECHX-UNDERLAY%% | internal marker comment (not printed)
 plan_symbols | A-AREA-IDEN | DXF layer name
 plan_symbols | G-ANNO-GRID | DXF layer name
@@ -178,3 +177,18 @@ mechanical_sld_drawing | PUMP | valve-train glyph token (kPumpSetValveTrain; the
 mechanical_sld_drawing | a system sheet (services) is never also a one-service focus | error message (throw / assert)
 mechanical_sld_drawing | name | placeholder name of a drawing-string entry (DwgText args map key)
 sld_export | iSystem single-line | PDF /Title metadata (not printed)
+plan_symbols | water closet | English side of the fixture-code name pair (kFixturePlanCodeNames; printed through DrawingStrings.fixtureName, the Indonesian side kDrawingFixtureNamesId)
+plan_symbols | urinal | English side of the fixture-code name pair (kFixturePlanCodeNames; printed through DrawingStrings.fixtureName, the Indonesian side kDrawingFixtureNamesId)
+plan_symbols | lavatory | English side of the fixture-code name pair (kFixturePlanCodeNames; printed through DrawingStrings.fixtureName, the Indonesian side kDrawingFixtureNamesId)
+plan_symbols | shower | English side of the fixture-code name pair (kFixturePlanCodeNames; printed through DrawingStrings.fixtureName, the Indonesian side kDrawingFixtureNamesId)
+plan_symbols | bathtub | English side of the fixture-code name pair (kFixturePlanCodeNames; printed through DrawingStrings.fixtureName, the Indonesian side kDrawingFixtureNamesId)
+plan_symbols | kitchen sink | English side of the fixture-code name pair (kFixturePlanCodeNames; printed through DrawingStrings.fixtureName, the Indonesian side kDrawingFixtureNamesId)
+plan_symbols | hose bibb | English side of the fixture-code name pair (kFixturePlanCodeNames; printed through DrawingStrings.fixtureName, the Indonesian side kDrawingFixtureNamesId)
+plan_symbols | floor drain | English side of the fixture-code name pair (kFixturePlanCodeNames; printed through DrawingStrings.fixtureName, the Indonesian side kDrawingFixtureNamesId)
+plan_symbols | hydrant box | English side of the fixture-code name pair (kFixturePlanCodeNames; printed through DrawingStrings.fixtureName, the Indonesian side kDrawingFixtureNamesId)
+plan_symbols | hose reel | English side of the fixture-code name pair (kFixturePlanCodeNames; printed through DrawingStrings.fixtureName, the Indonesian side kDrawingFixtureNamesId)
+plan_detail_sheet | floors | placeholder name of a drawing-string entry (DwgText args map key)
+electrical_plan_export | name | placeholder name of a drawing-string entry (DwgText args map key)
+drawing_chrome | Dash dot _ . _ . | DXF LTYPE description (group 3; not printed on the sheet)
+drawing_chrome | Dashed __ __ __ | DXF LTYPE description (group 3; not printed on the sheet)
+drawing_chrome | Solid line | DXF LTYPE description (group 3; not printed on the sheet)

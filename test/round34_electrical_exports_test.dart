@@ -136,12 +136,13 @@ void main() {
     final s2 = electricalLayoutChrome(ref, 's2');
     final s3 = electricalLayoutChrome(ref, 's3');
     expect(s2.drawingNumber, 'E-101');
-    expect(s2.sheetCounter, '1 of 2');
+    // Round N-4 — the bilingual set's counter is Indonesian.
+    expect(s2.sheetCounter, '1 dari 2');
     expect(s3.drawingNumber, 'E-102');
-    expect(s3.sheetCounter, '2 of 2');
+    expect(s3.sheetCounter, '2 dari 2');
     // A sheet with no electrical content yet takes its rail slot (n + 1).
     final s1 = electricalLayoutChrome(ref, 's1');
     expect(s1.drawingNumber, 'E-101');
-    expect(s1.sheetCounter, '1 of 3');
+    expect(s1.sheetCounter, '1 dari 3');
   });
 }

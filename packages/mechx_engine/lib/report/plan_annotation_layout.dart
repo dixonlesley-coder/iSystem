@@ -558,11 +558,14 @@ List<LabelSegment> planFlowChevronArms(
 
 /// Round 24 — the on-sheet warning a plan exporter prints when [overlapCount]
 /// annotations could not be placed clear (null when there are none). One
-/// text for the PDF and the DXF (bilingual — the issued set is Indonesian).
-String? planOverlapWarning(int overlapCount) => overlapCount <= 0
-    ? null
-    : 'PERHATIAN: $overlapCount label bertumpuk / labels overlap - '
-        'cetak skala lebih besar, kertas lebih besar, atau pecah lembar';
+/// text for the PDF and the DXF. Round N-4 — in the sheet's [language]
+/// (`ID / EN` on a bilingual set, [DrawingStrings.stamp]).
+String? planOverlapWarning(int overlapCount,
+        {DrawingLanguage language = kDefaultDrawingLanguage}) =>
+    overlapCount <= 0
+        ? null
+        : DrawingStrings(language)
+            .stamp(DwgText.warnOverlap, {'n': '$overlapCount'});
 
 /// Round L-6 — the bent pipes a plan TAGS AS ONE: every bend chain
 /// (`runChainOf`) of two or more legs whose legs all have a known length in
@@ -646,13 +649,14 @@ Map<String, String> planBentPipeElevationLabels({
   Map<String, EdgeSizing> sizing = const {},
   Map<String, String>? edgeTags,
 }) {
-  const dropMark = ' drop ';
+  // Round N-4 — the drop clause in either drawing language.
+  int dropAt(String l) => DrawingStrings.dropClauseIndex(l);
   Map<String, String>? out;
   for (final legs in planUniformBentPipes(
       net: net, edgeLengths: edgeLengths, sizing: sizing, edgeTags: edgeTags)) {
     if (!legs.every(labels.containsKey)) continue;
     String base(String l) {
-      final i = l.indexOf(dropMark);
+      final i = dropAt(l);
       return i < 0 ? l : l.substring(0, i);
     }
 
@@ -660,7 +664,7 @@ Map<String, String> planBentPipeElevationLabels({
     if (!legs.every((id) => base(labels[id]!) == first)) continue;
     final dropped = [
       for (final id in legs)
-        if (labels[id]!.contains(dropMark)) labels[id]!,
+        if (dropAt(labels[id]!) >= 0) labels[id]!,
     ];
     if (dropped.length > 1) continue;
     final pipe = dropped.isEmpty ? first : dropped.single;

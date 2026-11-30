@@ -368,6 +368,20 @@ enum DwgText {
   rsLgVtr,
   rsLgRiserTag,
   autoMarkMeaning,
+  // ── Round N-4: counter, plan tags, stamps, electrical layout ──────────────
+  tbSheetOf, // {i} {n}
+  sheetLine, // {c}
+  tagDrop, // {m}
+  detailTypicalName, // {floors}
+  warnOverlap, // {n}
+  warnBelowMinPt, // {pt} {min}
+  elPlanTo, // {board}
+  elPlanFrom, // {board}
+  elPlanCable,
+  elPlanUnplacedPanel, // {name}
+  elPlanUnplacedLoadsHere, // {n}
+  elPlanUnplacedLoadsNowhere, // {n}
+  elPlanFeederOtherSheet, // {name}
 }
 
 /// The (Indonesian, English) pair of every [DwgText]. Placeholders `{name}`
@@ -789,6 +803,30 @@ class DrawingStrings {
     if (language == DrawingLanguage.english) return english;
     return kDrawingDerivedNamesId[english] ??
         (en != null && en != c.label ? english : kDrawingComponentNamesId[c]!);
+  }
+
+  /// Round N-4 — a STAMP (an on-sheet warning): bilingual prints
+  /// `ID / EN` (every reader must see it), else one language. Sentence case
+  /// kept.
+  String stamp(DwgText k, [Map<String, String> args = const {}]) {
+    final (id, en) = pair(k, args);
+    return switch (language) {
+      DrawingLanguage.indonesian => id,
+      DrawingLanguage.english => en,
+      DrawingLanguage.bilingual => '$id / $en',
+    };
+  }
+
+  /// Round N-4 — the index of a centreline label's drop clause (` drop
+  /// 1.20 m` / ` turun 1.20 m`, either language), or -1.
+  static int dropClauseIndex(String label) {
+    final (id, en) = kDrawingText[DwgText.tagDrop]!;
+    var best = -1;
+    for (final w in {id.split(' ').first, en.split(' ').first}) {
+      final i = label.indexOf(' $w ');
+      if (i >= 0 && (best < 0 || i < best)) best = i;
+    }
+    return best;
   }
 
   /// The legend name of [s].

@@ -84,10 +84,27 @@ void main() {
     });
 
     test('sheetCounter renders "X of Y" and tolerates a missing part', () {
-      expect(chrome.sheetCounter, '2 of 5');
+      // Round N-4 — the counter is in the chrome's drawing language: a
+      // bilingual block prints the Indonesian ('dari'), like every value.
+      expect(chrome.sheetCounter, '2 dari 5');
+      expect(chrome.withLanguage(DrawingLanguage.english).sheetCounter,
+          '2 of 5');
+      expect(
+          const DrawingChrome(
+                  sheetIndex: 2,
+                  sheetTotal: 5,
+                  language: DrawingLanguage.indonesian)
+              .sheetCounter,
+          '2 dari 5');
       // index only -> "1 of 1"-style fallback uses the index for the total.
-      expect(const DrawingChrome(sheetIndex: 3).sheetCounter, '3 of 3');
-      expect(const DrawingChrome(sheetTotal: 4).sheetCounter, '1 of 4');
+      expect(
+          const DrawingChrome(sheetIndex: 3, language: DrawingLanguage.english)
+              .sheetCounter,
+          '3 of 3');
+      expect(
+          const DrawingChrome(sheetTotal: 4, language: DrawingLanguage.english)
+              .sheetCounter,
+          '1 of 4');
       expect(const DrawingChrome().sheetCounter, isNull);
     });
 
@@ -418,7 +435,7 @@ void main() {
       // Title-block rows.
       expect(s, contains('(M-101) Tj'));
       expect(s, contains('(Rev. B) Tj'));
-      expect(s, contains('(2 of 5) Tj'));
+      expect(s, contains('(2 dari 5) Tj')); // Round N-4: bilingual counter
       // Consultant-draft round A — NTS names the paper too.
       expect(s, contains('(NTS @ A3) Tj'));
       // Legend.
@@ -498,7 +515,7 @@ void main() {
         dateString: '2026-06-27',
         chrome: chrome,
       ));
-      expect(s, contains('(2 of 5) Tj')); // the SHEET row value
+      expect(s, contains('(2 dari 5) Tj')); // the SHEET row value (N-4)
       expect(s, contains('(M-101) Tj'));
       expect(s, contains('(P) Tj')); // PROJECT row
       expect(s, contains('(GF) Tj')); // TITLE row (from sheetName)
@@ -532,7 +549,7 @@ void main() {
       expect(dxf, contains('north'));
       // Chrome TEXT content.
       expect(dxf, contains('M-101'));
-      expect(dxf, contains('Sheet 2 of 5'));
+      expect(dxf, contains('Lembar 2 dari 5')); // Round N-4: bilingual
       expect(dxf, contains('Air bersih / Cold water'));
       expect(dxf, contains('SCALE  1 : 100'));
       // Still a valid skeleton.
@@ -590,7 +607,7 @@ void main() {
       expect(s, contains('E-201'));
       expect(s, contains('Rev. A'));
       expect(s, contains('(SHEET) Tj'));
-      expect(s, contains('(1 of 3) Tj'));
+      expect(s, contains('(1 dari 3) Tj')); // Round N-4: bilingual
       // The 14 pt TITLE wraps one word a line in the 130 pt cell (drafting-6).
       expect(s, contains('(ELECTRICAL) Tj'));
       expect(s, contains('(SINGLE-LINE) Tj'));

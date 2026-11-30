@@ -1204,17 +1204,22 @@ List<String> planTypicalDetailNotes(List<String> notes,
 
 /// Drawing backlog I-3 (c) — the sheet name of a TYPICAL detail issued once
 /// for the floors [floorNames]: `TIPIKAL - Lantai 2..29` for a consecutive
-/// run of `Lantai N`, else the runs comma-joined (`TIPIKAL - Lantai 2..5,
-/// 7..9`), or the names themselves. Pure.
-String planDetailTypicalName(List<String> floorNames) {
-  final re = RegExp(r'^Lantai (\d+)$');
-  final nums = [
-    for (final f in floorNames) int.tryParse(re.firstMatch(f)?.group(1) ?? '')
-  ];
-  if (nums.isEmpty || nums.any((n) => n == null)) {
-    return 'TIPIKAL - ${floorNames.join(', ')}';
+/// run of `<word> N` floor names sharing one word, else the runs
+/// comma-joined (`TIPIKAL - Lantai 2..5, 7..9`), or the names themselves.
+/// Round N-4 — the TIPIKAL word in [language]; the floor word is the floor
+/// names' own (project data). Pure.
+String planDetailTypicalName(List<String> floorNames,
+    {DrawingLanguage language = kDefaultDrawingLanguage}) {
+  final t = DrawingStrings(language);
+  String named(String floors) =>
+      t.note(DwgText.detailTypicalName, {'floors': floors});
+  final re = RegExp(r'^(\S+) (\d+)$');
+  final ms = [for (final f in floorNames) re.firstMatch(f)];
+  final word = ms.isEmpty || ms.first == null ? null : ms.first!.group(1);
+  if (word == null || ms.any((m) => m == null || m.group(1) != word)) {
+    return named(floorNames.join(', '));
   }
-  final ns = [for (final n in nums) n!]..sort();
+  final ns = [for (final m in ms) int.parse(m!.group(2)!)]..sort();
   final runs = <String>[];
   var a = ns.first, b = ns.first;
   for (final n in ns.skip(1)) {
@@ -1226,5 +1231,5 @@ String planDetailTypicalName(List<String> floorNames) {
     a = b = n;
   }
   runs.add(a == b ? '$a' : '$a..$b');
-  return 'TIPIKAL - Lantai ${runs.join(', ')}';
+  return named('$word ${runs.join(', ')}');
 }
