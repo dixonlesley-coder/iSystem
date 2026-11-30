@@ -9,6 +9,13 @@ import 'package:mechx_engine/geometry/structural_grid.dart' show GridLine;
 import 'package:mechx_engine/network/network.dart';
 import 'package:mechx_engine/report/drawing_strings.dart'
     show DrawingLanguage, kDefaultDrawingLanguage;
+import 'package:mechx_engine/report/typical_details.dart'
+    show
+        TypicalDetail,
+        TypicalDetailMode,
+        typicalDetailModesFromJson,
+        typicalDetailModesToJson,
+        typicalDetailValuesFromJson;
 import 'package:mechx_engine/sizing/fire_sprinkler.dart';
 import 'package:mechx_engine/sizing/network_sizing.dart';
 import 'package:mechx_engine/standards/custom_fixture.dart';
@@ -283,6 +290,12 @@ class DesignSettings {
   final List<String> generalNotes;
   final bool hideDefaultGeneralNotes;
 
+  /// Round P (2026-11-28) — the typical-detail modes (non-auto only) and the
+  /// engineer's values per `<detail>.<letter>`. Additive: written only when
+  /// non-empty; unknown detail tokens / letters are dropped on load.
+  final Map<TypicalDetail, TypicalDetailMode> typicalDetailModes;
+  final Map<String, String> typicalDetailValues;
+
   /// The revision history (date + description), reusing the engine's own
   /// `Revision` value object (`standards/sni.dart`) so this is the one revision
   /// table type in the app, not a duplicate. Defaults to empty — an untouched
@@ -364,6 +377,8 @@ class DesignSettings {
     this.drawingLanguage = kDefaultDrawingLanguage,
     this.generalNotes = const [],
     this.hideDefaultGeneralNotes = false,
+    this.typicalDetailModes = const {},
+    this.typicalDetailValues = const {},
     this.revisions = const [],
     this.savedAssemblies = const [],
     this.acknowledgedIssues = const [],
@@ -435,6 +450,14 @@ class DesignSettings {
         // Consultant-draft round J — additive.
         if (generalNotes.isNotEmpty) 'generalNotes': generalNotes,
         if (hideDefaultGeneralNotes) 'hideDefaultGeneralNotes': true,
+        // Round P — additive.
+        if (typicalDetailModesToJson(typicalDetailModes).isNotEmpty)
+          'typicalDetailModes': typicalDetailModesToJson(typicalDetailModes),
+        if (typicalDetailValues.isNotEmpty)
+          'typicalDetailValues': {
+            for (final k in (typicalDetailValues.keys.toList()..sort()))
+              k: typicalDetailValues[k],
+          },
         if (revisions.isNotEmpty)
           'revisions': [
             for (final r in revisions)
@@ -565,6 +588,10 @@ class DesignSettings {
               if (n is String) n,
         ],
         hideDefaultGeneralNotes: json['hideDefaultGeneralNotes'] == true,
+        typicalDetailModes:
+            typicalDetailModesFromJson(json['typicalDetailModes']),
+        typicalDetailValues:
+            typicalDetailValuesFromJson(json['typicalDetailValues']),
         revisions: _revisionsFromJson(json['revisions']),
         savedAssemblies: _savedAssembliesFromJson(json['savedAssemblies']),
         acknowledgedIssues: _acknowledgedIssuesFromJson(json),

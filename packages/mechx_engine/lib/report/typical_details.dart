@@ -205,6 +205,68 @@ class TypicalDetailOptions {
   }
 }
 
+/// The longest value the engineer may type for one letter (characters): two
+/// lines in the dimension table, so a detail's table never overruns its
+/// caption (held by `consultant_draft_p_test.dart`).
+const int kTypicalDetailValueMaxChars = 32;
+
+/// Whether [letter] is a dimension letter of [d].
+bool isTypicalDetailLetter(TypicalDetail d, String letter) =>
+    kTypicalDetailDefs[d]?.dimensions.any((x) => x.letter == letter) ?? false;
+
+/// [value] as stored: trimmed, inner whitespace runs collapsed, capped at
+/// [kTypicalDetailValueMaxChars]; null when blank.
+String? normalizeTypicalDetailValue(String? value) {
+  final v = value?.trim().replaceAll(RegExp(r'\s+'), ' ') ?? '';
+  if (v.isEmpty) return null;
+  return v.length > kTypicalDetailValueMaxChars
+      ? v.substring(0, kTypicalDetailValueMaxChars).trimRight()
+      : v;
+}
+
+/// The `.mechx` form of [modes]: `{token: mode}` for the non-auto modes,
+/// sorted by token.
+Map<String, String> typicalDetailModesToJson(
+        Map<TypicalDetail, TypicalDetailMode> modes) =>
+    {
+      for (final d in TypicalDetail.values)
+        if ((modes[d] ?? TypicalDetailMode.auto) != TypicalDetailMode.auto)
+          d.storageName: modes[d]!.storageName,
+    };
+
+/// Tolerant read of the stored modes: unknown detail tokens and auto /
+/// unknown modes are dropped (golden rule 7).
+Map<TypicalDetail, TypicalDetailMode> typicalDetailModesFromJson(Object? raw) {
+  final out = <TypicalDetail, TypicalDetailMode>{};
+  if (raw is! Map) return out;
+  for (final e in raw.entries) {
+    final d = TypicalDetail.parse(e.key);
+    final m = TypicalDetailMode.parse(e.value);
+    if (d != null && m != TypicalDetailMode.auto) out[d] = m;
+  }
+  return out;
+}
+
+/// Tolerant read of the stored values `{'<detail>.<letter>': text}`: an
+/// unknown detail token or letter, a non-string or blank value is dropped;
+/// each kept value is normalised ([normalizeTypicalDetailValue]).
+Map<String, String> typicalDetailValuesFromJson(Object? raw) {
+  final out = <String, String>{};
+  if (raw is! Map) return out;
+  for (final e in raw.entries) {
+    final key = e.key;
+    if (key is! String || e.value is! String) continue;
+    final dot = key.indexOf('.');
+    if (dot < 0) continue;
+    final d = TypicalDetail.parse(key.substring(0, dot));
+    final letter = key.substring(dot + 1);
+    if (d == null || !isTypicalDetailLetter(d, letter)) continue;
+    final v = normalizeTypicalDetailValue(e.value as String);
+    if (v != null) out[key] = v;
+  }
+  return out;
+}
+
 // ── Selection ──────────────────────────────────────────────────────────────
 
 bool _isPumpNode(NetNode n) =>
@@ -1023,6 +1085,26 @@ void _panelEarthing(_Art a) {
   a.callout(228, 220, DwgText.tdEarthRod);
 }
 
+/// [text] wrapped to [width] at [size] like `wrapGeneralNote`, a word wider
+/// than the width broken inside itself (an engineer's value may be one long
+/// token).
+List<String> _wrapHard(String text, double width, double size) {
+  final out = <String>[];
+  for (final line in wrapGeneralNote(text, width, size: size)) {
+    var rest = line;
+    while (helveticaTextWidth(rest, size) > width && rest.length > 1) {
+      var n = rest.length - 1;
+      while (n > 1 && helveticaTextWidth(rest.substring(0, n), size) > width) {
+        n--;
+      }
+      out.add(rest.substring(0, n));
+      rest = rest.substring(n);
+    }
+    out.add(rest);
+  }
+  return out;
+}
+
 // ── Page builder ───────────────────────────────────────────────────────────
 
 /// One placed callout: its wrapped lines, first baseline and leader.
@@ -1266,9 +1348,7 @@ List<SldPrim> _cell(TypicalDetail d, int number, TypicalDetailOptions options,
       anno(px, y, pr, y);
       final desc = wrapGeneralNote(t.note(dim.description), wrapW, size: ts);
       final typed = options.valueOf(d, dim.letter);
-      final value = wrapGeneralNote(
-          typed ?? t.callout(DwgText.tdPerSpec), wrapW,
-          size: ts);
+      final value = _wrapHard(typed ?? t.callout(DwgText.tdPerSpec), wrapW, ts);
       label(px + 6, y + 12, dim.letter, ts, bold: true);
       var ly = y + 12;
       for (final l in desc) {

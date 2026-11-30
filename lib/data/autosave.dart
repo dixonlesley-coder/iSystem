@@ -235,6 +235,8 @@ ProjectDocument buildDocument(ProviderReader read) {
       generalNotes: read(documentControlProvider).generalNotes,
       hideDefaultGeneralNotes:
           read(documentControlProvider).hideDefaultGeneralNotes,
+      typicalDetailModes: read(documentControlProvider).typicalDetailModes,
+      typicalDetailValues: read(documentControlProvider).typicalDetailValues,
       revisions: read(documentControlProvider).revisions,
       // Acknowledged advisories + their I4 audit metadata (H1 + I4) round-trip
       // with the project.
@@ -420,6 +422,8 @@ void applyDocument(ProviderReader read, ProjectDocument doc) {
     drawingLanguage: s.drawingLanguage,
     generalNotes: s.generalNotes,
     hideDefaultGeneralNotes: s.hideDefaultGeneralNotes,
+    typicalDetailModes: s.typicalDetailModes,
+    typicalDetailValues: s.typicalDetailValues,
     revisions: s.revisions,
   ));
   // Restore acknowledged advisories + their I4 audit metadata (H1 + I4; absent

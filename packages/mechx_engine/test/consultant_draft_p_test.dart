@@ -686,4 +686,62 @@ void main() {
       expect(pdf, isNot(contains(pdfLineWidthOp(kLwMainMm))));
     });
   });
+
+  group('P3 — stored choices', () {
+    test('values: trimmed, collapsed, capped; unknown keys dropped', () {
+      expect(normalizeTypicalDetailValue('  max  2,0   m '), 'max 2,0 m');
+      expect(normalizeTypicalDetailValue('   '), isNull);
+      expect(normalizeTypicalDetailValue(null), isNull);
+      expect(normalizeTypicalDetailValue('x' * 60)!.length,
+          kTypicalDetailValueMaxChars);
+      expect(
+          typicalDetailValuesFromJson({
+            'pipeHanger.S': ' 2 m ',
+            'pipeHanger.Q': 'unknown letter',
+            'ductHanger.S': 'unknown detail',
+            'panelEarthing.R': 3,
+            'sleeveFireStop.A': '  ',
+            'nodot': 'x',
+          }),
+          {'pipeHanger.S': '2 m'});
+      expect(typicalDetailValuesFromJson(null), isEmpty);
+      expect(typicalDetailValuesFromJson('bad'), isEmpty);
+    });
+
+    test('modes: only non-auto stored; unknown tokens dropped', () {
+      final modes = {
+        TypicalDetail.pumpSet: TypicalDetailMode.never,
+        TypicalDetail.pipeHanger: TypicalDetailMode.auto,
+        TypicalDetail.hydrantBox: TypicalDetailMode.always,
+      };
+      final json = typicalDetailModesToJson(modes);
+      expect(json, {'pumpSet': 'never', 'hydrantBox': 'always'});
+      expect(typicalDetailModesFromJson(json), {
+        TypicalDetail.pumpSet: TypicalDetailMode.never,
+        TypicalDetail.hydrantBox: TypicalDetailMode.always,
+      });
+      expect(
+          typicalDetailModesFromJson(
+              {'ductHanger': 'never', 'pumpSet': 'bogus', 3: 'never'}),
+          isEmpty);
+    });
+
+    test('the longest values still fit every table in three languages', () {
+      final long = 'W' * kTypicalDetailValueMaxChars;
+      final values = {
+        for (final def in kTypicalDetailDefs.values)
+          for (final dim in def.dimensions)
+            typicalDetailValueKey(def.id, dim.letter):
+                normalizeTypicalDetailValue('$long $long')!,
+      };
+      for (final sheet in TypicalDetailSheet.values) {
+        for (final lang in DrawingLanguage.values) {
+          for (final pg in pagesOf(sheet, lang,
+              options: TypicalDetailOptions(values: values))) {
+            expect(layoutDefects(pg), isEmpty, reason: '$sheet $lang');
+          }
+        }
+      }
+    });
+  });
 }

@@ -20,6 +20,14 @@ import 'package:mechx_engine/report/drawing_chrome.dart'
         DrawingChrome,
         DrawingLanguage,
         kDefaultDrawingLanguage;
+import 'package:mechx_engine/report/typical_details.dart'
+    show
+        TypicalDetail,
+        TypicalDetailMode,
+        TypicalDetailOptions,
+        isTypicalDetailLetter,
+        normalizeTypicalDetailValue,
+        typicalDetailValueKey;
 import 'package:mechx_engine/standards/sni.dart' show Revision;
 
 import '../ui/strings/app_strings.dart';
@@ -58,6 +66,16 @@ class DocumentControl {
   final List<String> generalNotes;
   final bool hideDefaultGeneralNotes;
 
+  /// Round P (2026-11-28) — the typical-detail choices: a mode per detail
+  /// (non-auto only; absent ⇒ auto) and the engineer's value per
+  /// `<detail>.<letter>` (absent ⇒ `SESUAI SPESIFIKASI`).
+  final Map<TypicalDetail, TypicalDetailMode> typicalDetailModes;
+  final Map<String, String> typicalDetailValues;
+
+  /// The engine's view of the typical-detail choices.
+  TypicalDetailOptions get typicalDetailOptions => TypicalDetailOptions(
+      modes: typicalDetailModes, values: typicalDetailValues);
+
   const DocumentControl({
     this.documentNumber,
     this.revisionTag,
@@ -73,6 +91,8 @@ class DocumentControl {
     this.drawingLanguage = kDefaultDrawingLanguage,
     this.generalNotes = const [],
     this.hideDefaultGeneralNotes = false,
+    this.typicalDetailModes = const {},
+    this.typicalDetailValues = const {},
   });
 
   /// A copy with [revisions] replaced. The identity fields are NOT covered
@@ -102,6 +122,8 @@ class DocumentControl {
     DrawingLanguage? drawingLanguage,
     List<String>? generalNotes,
     bool? hideDefaultGeneralNotes,
+    Map<TypicalDetail, TypicalDetailMode>? typicalDetailModes,
+    Map<String, String>? typicalDetailValues,
   }) {
     String? pick(Object? v, String? current) =>
         identical(v, _keep) ? current : v as String?;
@@ -121,6 +143,8 @@ class DocumentControl {
       generalNotes: generalNotes ?? this.generalNotes,
       hideDefaultGeneralNotes:
           hideDefaultGeneralNotes ?? this.hideDefaultGeneralNotes,
+      typicalDetailModes: typicalDetailModes ?? this.typicalDetailModes,
+      typicalDetailValues: typicalDetailValues ?? this.typicalDetailValues,
     );
   }
 }
@@ -205,6 +229,13 @@ class DocumentControlController extends Notifier<DocumentControl> {
         // Consultant-draft round J — the G-004 notes + the defaults toggle.
         '\u0003${d.hideDefaultGeneralNotes}',
         for (final n in d.generalNotes) '\u0004$n',
+        // Round P — the typical-detail modes and values in SORTED key order,
+        // so an equal edit records nothing whatever the insertion order.
+        for (final e in (d.typicalDetailModes.entries.toList()
+          ..sort((a, b) => a.key.index.compareTo(b.key.index))))
+          '\u0005${e.key.storageName}\u0001${e.value.storageName}',
+        for (final k in (d.typicalDetailValues.keys.toList()..sort()))
+          '\u0006$k\u0001${d.typicalDetailValues[k]}',
       ].join('\u0000');
 
   /// Set / clear the document number. An empty/whitespace string clears it
@@ -292,6 +323,35 @@ class DocumentControlController extends Notifier<DocumentControl> {
   /// Hide (or print again) the default G-004 note set (one undo step).
   void setHideDefaultGeneralNotes(bool hide) =>
       _commit(state._withField(hideDefaultGeneralNotes: hide));
+
+  /// Round P — set [detail]'s typical-detail mode (auto clears the
+  /// override). One settings undo step; an equal edit records none.
+  void setTypicalDetailMode(TypicalDetail detail, TypicalDetailMode mode) {
+    final next = {...state.typicalDetailModes};
+    if (mode == TypicalDetailMode.auto) {
+      next.remove(detail);
+    } else {
+      next[detail] = mode;
+    }
+    _commit(state._withField(typicalDetailModes: next));
+  }
+
+  /// Round P — set (or, blank, clear) the engineer's value for [letter] on
+  /// [detail] (trimmed, capped at `kTypicalDetailValueMaxChars`). A letter
+  /// the detail does not have is ignored. One settings undo step.
+  void setTypicalDetailValue(
+      TypicalDetail detail, String letter, String? value) {
+    if (!isTypicalDetailLetter(detail, letter)) return;
+    final key = typicalDetailValueKey(detail, letter);
+    final v = normalizeTypicalDetailValue(value);
+    final next = {...state.typicalDetailValues};
+    if (v == null) {
+      next.remove(key);
+    } else {
+      next[key] = v;
+    }
+    _commit(state._withField(typicalDetailValues: next));
+  }
 
   /// Append one revision row (date + description, optional [rev] tag) to the
   /// history.
