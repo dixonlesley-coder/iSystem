@@ -60,7 +60,8 @@ import 'line_weights.dart'
         kLwAnnotationMm,
         kLwBranchMm,
         kLwConnectionMm,
-        kLwMainMm;
+        kLwMainMm,
+        sldDetailLayerPenMm;
 import 'plan_annotation_layout.dart' show planOverlapWarning;
 import 'riser_tags.dart' show RiserSystem, riserServiceCode;
 import 'sld_plot_fit.dart';
@@ -559,7 +560,10 @@ SldSheet _emitSldPage(
         d.text(layers.text, p.x, p.y, p.text,
             size: p.size * kHelveticaCapHeightEm, color: colorFor(p.role));
       case SldCircle():
-        d.circle(p.annotation ? layers.text : shapeLayer(p.role), p.cx, p.cy,
+        d.circle(
+            p.annotation ? layers.text : p.layer ?? shapeLayer(p.role),
+            p.cx,
+            p.cy,
             p.r,
             color: colorFor(p.role));
     }
@@ -754,6 +758,13 @@ String _sldDxfDocument(_Dxf d, List<SldSheet> pages, SldDxfLayers layers) {
           _serviceLayerFor(p.layer) == null &&
           !classNames.contains(p.layer))
         p.layer!,
+    // Round P — a typical-detail circle names its pen layer too.
+    for (final p in allPrims)
+      if (p is SldCircle &&
+          !p.annotation &&
+          p.layer != null &&
+          !classNames.contains(p.layer))
+        p.layer!,
   }.toList()
     ..sort();
   // drafting-5: a per-service pipe layer (a riser service code `CW`/`D`/…)
@@ -778,7 +789,7 @@ String _sldDxfDocument(_Dxf d, List<SldSheet> pages, SldDxfLayers layers) {
     for (final (name, _) in classLayers) (name, layers.penMm(name)),
     for (final (name, _, _) in serviceLayers)
       (name, dxfLayerLineweightMm(name)),
-    for (final name in explicit) (name, kLwBranchMm),
+    for (final name in explicit) (name, sldDetailLayerPenMm(name) ?? kLwBranchMm),
   ]);
   // drafting-5: a minimal HEADER declaring the R12 format.
   return '0\nSECTION\n2\nHEADER\n9\n\$ACADVER\n1\nAC1009\n0\nENDSEC\n' +

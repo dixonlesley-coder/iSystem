@@ -33,6 +33,7 @@ const List<String> kGuardedSources = [
   'electrical_plan_export', 'electrical_pdf_export', 'electrical_dxf_export',
   'electrical_pagination', 'riser_pagination', 'sld_export', 'sld_sheet',
   'cover_sheet', 'general_notes', 'drawing_chrome', 'equipment_schedule',
+  'typical_details',
 ];
 
 const String _allowPath = 'test/drawing_literal_allow.txt';

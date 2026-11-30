@@ -31,6 +31,7 @@ import '../network/network.dart'
 part 'drawing_strings_electrical.dart';
 part 'drawing_strings_riser.dart';
 part 'drawing_strings_misc.dart';
+part 'drawing_strings_details.dart';
 
 /// The language an issued drawing set prints in.
 enum DrawingLanguage {
@@ -401,6 +402,34 @@ enum DwgText {
   gnGroupHvac,
   gnGroupElectrical,
   gnGroupProject,
+  // ── Round P: typical installation details (M-701 / E-701) ────────────────
+  titleTypicalDetailsMech,
+  titleTypicalDetailsElec,
+  tdSheetNote,
+  tdNotToScale,
+  tdPerSpec,
+  tdDimensions,
+  // Pipe hangers and supports.
+  tdPipeHangerTitle,
+  tdPipeHangerSlab,
+  tdPipeHangerRod,
+  tdPipeHangerClevis,
+  tdPipeHangerPipe,
+  tdPipeHangerTrapeze,
+  tdPipeHangerSaddle,
+  tdPipeHangerUBolt,
+  tdPipeHangerDimS,
+  tdPipeHangerDimR,
+  // Sleeve and fire stop.
+  tdSleeveTitle,
+  tdSleeveSlab,
+  tdSleeveSleeve,
+  tdSleeveFireStop,
+  tdSleeveClamp,
+  tdSleeveRiser,
+  tdSleeveWall,
+  tdSleeveDimA,
+  tdSleeveDimB,
 }
 
 /// The (Indonesian, English) pair of every [DwgText]. Placeholders `{name}`
@@ -411,6 +440,7 @@ const Map<DwgText, (String, String)> kDrawingText = {
   ..._kElectricalDrawingText,
   ..._kRiserDrawingText,
   ..._kMiscDrawingText,
+  ..._kDetailDrawingText,
 };
 
 const Map<DwgText, (String, String)> _kCoreDrawingText = {
@@ -479,6 +509,12 @@ const Map<DwgText, (String, String)> _kCoreDrawingText = {
   DwgText.titlePowerOneLine: ('DIAGRAM DAYA', 'POWER ONE-LINE'),
   DwgText.titleEquipmentSchedule: ('JADWAL PERALATAN', 'EQUIPMENT SCHEDULE'),
   DwgText.titlePanelSchedules: ('JADWAL PANEL', 'PANEL SCHEDULES'),
+  // Round P — the two typical-detail drawings (distinct from each other and
+  // from the M-5nn 'DETAIL - TIPIKAL - Lantai a..b' floor sheets).
+  DwgText.titleTypicalDetailsMech: ('DETAIL TIPIKAL PEMASANGAN MEKANIKAL',
+      'MECHANICAL TYPICAL INSTALLATION DETAILS'),
+  DwgText.titleTypicalDetailsElec: ('DETAIL TIPIKAL PEMASANGAN LISTRIK',
+      'ELECTRICAL TYPICAL INSTALLATION DETAILS'),
   DwgText.titleCoverSheet: ('SAMPUL', 'COVER SHEET'),
   DwgText.titleDrawingList: ('DAFTAR GAMBAR', 'DRAWING LIST'),
   DwgText.titleGeneralNotes: ('CATATAN UMUM & LEGENDA',

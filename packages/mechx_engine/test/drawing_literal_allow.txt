@@ -196,3 +196,18 @@ cover_sheet | FDMP | drafting code of the fire damper (componentLegendCode), a l
 equipment_schedule | detuned | report string-table placeholder name
 equipment_schedule | steps | report string-table placeholder name
 general_notes | {legend} | drawing-string placeholder name (filled with the legend sheet number)
+typical_details | pipeHanger | .mechx storage token of a typical detail
+typical_details | sleeveFireStop | .mechx storage token of a typical detail
+typical_details | floorDrainTrap | .mechx storage token of a typical detail
+typical_details | pumpSet | .mechx storage token of a typical detail
+typical_details | firePumpSet | .mechx storage token of a typical detail
+typical_details | storageTank | .mechx storage token of a typical detail
+typical_details | hydrantBox | .mechx storage token of a typical detail
+typical_details | sprinklerHead | .mechx storage token of a typical detail
+typical_details | panelEarthing | .mechx storage token of a typical detail
+typical_details | auto | .mechx storage token of a typical-detail mode
+typical_details | always | .mechx storage token of a typical-detail mode
+typical_details | never | .mechx storage token of a typical-detail mode
+typical_details | no typical detail drawing for {} | StateError message (programming error, never printed)
+typical_details | typical detail callouts overrun their column | StateError message (layout defect caught by test, never printed)
+typical_details | typical detail table overruns its caption | StateError message (layout defect caught by test, never printed)

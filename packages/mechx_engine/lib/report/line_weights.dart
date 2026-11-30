@@ -171,6 +171,44 @@ double dxfLayerLineweightMm(String layer) {
   return kLwBranchMm;
 }
 
+/// Round P (2026-11-28) — the four DETAIL pens of a typical installation
+/// detail (M-701 / E-701), each stated by its DXF layer suffix so the PDF
+/// stroke and the DXF layer read one class: the subject pipe / equipment
+/// main, structure (slab, wall, plinth) branch, symbols and fittings
+/// connection, hatch background. (Leaders, dimension lines, centre lines
+/// and bubbles are annotation lines, on the sheet's text layer.)
+enum DetailPen {
+  main('-DETL-MAIN', kLwMainMm),
+  medium('-DETL-MEDM', kLwBranchMm),
+  fine('-DETL-FINE', kLwConnectionMm),
+  pattern('-DETL-PATT', kLwBackgroundMm);
+
+  const DetailPen(this.suffix, this.mm);
+
+  /// The DXF layer suffix (`<discipline>-DETL-...`).
+  final String suffix;
+
+  /// The pen weight (paper mm).
+  final double mm;
+}
+
+/// Round P — the detail layer of [pen] in the [discipline] namespace
+/// (`M` / `F` / `E`): `M-DETL-MAIN`, `F-DETL-PATT`, ...
+String detailLayerName(String discipline, DetailPen pen) =>
+    '$discipline${pen.suffix}';
+
+/// Round P — the pen (paper mm) a typical-detail [layer] strokes at: 0.50 /
+/// 0.35 / 0.25 / 0.13 for a name ending `-DETL-MAIN` / `-DETL-MEDM` /
+/// `-DETL-FINE` / `-DETL-PATT`; null for every other layer (so no existing
+/// sheet, which never names a `-DETL-` layer, changes a byte).
+double? sldDetailLayerPenMm(String? layer) {
+  if (layer == null) return null;
+  for (final p in DetailPen.values) {
+    if (layer.endsWith(p.suffix)) return p.mm;
+  }
+  return null;
+}
+
 /// The `999` comment block stating each of [layers]' pen weight —
 /// `LINEWEIGHT <layer> = <mm> mm`, one per layer in the given order — written
 /// right after the HEADER so a reader (or a CTB author) sees the class the

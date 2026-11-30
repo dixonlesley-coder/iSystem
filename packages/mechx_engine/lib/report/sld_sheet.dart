@@ -110,10 +110,17 @@ class SldCircle extends SldPrim {
   /// Consultant-draft round F — true ⇒ an annotation outline (a riser key
   /// circle), on the annotation pen like [SldLine.annotation].
   final bool annotation;
+
+  /// Round P (2026-11-28) — optional explicit CAD layer, as [SldLine.layer]:
+  /// a typical-detail circle names its `-DETL-` pen layer (the PDF strokes it
+  /// at that pen, the DXF writes it to that layer). Default null ⇒
+  /// byte-identical.
+  final String? layer;
   const SldCircle(this.cx, this.cy, this.r,
       {this.weight = SldWeight.thin,
       this.role = SldRole.normal,
-      this.annotation = false});
+      this.annotation = false,
+      this.layer});
 }
 
 /// One row of the drawing's device legend (symbol meaning).

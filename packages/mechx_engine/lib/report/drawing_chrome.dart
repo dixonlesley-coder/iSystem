@@ -491,7 +491,12 @@ enum DrawingSeries {
 
   /// Drawing-review D3 — the per-board panel-schedule set (`E-601`), its own
   /// drawing, never the electrical SLD's `E-201`.
-  panelSchedule('E', 6);
+  panelSchedule('E', 6),
+
+  /// Round P (2026-11-28) — the typical installation details: mechanical
+  /// and fire `M-701` (one multi-page drawing) and electrical `E-701`.
+  mechanicalTypicalDetail('M', 7),
+  electricalTypicalDetail('E', 7);
 
   const DrawingSeries(this.disciplinePrefix, this.hundreds);
 
@@ -562,6 +567,10 @@ String drawingSeriesTitle(DrawingSeries series,
     DrawingSeries.equipmentSchedule =>
       t.header(DwgText.titleEquipmentSchedule),
     DrawingSeries.panelSchedule => t.header(DwgText.titlePanelSchedules),
+    DrawingSeries.mechanicalTypicalDetail =>
+      t.header(DwgText.titleTypicalDetailsMech),
+    DrawingSeries.electricalTypicalDetail =>
+      t.header(DwgText.titleTypicalDetailsElec),
   };
 }
 

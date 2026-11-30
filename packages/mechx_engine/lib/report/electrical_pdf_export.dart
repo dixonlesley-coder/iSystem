@@ -30,7 +30,8 @@ import '../electrical/panel_results.dart';
 import '../network/network.dart' show ServiceType;
 import 'drawing_chrome.dart';
 import 'electrical_sld_drawing.dart';
-import 'line_weights.dart' show kLwAnnotationMm, pdfLineWidthOp;
+import 'line_weights.dart'
+    show DetailPen, kLwAnnotationMm, pdfLineWidthOp, sldDetailLayerPenMm;
 import 'plan_annotation_layout.dart' show planOverlapWarning;
 import 'riser_tags.dart' show riserServiceCode;
 import 'sld_plot_fit.dart';
@@ -422,11 +423,17 @@ String _sldPageContent({
       case SldLine():
         // Consultant-draft round F — a leader on the annotation pen (grey
         // when normal, as the plans draw theirs).
+        // Round P — a typical-detail line on a `-DETL-` layer strokes at
+        // that layer's pen (fixed, as a leader), its hatch in grey.
+        final detailPen = sldDetailLayerPenMm(p.layer);
         cs.writeln(p.annotation
             ? '${p.role == SldRole.normal ? '0.30 0.30 0.30' : _strokeRgForLine(p)} '
                 'RG ${pdfLineWidthOp(kLwAnnotationMm)}'
-            : '${_strokeRgForLine(p)} RG '
-                '${_n(_weightPt(p.weight) * scale + 0.3)} w');
+            : detailPen != null
+                ? '${p.layer!.endsWith(DetailPen.pattern.suffix) ? '0.45 0.45 0.45' : _strokeRgForLine(p)} '
+                    'RG ${pdfLineWidthOp(detailPen)}'
+                : '${_strokeRgForLine(p)} RG '
+                    '${_n(_weightPt(p.weight) * scale + 0.3)} w');
         // A dashed prim strokes inside a dash pattern, reset straight after so
         // the following prims stay solid. Default solid ⇒ byte-identical.
         if (p.dashDot) {
@@ -453,10 +460,13 @@ String _sldPageContent({
             '${_n(tx(p.x))} ${_n(ty(p.y))} Td (${_pdfText(p.text)}) Tj ET');
       case SldCircle():
         // A stroked circle approximated by 4 cubic beziers (kappa ~= 0.5523).
+        final circlePen = sldDetailLayerPenMm(p.layer);
         cs.writeln(p.annotation
             ? '${_strokeRgForRole(p.role)} RG ${pdfLineWidthOp(kLwAnnotationMm)}'
-            : '${_strokeRgForRole(p.role)} RG '
-                '${_n(_weightPt(p.weight) * scale + 0.3)} w');
+            : circlePen != null
+                ? '${_strokeRgForRole(p.role)} RG ${pdfLineWidthOp(circlePen)}'
+                : '${_strokeRgForRole(p.role)} RG '
+                    '${_n(_weightPt(p.weight) * scale + 0.3)} w');
         final cx = tx(p.cx), cy = ty(p.cy), r = p.r * scale;
         const k = 0.5523;
         cs.writeln('${_n(cx + r)} ${_n(cy)} m');
