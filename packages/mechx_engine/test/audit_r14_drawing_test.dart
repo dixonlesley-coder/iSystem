@@ -255,8 +255,8 @@ void main() {
             if (e['0']!.first == 'TEXT' && e['8']?.first == kDxfLayerFrame)
               e['1']!.first,
         ];
-        expect(ttlb, containsAll(['PROJECT', 'Menara', 'TITLE', 'PLAN - Ground',
-            'SCALE', '1 : $n @ A3', 'DRAWN', 'CHECKED', 'APPROVED']));
+        expect(ttlb, containsAll(['PROYEK', 'Menara', 'JUDUL', 'PLAN - Ground',
+            'SKALA', '1 : $n @ A3', 'DIGAMBAR', 'DIPERIKSA', 'DISETUJUI']));
         // No legacy unprefixed chrome layers.
         for (final e in ents) {
           expect(const {'title', 'legend', 'scale', 'north'}

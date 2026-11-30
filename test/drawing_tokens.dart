@@ -38,6 +38,23 @@ String _stampTemplate(String stamp, String probe, String name) {
   return t.replaceFirst(probe, '{$name}');
 }
 
+/// The title-block row keys and their table entries.
+const List<(String, DwgText)> _kTbKeys = [
+  ('PROJECT', DwgText.tbProject), ('TITLE', DwgText.tbTitle),
+  ('DWG NO', DwgText.tbDwgNo), ('SCALE', DwgText.tbScale),
+  ('DATE', DwgText.tbDate), ('DRAWN', DwgText.tbDrawn),
+  ('CHECKED', DwgText.tbChecked), ('APPROVED', DwgText.tbApproved),
+  ('SHEET', DwgText.tbSheet), ('ADDRESS', DwgText.tbAddress),
+  ('OWNER', DwgText.tbOwner), ('CLIENT', DwgText.tbClient),
+  ('CONSULTANT', DwgText.tbConsultant),
+];
+
+/// The label of [k] in the language a [language] set does NOT print.
+String _otherLabel(DrawingLanguage language, DwgText k) {
+  final (id, en) = kDrawingText[k]!;
+  return language == DrawingLanguage.english ? id : en;
+}
+
 /// The token map of [language] (see the file comment).
 Map<String, Object?> drawingTokensFor(DrawingLanguage language,
     {Map<String, bool> features = const {}}) {
@@ -66,6 +83,12 @@ Map<String, Object?> drawingTokensFor(DrawingLanguage language,
       'CLIENT': tb(DwgText.tbClient),
       'CONSULTANT': tb(DwgText.tbConsultant),
       'STATUS': tb(DwgText.tbStatus),
+    },
+    // Round N-4b — the OTHER language's labels that differ from the set's
+    // (TB4: a set prints its labels in one language).
+    'titleBlockOther': {
+      for (final (k, d) in _kTbKeys)
+        if (_otherLabel(language, d) != tb(d)) k: _otherLabel(language, d),
     },
     'revTable': [
       tb(DwgText.tbRev),

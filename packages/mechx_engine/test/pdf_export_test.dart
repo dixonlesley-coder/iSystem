@@ -106,7 +106,8 @@ void main() {
     // 1190.55 × 841.89 A3 page → 48 48 1094.55 745.89.
     expect(s, contains('48.00 48.00 1094.55 745.89 re S'));
     // Title-block rows (label + value cells) replace the loose corner text.
-    expect(s, contains('(PROJECT) Tj'));
+    // Round N-4b — a bilingual title block prints Indonesian labels.
+    expect(s, contains('(PROYEK) Tj'));
     expect(s, contains(r'(Ground Floor \(cold\)) Tj'));
     expect(s, contains('(M-101) Tj'));
     expect(s, contains('(Rev. A) Tj'));

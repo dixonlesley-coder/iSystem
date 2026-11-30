@@ -787,12 +787,15 @@ class DrawingStrings {
   String callout(DwgText k, [Map<String, String> args = const {}]) =>
       drawingUpper(note(k, args));
 
-  /// A title-block row LABEL. Bilingual prints the English label (the 56 pt
-  /// label cell holds one 7 pt word, not `PROYEK / PROJECT`; doubling the row
-  /// pitch would re-flow every sheet), so a bilingual block reads as today.
+  /// A title-block row LABEL: one language (the 56 pt label cell holds one
+  /// 7 pt word, never `PROYEK / PROJECT`). Round N-4b — a bilingual block
+  /// prints the INDONESIAN label, the single-language rule every other
+  /// value in the block (the counter, the notes) already follows; English
+  /// only on an English set. Every Indonesian label fits the cell
+  /// (`consultant_draft_n_test.dart`).
   String titleBlockLabel(DwgText k) {
     final (id, en) = pair(k);
-    return language == DrawingLanguage.indonesian ? id : en;
+    return language == DrawingLanguage.english ? en : id;
   }
 
   /// Round N-3 — a plan component's word in riser BODY text (a node tag,

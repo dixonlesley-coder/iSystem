@@ -466,6 +466,9 @@ String sldSheetsToDxfSet(
       projectAddress: base.projectAddress,
       issueStatus: base.issueStatus,
       revisions: base.revisions,
+      // Round N-4b fix — the page keeps the set's drawing language (its
+      // labels and counter were printed in the default language).
+      language: base.language,
     );
     d.dx = x - sheets[i].minX;
     final r = _emitSldPage(d, sheets[i],

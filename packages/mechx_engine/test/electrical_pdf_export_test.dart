@@ -173,28 +173,29 @@ void main() {
     // exporters use — PROJECT/CLIENT/TITLE/SCALE/DATE/DRAWN/CHECKED/APPROVED/
     // SHEET as labelled rows. The diagram title is the TITLE row; the SHEET row
     // value is '1 of 1' (not 'Sheet 1 of 1').
-    expect(s, contains('(PROJECT)'));
+    // Round N-4b — a bilingual title block prints Indonesian labels.
+    expect(s, contains('(PROYEK)'));
     expect(s, contains('(Test building)'));
-    expect(s, contains('(TITLE)'));
+    expect(s, contains('(JUDUL)'));
     // drafting-6: the title prints at 14 pt and WRAPS in the 130 pt cell —
     // 'ELECTRICAL SINGLE-LINE' is ~177 pt wide at 14 pt, so one word a line.
     expect(s, contains('/F1 14.00 Tf 0 0 0 rg'));
     expect(s, contains('(ELECTRICAL) Tj'));
     expect(s, contains('(SINGLE-LINE) Tj'));
     expect(s, contains('(DIAGRAM) Tj'));
-    expect(s, contains('(CLIENT)'));
+    expect(s, contains('(KLIEN)'));
     expect(s, contains('(PT Contoh)'));
-    expect(s, contains('(DATE)'));
+    expect(s, contains('(TANGGAL)'));
     expect(s, contains('(2026-07-02)'));
-    expect(s, contains('(DRAWN)'));
+    expect(s, contains('(DIGAMBAR)'));
     expect(s, contains('(DL)'));
-    expect(s, contains('(CHECKED)'));
-    expect(s, contains('(APPROVED)'));
+    expect(s, contains('(DIPERIKSA)'));
+    expect(s, contains('(DISETUJUI)'));
     // A single-line is schematic: SCALE defaults NTS when no scale is given,
     // naming the A3 paper it is issued on (consultant-draft round A).
-    expect(s, contains('(SCALE)'));
+    expect(s, contains('(SKALA)'));
     expect(s, contains('(NTS @ A3)'));
-    expect(s, contains('(SHEET)'));
+    expect(s, contains('(LEMBAR)'));
     expect(s, contains('(1 dari 1)')); // Round N-4: bilingual
   });
 
@@ -204,7 +205,7 @@ void main() {
       result: result,
       chrome: const DrawingChrome(scaleText: '1 : 50'),
     ));
-    expect(s, contains('(SCALE)'));
+    expect(s, contains('(SKALA)'));
     expect(s, contains('(1 : 50)'));
     expect(s, isNot(contains('(NTS)')));
   });

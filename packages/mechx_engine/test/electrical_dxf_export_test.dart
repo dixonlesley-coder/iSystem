@@ -186,15 +186,16 @@ void main() {
           sheetTotal: 1,
         ),
       );
-      expect(chromed, contains('CLIENT'));
+      // Round N-4b — a bilingual title block prints Indonesian labels.
+      expect(chromed, contains('KLIEN'));
       expect(chromed, contains('PT Contoh'));
-      expect(chromed, contains('DATE'));
+      expect(chromed, contains('TANGGAL'));
       expect(chromed, contains('2026-07-02'));
-      expect(chromed, contains('DRAWN'));
-      expect(chromed, contains('CHECKED'));
-      expect(chromed, contains('APPROVED'));
+      expect(chromed, contains('DIGAMBAR'));
+      expect(chromed, contains('DIPERIKSA'));
+      expect(chromed, contains('DISETUJUI'));
       // A single-line is schematic: SCALE defaults NTS when no scale is given.
-      expect(chromed, contains('SCALE'));
+      expect(chromed, contains('SKALA'));
       expect(chromed, contains('\nNTS @ A3\n'));
       expect(chromed, contains('1 dari 1')); // Round N-4: bilingual
     });

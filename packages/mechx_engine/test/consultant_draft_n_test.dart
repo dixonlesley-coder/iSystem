@@ -21,6 +21,10 @@
 // overlap / legibility stamps, the sheet counter (one spelling for the PDF
 // and the three DXF title blocks) and the electrical layout's riser verbs
 // and placement list follow the drawing language.
+//
+// N-4b: a bilingual title block prints the Indonesian row labels; every
+// Indonesian label fits the label cell, the block height is the same in
+// three languages.
 import 'dart:math' as math;
 
 import 'package:mechx_engine/electrical/advanced_study.dart';
@@ -826,6 +830,69 @@ void main() {
           contains('1 loads not placed (board on this sheet)'));
       expect(data('s0', 0, DrawingLanguage.bilingual).unplaced,
           contains('1 beban belum ditempatkan (panel di lembar ini)'));
+    });
+  });
+
+  group('N-4b title-block labels', () {
+    const tbKeys = [
+      DwgText.tbProject, DwgText.tbAddress, DwgText.tbOwner, DwgText.tbClient,
+      DwgText.tbConsultant, DwgText.tbTitle, DwgText.tbDwgNo, DwgText.tbRev,
+      DwgText.tbStatus, DwgText.tbScale, DwgText.tbDate, DwgText.tbDrawn,
+      DwgText.tbChecked, DwgText.tbApproved, DwgText.tbSheet,
+      DwgText.tbRevDate, DwgText.tbRevDescription,
+    ];
+
+    test('a bilingual block prints the Indonesian label', () {
+      for (final k in tbKeys) {
+        final (id, en) = kDrawingText[k]!;
+        expect(const DrawingStrings().titleBlockLabel(k), id, reason: '$k');
+        expect(
+            const DrawingStrings(DrawingLanguage.indonesian)
+                .titleBlockLabel(k),
+            id,
+            reason: '$k');
+        expect(
+            const DrawingStrings(DrawingLanguage.english).titleBlockLabel(k),
+            en,
+            reason: '$k');
+      }
+    });
+
+    test('every Indonesian label fits the label cell at the 7 pt floor', () {
+      // The cell is kTitleBlockLabelCellW wide: a 3 pt left inset and 4 pt
+      // before the value leave kTitleBlockLabelCellW - 7 for the label.
+      for (final k in tbKeys) {
+        final id = kDrawingText[k]!.$1;
+        expect(helveticaTextWidth(id, kMinPlotLabelPt),
+            lessThanOrEqualTo(kTitleBlockLabelCellW - 7),
+            reason: id);
+      }
+    });
+
+    test('the block height does not depend on the language', () {
+      final heights = {
+        for (final l in DrawingLanguage.values)
+          l: pdfTitleBlockHeight(
+              DrawingChrome(
+                drawingNumber: 'M-101',
+                revisionNumber: 'B',
+                sheetIndex: 2,
+                sheetTotal: 12,
+                clientName: 'PT Klien',
+                ownerName: 'PT Pemilik',
+                consultantName: 'PT Konsultan',
+                projectAddress: 'Jl. Contoh 1, Jakarta',
+                issueStatus: 'UNTUK TENDER',
+                drawnBy: 'AB',
+                dateString: '2026-11-28',
+                revisions: const [
+                  ChromeRevision(rev: 'A', date: '2026-11-01', description: 'D'),
+                ],
+                language: l,
+              ),
+              projectName: 'P'),
+      };
+      expect(heights.values.toSet().length, 1, reason: '$heights');
     });
   });
 }

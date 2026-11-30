@@ -209,11 +209,16 @@ void main() {
       expect(_planPdf(DrawingLanguage.english), isNot(contains('Air bersih')));
     });
 
-    test('title-block labels: Indonesian / English; bilingual = English', () {
+    // Round N-4b — a bilingual block prints the Indonesian labels (the
+    // single-language rule of every other value in the block).
+    test('title-block labels: Indonesian / English; bilingual = Indonesian',
+        () {
       expect(_planPdf(DrawingLanguage.indonesian), contains('(PROYEK) Tj'));
       expect(_planPdf(DrawingLanguage.indonesian), contains('(SKALA) Tj'));
       expect(_planPdf(DrawingLanguage.english), contains('(PROJECT) Tj'));
-      expect(_planPdf(DrawingLanguage.bilingual), contains('(PROJECT) Tj'));
+      expect(_planPdf(DrawingLanguage.bilingual), contains('(PROYEK) Tj'));
+      expect(_planPdf(DrawingLanguage.bilingual),
+          isNot(contains('(PROJECT) Tj')));
       expect(_planDxf(DrawingLanguage.indonesian), contains('\nPROYEK\n'));
       expect(titleBlockLabelText('DWG NO', DrawingLanguage.indonesian),
           'NO. GAMBAR');

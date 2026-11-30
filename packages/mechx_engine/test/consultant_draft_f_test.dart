@@ -152,17 +152,20 @@ void main() {
         identity: _identity,
       ),
     ));
+    // Round N-4 / N-4b — the report block prints its labels in the identity
+    // chrome's language (bilingual: Indonesian, `ALAMAT`, `PEMILIK` ...).
+    String label(String k) => titleBlockLabelText(k, _identity.language);
     for (final s in [
-      'ADDRESS',
+      label('ADDRESS'),
       ...titleBlockValueLines('ADDRESS', _address),
-      'OWNER',
+      label('OWNER'),
       'PT Graha Nusantara Properti',
-      'CONSULTANT',
+      label('CONSULTANT'),
       'PT Rekayasa MEP Indonesia',
-      'STATUS',
+      label('STATUS'),
       'UNTUK TENDER',
       'NTS @ A4',
-      'DESCRIPTION',
+      'URAIAN',
       'Konsep desain MEP',
       'Untuk tender',
     ]) {

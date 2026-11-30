@@ -159,21 +159,22 @@ void main() {
       // 'GROUND FLOOR' (8167 AFM units x 14 / 1000 = 114.3 pt) + 'PLUMBING',
       // two lines at a 1.15 x 14 pt pitch + 4 pt = 36.2 (drafting-6). 101.2.
       expect(tb.height, closeTo(65.0 + 2 * 14 * 1.15 + 4, 1e-9));
-      expect(tb.ops, contains('(PROJECT) Tj'));
+      // Round N-4b — a bilingual title block prints Indonesian labels.
+      expect(tb.ops, contains('(PROYEK) Tj'));
       expect(tb.ops, contains('(Tower A) Tj'));
-      expect(tb.ops, contains('(TITLE) Tj'));
+      expect(tb.ops, contains('(JUDUL) Tj'));
       // The 14 pt title wraps in the cell (drafting-6).
       expect(tb.ops, contains('(GROUND FLOOR) Tj'));
       expect(tb.ops, contains('(PLUMBING) Tj'));
       // The whole sign-off block rules a cell even when only DRAWN has a name.
-      expect(tb.ops, contains('(DRAWN) Tj'));
+      expect(tb.ops, contains('(DIGAMBAR) Tj'));
       expect(tb.ops, contains('(AB) Tj'));
-      expect(tb.ops, contains('(CHECKED) Tj'));
-      expect(tb.ops, contains('(APPROVED) Tj'));
+      expect(tb.ops, contains('(DIPERIKSA) Tj'));
+      expect(tb.ops, contains('(DISETUJUI) Tj'));
       // A blank sign-off cell rules but writes NO value text (no empty '() Tj').
       expect(tb.ops, isNot(contains('() Tj')));
       // Value-gated empty rows are still not drawn.
-      expect(tb.ops, isNot(contains('(CLIENT) Tj')));
+      expect(tb.ops, isNot(contains('(KLIEN) Tj')));
       expect(tb.ops, isNot(contains('(REV) Tj')));
     });
 
@@ -198,10 +199,10 @@ void main() {
         margin: 24,
         projectName: 'Tower A',
       );
-      expect(named.ops, contains('(PROJECT) Tj'));
-      expect(named.ops, contains('(DRAWN) Tj'));
-      expect(named.ops, contains('(CHECKED) Tj'));
-      expect(named.ops, contains('(APPROVED) Tj'));
+      expect(named.ops, contains('(PROYEK) Tj'));
+      expect(named.ops, contains('(DIGAMBAR) Tj'));
+      expect(named.ops, contains('(DIPERIKSA) Tj'));
+      expect(named.ops, contains('(DISETUJUI) Tj'));
     });
 
     test('scaleTextOverride wins over chrome.scaleText; empty -> no rows', () {
@@ -214,7 +215,7 @@ void main() {
         projectName: 'P',
         scaleTextOverride: '1 : 100',
       );
-      expect(tb.ops, contains('(SCALE) Tj'));
+      expect(tb.ops, contains('(SKALA) Tj'));
       expect(tb.ops, contains('(1 : 100) Tj'));
       expect(tb.ops, isNot(contains('(1 : 50) Tj')));
 
@@ -443,7 +444,7 @@ void main() {
       expect(s, contains('(Air bersih / Cold water) Tj'));
       expect(s, contains('(Sprinkler) Tj'));
       // No divided bar at an arbitrary auto-fit ratio; the north 'N' stays.
-      expect(s, isNot(contains('(SCALE  1 : 100) Tj')));
+      expect(s, isNot(contains('(SKALA  1 : 100) Tj')));
       expect(s, contains('(N) Tj'));
       // Still a valid PDF (chrome inserted before xref).
       expect(s.startsWith('%PDF-1.4'), isTrue);
@@ -551,7 +552,7 @@ void main() {
       expect(dxf, contains('M-101'));
       expect(dxf, contains('Lembar 2 dari 5')); // Round N-4: bilingual
       expect(dxf, contains('Air bersih / Cold water'));
-      expect(dxf, contains('SCALE  1 : 100'));
+      expect(dxf, contains('SKALA  1 : 100'));
       // Still a valid skeleton.
       expect(dxf.trimRight(), endsWith('EOF'));
     });
@@ -606,7 +607,7 @@ void main() {
       // TITLE row. (A single-line is schematic — no north arrow.)
       expect(s, contains('E-201'));
       expect(s, contains('Rev. A'));
-      expect(s, contains('(SHEET) Tj'));
+      expect(s, contains('(LEMBAR) Tj'));
       expect(s, contains('(1 dari 3) Tj')); // Round N-4: bilingual
       // The 14 pt TITLE wraps one word a line in the 130 pt cell (drafting-6).
       expect(s, contains('(ELECTRICAL) Tj'));

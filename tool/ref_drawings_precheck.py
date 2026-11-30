@@ -164,6 +164,7 @@ FM1_MIN_MM = 4.0
 TOK_DEFAULTS = {
     'language': 'bilingual',
     'titleBlock': {k: k for k in TB_LABELS + TB_OPTIONAL},
+    'titleBlockOther': {},
     'revTable': ['REV', 'DATE', 'DESCRIPTION'],
     'sheetCounter': '{i} dari {n}',
     'typical': 'TIPIKAL',
@@ -3200,6 +3201,34 @@ def run_building(root, b):
         emit('TB2', 'FAIL', 'revision table', '; '.join(
             f'"{v or "(none)"}" on {len(w)} ({", ".join(w[:3])})'
             for v, w in revs.items()))
+
+    # TB4 (consultant-draft round N-4b) - a set's title blocks print their
+    # row labels in ONE language (bilingual: Indonesian): every parsed block
+    # reads the set's PROJECT label, and no line of a title-block page starts
+    # with a label of the other language (`titleBlockOther`, the labels that
+    # differ between the languages).
+    lines += ['', '## TB4 - title-block labels in one language per set']
+    other = TOK.get('titleBlockOther', {})
+    bad_tb4 = []
+    for pg in tbs:
+        heads = [l.strip() for l in pg['text'].splitlines()]
+        # A label is followed by its value; only a sign-off cell may print
+        # its label alone (blank), and a wrapped TITLE line ('... COVER' /
+        # 'SHEET') is a value, never a label.
+        bare = {other[k] for k in ('DRAWN', 'CHECKED', 'APPROVED')
+                if k in other}
+        hit = sorted({o for o in other.values() for h in heads
+                      if h.startswith(o + ' ') or (h == o and o in bare)})
+        if hit:
+            bad_tb4.append(f'{short(pg["stem"], project)} p{pg["page"]}: '
+                           + ', '.join(hit[:4]))
+    if not tbs:
+        emit('TB4', 'N-A', 'title blocks', 'no title block parsed')
+    else:
+        emit('TB4', 'FAIL' if bad_tb4 else 'PASS', 'title blocks',
+             '; '.join(bad_tb4[:6]) if bad_tb4 else
+             f'{len(tbs)} title blocks in one language '
+             f'("{tb_label("PROJECT")}")')
 
     # LW1 (consultant-draft round B) — every non-grey stroke on a plan sheet
     # (mechanical plan, its DETAIL sheets, the electrical layout) takes one
